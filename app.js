@@ -14657,7 +14657,7 @@ function newsArticlesPertinents(articles, communeNom) {
 }
 
 async function fetchNews(communeNom) {
-  // FND-001 : la clé NewsAPI vit côté serveur (Edge Function news-proxy).
+  // La clé NewsAPI vit côté serveur (Edge Function news-proxy).
   // Le client n'appelle plus newsapi.org directement, ni de proxies CORS tiers.
   // La commune reste obligatoire (AND), les thèmes deviennent alternatifs (OR).
   // L'ancienne forme cumulait 4 termes implicitement liés — « Poitiers économie
