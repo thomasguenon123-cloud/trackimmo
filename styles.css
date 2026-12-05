@@ -4061,6 +4061,47 @@ table.sfb-t{ font-size:clamp(14px, 0.95vw, 16px); }
 @media (max-width:900px){ .sfb-kpis{ grid-template-columns:repeat(2, minmax(0,1fr)); } }
 .sfb-foot:empty{ display:none; }
 
+/* ═══ LE COMPARATEUR APRÈS IMPÔT (fiche › Finances) ══════════════════════════
+   En tête les réglages (votre tranche, les deux loyers, le mobilier), puis une
+   ligne par régime. Sur un grand écran, un tableau : les montants s'alignent
+   à droite, en-têtes comprises. Sous 700 px, chaque régime devient une carte
+   où chaque valeur porte son libellé ; l'en-tête du tableau disparaît.
+   Sur la carte (--sf-surface), les textes discrets sont en --sf-text-2 :
+   --sf-text-3 y tombe sous le contraste AA. */
+.sfcf-reglages{ display:grid; grid-template-columns:minmax(0,1fr); gap:var(--sf-space-7); }
+.sfcf-tmi{ display:flex; flex-direction:column; gap:var(--sf-space-3); min-width:0; }
+.sfcf-champs{ display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:var(--sf-space-6); }
+.sfcf-credit{ margin:var(--sf-rythme-titre) 0 0; font-size:var(--sf-font-body-sm); color:var(--sf-text-2);
+  line-height:var(--sf-lh-normal); }
+.sfcf-table{ display:flex; flex-direction:column; margin-top:var(--sf-space-6); }
+.sfcf-row{ display:grid; grid-template-columns:minmax(0,1.5fr) repeat(3, minmax(0,1fr)); gap:var(--sf-space-5);
+  align-items:center; padding:var(--sf-pad-ligne-y) 0; border-bottom:var(--sf-border-width) solid var(--sf-border); }
+.sfcf-row:last-child{ border-bottom:0; padding-bottom:0; }
+.sfcf-row--tete{ padding-top:0; align-items:end; font-size:var(--sf-font-caption); color:var(--sf-text-2); }
+.sfcf-row--tete small{ display:block; }
+/* `clip` et non `hidden` : un pixel qui dépasse ne fait pas défiler la ligne. */
+.sfcf-c{ min-width:0; text-align:right; overflow-x:clip; }
+.sfcf-c--l{ text-align:left; display:flex; flex-wrap:wrap; align-items:center; gap:var(--sf-space-3); }
+.sfcf-reg{ font-size:var(--sf-font-body); color:var(--sf-text); }
+.sfcf-row--best .sfcf-reg{ font-weight:var(--sf-weight-semibold); }
+.sfcf-k{ display:none; }
+.sfcf-v{ font-family:var(--sf-font-num); font-size:var(--sf-font-body); font-variant-numeric:tabular-nums;
+  color:var(--sf-text); white-space:nowrap; word-spacing:var(--sf-num-espace); }
+.sfcf-v small, .sfcf-c--vide small{ display:block; font-family:var(--sf-font-ui); font-size:var(--sf-font-caption);
+  color:var(--sf-text-2); white-space:normal; word-spacing:normal; }
+.sfcf-c--vide{ grid-column:2 / -1; display:flex; flex-direction:column; align-items:flex-end; gap:var(--sf-space-2); }
+.sfcf-pied{ margin:var(--sf-space-6) 0 0; }
+.sfcf-pied a{ color:inherit; }
+@media (max-width:700px){
+  .sfcf-champs{ grid-template-columns:minmax(0,1fr); }
+  .sfcf-row--tete{ display:none; }
+  .sfcf-row{ grid-template-columns:minmax(0,1fr); gap:var(--sf-space-3); }
+  .sfcf-c{ display:flex; justify-content:space-between; align-items:baseline; gap:var(--sf-space-5); }
+  .sfcf-c--l{ justify-content:flex-start; }
+  .sfcf-k{ display:inline; font-size:var(--sf-font-body-sm); color:var(--sf-text-2); text-align:left; }
+  .sfcf-c--vide{ grid-column:auto; flex-direction:column; align-items:flex-start; }
+}
+
 /* ═══ UNE VALEUR ABSENTE (v=104) ══════════════════════════════════════════════
    « Les labels "non disponible" sont beaucoup trop proéminents et pas stylisés
    à la DA » (Thomas, 18/10, capture de l'accueil). Mesuré : ils s'affichaient

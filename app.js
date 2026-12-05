@@ -6048,6 +6048,8 @@ async function renderBienDetail(el) {
                    </div>`}
             </div>
           </div>
+
+          ${sfFiscalBlocHtml(b, { sims, taux: null })}
         </section>
 
         <!-- ══════════════ VISITES ══════════════ -->
@@ -6262,6 +6264,10 @@ async function renderBienDetail(el) {
 
   switchBienTab(bienDetailTab);
   if(versOnglets) bdDefilerVersOnglets();
+  // v=108 : le comparateur après impôt lit le taux proposé quand les intérêts
+  // s'estiment d'après la mensualité de la fiche. Sans attendre : la fiche est
+  // déjà dessinée.
+  sfFiscalPreparer(b, sims);
 }
 
 // Descend jusqu'à la barre d'onglets si elle est hors de l'écran (téléphone) ;
@@ -17587,6 +17593,530 @@ async function sfsCreditRetenu(bienId) {
   if (!bienId || !(await sfsVerifierColonnes())) return null;
   const { data } = await db.from('simulations_credit').select('*').eq('bien_id', bienId).eq('retenue', true).limit(1);
   return data?.[0] || null;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   LE COMPARATEUR FISCAL (v=108) — un même bien, loué nu ou meublé, déclaré au
+   micro ou au réel, détenu EN PROPRE.
+
+   Demande de Thomas du 17/11/2026 (THO-6) : avant d'acheter, savoir ce qu'un
+   bien rapporte APRÈS IMPÔT selon la façon de le louer et de le déclarer. La
+   SCI viendra avec le comparatif de détention : à l'IS, rien de ce qui suit ne
+   s'applique, et une SCI à l'IR ne loue pas en meublé de façon habituelle.
+
+   UNE ANNÉE TYPE : la première année pleine de location.
+   · Ce qui ne revient pas n'est pas déduit en location nue : la loi exclut les
+     frais d'acquisition, et les travaux ne le sont que selon leur nature. En
+     meublé au réel, frais et travaux sont amortis avec le bien.
+   · Un déficit reporté sur les années suivantes n'est pas compté : il ne paie
+     rien cette année. Il se lit à part (`reporte`).
+   · Le crédit compte pour ses INTÉRÊTS et son assurance, jamais pour le capital
+     remboursé : sur une mensualité, la différence est grande.
+
+   ⚠️ LES RÈGLES VIVENT DANS SF_FISCAL, ET SEULEMENT LÀ. Relevées le 17/11/2026
+   sur les sources officielles citées en bas de l'objet (notice 2044 du
+   03/02/2026, brochure IR 2026, BOFiP, Légifrance) ; en changer une, c'est
+   changer une ligne et le test qui la fige (comparateur-fiscal.test.js).
+   ═══════════════════════════════════════════════════════════════════════════ */
+const SF_FISCAL = {
+  revenus: 2026,
+  // Location nue — CGI art. 32 : 15 000 € de loyers bruts par an pour TOUT le
+  // foyer (charges non comprises), abattement de 30 % ; option pour le réel
+  // irrévocable 3 ans.
+  microFoncier: { plafond: 15000, abattement: 0.30, optionReelAns: 3 },
+  // Notice 2044, ligne 222 : les autres frais de gestion, 20 € par local.
+  fraisGestionForfait: 20,
+  // CGI art. 156, I-3° : le déficit qui ne vient pas des intérêts d'emprunt
+  // s'impute sur le revenu global dans la limite de 10 700 € par an ; le reste,
+  // et celui des intérêts, sur les revenus fonciers des 10 années suivantes.
+  // Les intérêts s'entendent de la ligne 250 de la 2044 : intérêts, frais
+  // d'emprunt et assurance du prêt.
+  deficitGlobal: 10700,
+  // Location meublée de longue durée — CGI art. 50-0 ; BOFiP ACTU-2025-00127 :
+  // 83 600 € de recettes à partir des revenus 2026 (77 700 € pour 2025),
+  // abattement de 50 %, au moins 305 €.
+  microBic: { plafond: 83600, abattement: 0.50, abattementMin: 305 },
+  // CGI art. 155, IV : au-delà de 23 000 € de recettes meublées par an pour le
+  // foyer, charges comprises (BOFiP BOI-BIC-CHAMP-40-10), et si elles dépassent
+  // ses autres revenus d'activité, le loueur devient PROFESSIONNEL : d'autres
+  // règles. Le comparateur ne le calcule pas ; il le dit.
+  loueurPro: 23000,
+  // Prélèvements sociaux — LFSS 2026, art. 12 (brochure IR 2026) : la CSG des
+  // revenus du patrimoine passe à 10,6 % dès les revenus 2025, SAUF les
+  // revenus fonciers, restés à 9,2 %. D'où 17,2 % en nu et 18,6 % en meublé.
+  prelevements: { nu: 0.172, meuble: 0.186 },
+  // Barème de l'impôt sur le revenu (revenus 2025, brochure IR 2026) : le taux
+  // de chaque tranche et son plafond par part, pour reconnaître la sienne.
+  tranches: [
+    { taux: 0,  jusqua: 11600 }, { taux: 11, jusqua: 29579 }, { taux: 30, jusqua: 84577 },
+    { taux: 41, jusqua: 181917 }, { taux: 45, jusqua: null },
+  ],
+  // HYPOTHÈSES, PAS DES RÈGLES : l'amortissement d'un meublé au réel (CGI art.
+  // 39 C : il ne peut ni créer ni creuser un déficit, l'excédent se reporte).
+  amortissement: { partTerrain: 0.15, dureeBati: 30, dureeMobilier: 7 },
+  sources: [
+    { lab: 'notice 2044', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2044/2026/2044_5487.pdf' },
+    { lab: 'brochure de l’impôt sur le revenu 2026', url: 'https://www.impots.gouv.fr/www2/fichiers/documentation/brochure/ir_2026/pdf_integral/Brochure-IR-2026.pdf' },
+    { lab: 'BOFiP (micro-BIC)', url: 'https://bofip.impots.gouv.fr/bofip/14765-PGP.html/ACTU-2025-00127' },
+    { lab: 'CGI art. 39 C', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000029355753' },
+    { lab: 'CGI art. 150 VB', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051202577' },
+  ],
+};
+
+const SF_FISCAL_REGIMES = [
+  { cle: 'nu-micro',     mode: 'nu',     lab: 'Location nue · micro-foncier' },
+  { cle: 'nu-reel',      mode: 'nu',     lab: 'Location nue · réel' },
+  { cle: 'meuble-micro', mode: 'meuble', lab: 'Meublé · micro-BIC' },
+  { cle: 'meuble-reel',  mode: 'meuble', lab: 'Meublé · réel' },
+];
+
+// Ce qui manque, dit avec les mots de l'écran.
+const SF_FISCAL_MANQUE = {
+  loyer_nu: 'le loyer nu', loyer_meuble: 'le loyer meublé', mobilier: 'le mobilier',
+  tmi: 'votre tranche d’imposition', credit: 'le taux et la durée du crédit',
+};
+
+/* Les intérêts d'une année de crédit (la première par défaut) : la part des
+   mensualités qui ne rembourse pas le capital. */
+function sfInteretsAnnee(montant, taux, dureeAns, annee = 1) {
+  const k = Number(montant), t = Number(taux), d = Number(dureeAns);
+  if (!(k > 0) || !(d > 0) || !(t >= 0)) return null;
+  const n = Math.round(d * 12), r = t / 100 / 12;
+  const m = calcMensualite(k, t, d);
+  let reste = k, interets = 0;
+  for (let i = 1; i <= Math.min(n, annee * 12); i++) {
+    const part = reste * r;
+    if (i > (annee - 1) * 12) interets += part;
+    reste -= m - part;
+  }
+  return interets;
+}
+
+// Le capital qu'une mensualité rembourse, au taux et sur la durée donnés.
+function sfCapitalDepuisMensualite(mensualite, taux, dureeAns) {
+  const m = Number(mensualite), t = Number(taux), d = Number(dureeAns);
+  if (!(m > 0) || !(d > 0) || !(t >= 0)) return null;
+  const n = Math.round(d * 12), r = t / 100 / 12;
+  return r === 0 ? m * n : m * (1 - Math.pow(1 + r, -n)) / r;
+}
+
+/* Ce que la fiche garde pour le comparateur (colonne `biens.fiscalite`,
+   jsonb) : trois montants, rien d'autre. Un nombre négatif ou démesuré ne
+   passe pas ; 0 reste 0 (un mobilier déjà compris dans le prix). */
+const SF_FISCAL_CHAMPS = ['loyer_nu', 'loyer_meuble', 'mobilier'];
+const SF_FISCAL_MONTANT_MAX = 10000000;
+function sfFiscalNormaliser(brut) {
+  const propre = {};
+  if (!brut || typeof brut !== 'object' || Array.isArray(brut)) return propre;
+  for (const k of SF_FISCAL_CHAMPS) {
+    const v = brut[k];
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= SF_FISCAL_MONTANT_MAX) propre[k] = Math.round(v * 100) / 100;
+  }
+  return propre;
+}
+
+// Le loyer nu proposé : le loyer estimé de la fiche, tant qu'on ne l'a pas changé.
+function sfFiscalLoyerFiche(b) {
+  return Number(b.loyer_en_etat) > 0 ? Number(b.loyer_en_etat) : null;
+}
+
+/* La valeur d'un champ du comparateur, pour le calcul comme pour l'écran : la
+   saisie, sinon ce qui est proposé (le loyer nu de la fiche ; rien pour le
+   loyer meublé et le mobilier). `saisies` : déjà normalisées. */
+function sfFiscalValeur(b, k, saisies) {
+  return saisies[k] ?? (k === 'loyer_nu' ? sfFiscalLoyerFiche(b) : null);
+}
+
+/* Le crédit que le comparateur prend en compte, dit tel qu'il est :
+   · la simulation RETENUE pour le bien : ses intérêts exacts de la 1re année ;
+   · sinon la mensualité de la fiche : intérêts ESTIMÉS au taux proposé
+     (sfTauxParDefaut) et sur la durée de la fiche ;
+   · sinon aucun crédit.
+   Une mensualité sans taux ou sans durée : intérêts inconnus (`null`), et le
+   réel ne se calcule pas — jamais un intérêt inventé. */
+function sfFiscalCredit(b, sims = [], tauxDefaut = null) {
+  const retenue = (sims || []).find(s => s.retenue);
+  if (retenue) {
+    const c = sfSimDepuisLigne(retenue);
+    if (c.calculable) return {
+      origine: 'simulation', nom: retenue.nom_simulation || '', mensualite: c.mens,
+      interets: sfInteretsAnnee(retenue.montant_emprunte, retenue.taux_interet, retenue.duree_ans, 1),
+      assurance: c.assurance * 12,
+    };
+  }
+  const mens = Number(b.mensualite_credit) || 0;
+  if (!(mens > 0)) return { origine: 'aucun', mensualite: 0, interets: 0, assurance: 0 };
+  const duree = Number(b.duree_credit_ans) || Number(userPrefs?.duree_credit_ans) || null;
+  const taux = Number(tauxDefaut?.taux) || null;
+  if (!duree || !taux) return { origine: 'fiche', mensualite: mens, interets: null, assurance: 0, duree, taux: null };
+  const capital = sfCapitalDepuisMensualite(mens, taux, duree);
+  return { origine: 'fiche', mensualite: mens, interets: sfInteretsAnnee(capital, taux, duree, 1), assurance: 0,
+           duree, taux, mention: tauxDefaut.mention || '' };
+}
+
+/* Ce que la fiche dit au comparateur, en euros par mois comme la fiche.
+   Une charge non renseignée compte pour 0, comme dans l'équilibre mensuel de
+   la fiche (computeCF) ; un LOYER non renseigné, lui, n'est jamais 0. */
+function sfFiscalEntree(b, { credit = null, tmi = null, saisies = null } = {}) {
+  const f = sfFiscalNormaliser(saisies);
+  const num = k => { const v = Number(b[k]); return Number.isFinite(v) ? v : 0; };
+  return {
+    tmi: SF_FISCAL.tranches.some(t => t.taux === tmi) ? tmi : null,
+    loyerNu: sfFiscalValeur(b, 'loyer_nu', f),
+    loyerMeuble: sfFiscalValeur(b, 'loyer_meuble', f),
+    mobilier: sfFiscalValeur(b, 'mobilier', f),
+    chargesLoc: num('charges_locataire_etat'),
+    copro: num('charge_copro'), assurance: num('assurance_logement'), taxeFonciere: num('taxe_fonciere'),
+    // En propre : la constitution d'une SCI ne fait pas partie du coût.
+    cout: num('prix_affiche') + num('frais_notaire') + num('frais_agence') + num('travaux'),
+    mensualite: credit?.mensualite ?? 0,
+    interets: credit ? credit.interets : null,
+    assuranceEmprunteur: credit?.assurance ?? 0,
+  };
+}
+
+/* LE CALCUL — une année type pour les quatre régimes. Montants annuels.
+   Chaque régime rend son statut : « ok », « incomplet » (ce qui manque dans
+   `manque`) ou « non-applicable » (la raison dans `raison`). */
+function sfFiscalCalcul(e) {
+  const F = SF_FISCAL;
+  const an = v => (Number(v) || 0) * 12;
+  const chargesLocAn = an(e.chargesLoc);
+  const chargesProprioAn = an(e.copro) + an(e.assurance) + an(e.taxeFonciere);
+  // Les charges courantes déductibles : la copropriété que le locataire ne
+  // rembourse pas, l'assurance du propriétaire, la taxe foncière.
+  const deductiblesAn = Math.max(0, an(e.copro) - chargesLocAn) + an(e.assurance) + an(e.taxeFonciere);
+  const creditAn = (Number(e.interets) || 0) + (Number(e.assuranceEmprunteur) || 0);
+
+  const regimes = SF_FISCAL_REGIMES.map(def => {
+    const nu = def.mode === 'nu';
+    const loyer = nu ? e.loyerNu : e.loyerMeuble;
+    const r = { ...def, statut: 'ok', manque: [], raison: '' };
+    if (!(loyer > 0)) r.manque.push(nu ? 'loyer_nu' : 'loyer_meuble');
+    if (!nu && e.mobilier == null) r.manque.push('mobilier');
+    if (e.tmi == null) r.manque.push('tmi');
+    if (def.cle.endsWith('reel') && e.interets == null) r.manque.push('credit');
+    if (r.manque.length) { r.statut = 'incomplet'; return r; }
+
+    const loyerAn = loyer * 12;
+    // Ce qui se déclare. En location nue, les loyers HORS charges : les charges
+    // que le locataire rembourse ne sont ni un revenu ni une dépense. En
+    // meublé, tout ce qui est perçu, CHARGES COMPRISES (impots.gouv.fr, « Dois-je
+    // déclarer les loyers de ma location meublée en incluant les charges ? ») :
+    // le seuil et l'abattement du micro-BIC portent sur ce total, et au réel
+    // toutes les charges payées se déduisent.
+    const recettesAn = nu ? loyerAn : loyerAn + chargesLocAn;
+    if (def.cle === 'nu-micro' && recettesAn > F.microFoncier.plafond) {
+      r.statut = 'non-applicable';
+      r.raison = `loyers au-dessus de ${sfEur(F.microFoncier.plafond)} par an`;
+      return r;
+    }
+    if (def.cle === 'meuble-micro' && recettesAn > F.microBic.plafond) {
+      r.statut = 'non-applicable';
+      r.raison = `loyers et charges au-dessus de ${sfEur(F.microBic.plafond)} par an`;
+      return r;
+    }
+
+    let base = 0, impute = 0, reporte = 0;
+    if (def.cle === 'nu-micro') {
+      base = recettesAn * (1 - F.microFoncier.abattement);
+    } else if (def.cle === 'meuble-micro') {
+      const abattement = Math.min(recettesAn, Math.max(recettesAn * F.microBic.abattement, F.microBic.abattementMin));
+      base = recettesAn - abattement;
+    } else if (def.cle === 'nu-reel') {
+      const autres = deductiblesAn + F.fraisGestionForfait;
+      const apresCredit = loyerAn - creditAn;
+      if (apresCredit < 0) {
+        // Les intérêts dépassent les loyers : leur part du déficit se reporte,
+        // les autres charges s'imputent sur le revenu global (plafonnées).
+        impute = Math.min(autres, F.deficitGlobal);
+        reporte = -apresCredit + autres - impute;
+      } else {
+        const resultat = apresCredit - autres;
+        if (resultat >= 0) base = resultat;
+        else { impute = Math.min(-resultat, F.deficitGlobal); reporte = -resultat - impute; }
+      }
+    } else {
+      // Meublé au réel : tout ce qui est perçu, moins tout ce qui est payé ;
+      // l'amortissement ne peut ni créer ni creuser un déficit.
+      const A = F.amortissement;
+      const avantAmort = recettesAn - chargesProprioAn - creditAn;
+      const amort = e.cout * (1 - A.partTerrain) / A.dureeBati + e.mobilier / A.dureeMobilier;
+      if (avantAmort <= 0) reporte = -avantAmort + amort;
+      else {
+        const deduit = Math.min(amort, avantAmort);
+        base = avantAmort - deduit;
+        reporte = amort - deduit;
+      }
+    }
+
+    const taux = e.tmi / 100;
+    r.base = base; r.impute = impute; r.reporte = reporte;
+    // Un déficit imputé baisse l'impôt dû sur vos autres revenus : l'impôt
+    // peut être négatif. Les prélèvements sociaux, eux, ne se remboursent pas.
+    r.impotRevenu = (base - impute) * taux;
+    r.prelevements = base * (nu ? F.prelevements.nu : F.prelevements.meuble);
+    r.impot = r.impotRevenu + r.prelevements;
+    r.cfAvantAn = loyerAn + chargesLocAn - an(e.mensualite) - chargesProprioAn;
+    r.cfApresAn = r.cfAvantAn - r.impot;
+    r.cfApresMois = r.cfApresAn / 12;
+    const cout = e.cout + (nu ? 0 : e.mobilier);
+    r.rendement = cout > 0 ? (loyerAn + chargesLocAn - chargesProprioAn - r.impot) / cout * 100 : null;
+    return r;
+  });
+
+  const ok = regimes.filter(r => r.statut === 'ok');
+  const meilleur = ok.length >= 2 ? ok.reduce((a, b) => (b.cfApresAn > a.cfApresAn ? b : a)).cle : null;
+  return { regimes, meilleur };
+}
+
+// ─── L'écran : un bloc de l'onglet Finances de la fiche ────────────────────
+
+/* Tant que les colonnes de la v=108 n'existent pas en base, les saisies vivent
+   en mémoire pour la séance, et rien n'est envoyé pour elles. */
+const sfFiscalMemoire = { tmi: null, biens: {} };
+let sfFiscalCtx = null;                  // { bienId, sims, taux } : se redessiner sans relire la base
+let sfFiscalFile = Promise.resolve();    // les envois, l'un après l'autre
+
+/* Les envois partent l'un après l'autre, chacun depuis ce que le précédent a
+   laissé : une saisie faite pendant qu'un envoi est en route attend son tour,
+   elle n'est jamais perdue — et deux envois ne se croisent jamais. */
+function sfFiscalEnFile(tache) {
+  sfFiscalFile = sfFiscalFile.then(tache).catch(e => console.error('[comparateur fiscal]', e));
+  return sfFiscalFile;
+}
+
+const sfFiscalColonneTmi = () => !!userPrefs && Object.prototype.hasOwnProperty.call(userPrefs, 'tmi');
+const sfFiscalColonneBien = b => !!b && Object.prototype.hasOwnProperty.call(b, 'fiscalite');
+
+function sfFiscalTmi() {
+  const v = sfFiscalColonneTmi() ? userPrefs.tmi : sfFiscalMemoire.tmi;
+  return v == null || v === '' ? null : Number(v);
+}
+function sfFiscalSaisies(b) {
+  return sfFiscalNormaliser(sfFiscalColonneBien(b) ? b.fiscalite : sfFiscalMemoire.biens[b.id]);
+}
+
+// Un montant signé : « +120 € », « −85 € », « 0 € » — arrondi AVANT le signe.
+function sfFiscalSigne(v) {
+  const n = Math.round(v);
+  return `${n > 0 ? '+' : n < 0 ? '−' : ''}${sfEur(Math.abs(n))}`;
+}
+
+function sfFiscalAideBloc() {
+  const F = SF_FISCAL, A = F.amortissement;
+  return `Ce que rapporte la première année pleine de location d’un bien détenu en propre et loué à l’année, selon la façon de le louer et de le déclarer. `
+    + `En location nue, les frais d’achat ne se déduisent pas et les travaux ne sont pas comptés ; en meublé au réel, frais, travaux et mobilier s’amortissent `
+    + `(terrain ${sfPctNum(A.partTerrain * 100, 0)}, bâti sur ${A.dureeBati} ans, mobilier sur ${A.dureeMobilier} ans). Un déficit reporté sur les années suivantes n’est pas compté. `
+    + `Les seuils valent pour tout votre foyer : ${sfEur(F.microFoncier.plafond)} de loyers nus par an pour le micro-foncier, ${sfEur(F.deficitGlobal)} de déficit déduit de vos autres revenus ; `
+    + `au-delà de ${sfEur(F.loueurPro)} de recettes meublées par an, vous pouvez devenir loueur professionnel, avec d’autres règles. `
+    + `L’option pour le réel en location nue engage pour ${F.microFoncier.optionReelAns} ans ; à la revente d’un meublé déclaré au réel, les amortissements déduits augmentent la plus-value imposable.`;
+}
+
+// Les sources, citées à l'écran : des liens vers les textes officiels.
+function sfFiscalSourcesHtml() {
+  return SF_FISCAL.sources.map(s => `<a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.lab)}</a>`).join(', ');
+}
+
+function sfFiscalAideTmi() {
+  const t = SF_FISCAL.tranches;
+  const paliers = t.map((x, i) => x.jusqua
+    ? `jusqu’à ${sfEur(x.jusqua)} par part, ${sfPctNum(x.taux, 0)}`
+    : `au-delà de ${sfEur(t[i - 1].jusqua)}, ${sfPctNum(x.taux, 0)}`).join(' ; ');
+  return `La tranche la plus haute atteinte par votre revenu imposable divisé par votre nombre de parts : ${paliers} (barème des revenus 2025). Elle est gardée dans vos préférences.`;
+}
+
+// Un champ de montant, dessiné comme ceux de la fiche (unité lue, erreur sous le champ).
+function sfFiscalChampHtml(b, k, lab, type, valeur, aide) {
+  const id = `sfcf-${k}`;
+  return `<div class="sf-field sfn-f">
+      <span class="sf-tete"><label class="sf-label" for="${id}">${esc(lab)}<span class="sf-sr-only"> ${SFN_UNITES_LUES[type]}</span></label>${sfAide(aide, lab, id + '-aide')}</span>
+      <div class="sfn-saisie sfn-saisie--${type}">
+        <input class="sf-input sfn-nombre sf-montant" id="${id}" type="text" inputmode="decimal" autocomplete="off"
+               value="${esc(sfValeurChamp(valeur))}" data-k="${esc(k)}" data-bien="${esc(b.id)}"
+               onchange="sfFiscalSaisir(this)" aria-describedby="${id}-aide ${id}-err">
+        <span class="sfn-unite" aria-hidden="true">${SFN_UNITES[type]}</span>
+      </div>
+      <p class="sf-hint sf-hint--error" id="${id}-err" hidden></p>
+    </div>`;
+}
+
+function sfFiscalCreditHtml(c) {
+  if (c.origine === 'simulation') {
+    return `Crédit : simulation retenue « ${esc(c.nom)} » · intérêts de la première année ${sfEur(c.interets)}`
+      + (c.assurance > 0 ? `, assurance ${sfEur(c.assurance)}` : '');
+  }
+  if (c.origine === 'fiche' && c.interets != null) {
+    return `Crédit : mensualité de la fiche · intérêts de la première année ${sfEur(c.interets)}`
+      + sfAide(`Estimés d’après la mensualité de ${sfEur(c.mensualite)} au taux de ${esc(sfPctNum(c.taux, 2))} sur ${esc(String(c.duree))} ans${c.mention ? ` (${esc(c.mention)})` : ''}. Une simulation retenue pour ce bien donne les intérêts exacts.`, 'les intérêts');
+  }
+  if (c.origine === 'fiche') {
+    return `Crédit : mensualité de la fiche · ${sfAbsent('Intérêts non disponibles')}`
+      + sfAide('Il faut un taux et une durée pour séparer les intérêts du capital. Retenez une simulation pour ce bien, ou réglez votre taux de crédit dans Préférences métier.', 'les intérêts');
+  }
+  return 'Crédit : aucun renseigné';
+}
+
+function sfFiscalLigneHtml(r, meilleur) {
+  const tete = `<div class="sfcf-c sfcf-c--l" role="rowheader"><span class="sfcf-reg">${esc(r.lab)}</span>`
+    + (r.cle === meilleur ? `<span class="sf-pill sfcf-best">${sfAccIcon('ok', 12)} Le plus favorable</span>` : '') + '</div>';
+  if (r.statut !== 'ok') {
+    const texte = r.statut === 'non-applicable' ? 'Non applicable' : 'Non disponible';
+    const detail = r.statut === 'non-applicable' ? r.raison : `à compléter : ${r.manque.map(m => SF_FISCAL_MANQUE[m]).join(', ')}`;
+    return `<div class="sfcf-row sfcf-row--vide" role="row">${tete}<div class="sfcf-c sfcf-c--vide" role="cell">${sfAbsent(texte)}<small>${esc(detail)}</small></div></div>`;
+  }
+  const impot = Math.round(r.impot);
+  const cellule = (k, v, sous = '') => `<div class="sfcf-c" role="cell"><span class="sfcf-k">${k}</span><span class="sfcf-v">${v}${sous ? `<small>${sous}</small>` : ''}</span></div>`;
+  return `<div class="sfcf-row${r.cle === meilleur ? ' sfcf-row--best' : ''}" role="row">${tete}`
+    + cellule('Impôt et prélèvements, par an', impot < 0 ? sfFiscalSigne(impot) : sfEur(impot), impot < 0 ? 'baisse de votre impôt' : '')
+    + cellule('Cashflow après impôt, par mois', `<span class="${Math.round(r.cfApresMois) >= 0 ? 'sf-gain' : 'sf-loss'}">${sfFiscalSigne(r.cfApresMois)}</span>`)
+    + cellule('Rendement après impôt', r.rendement == null ? sfAbsent() : sfPctNum(r.rendement, 1))
+    + '</div>';
+}
+
+function sfFiscalContenuHtml(b, ctx = {}) {
+  if (b.mode_detention === 'sci') {
+    return `<div class="sff-empty">
+        <div class="sff-empty__ic">${sfAccIcon('colonne', 34)}</div>
+        <div class="sff-empty__t">Pas encore pour un bien détenu via une SCI${sfAide('Une SCI à l’impôt sur les sociétés ne suit aucune de ces règles, et une SCI à l’impôt sur le revenu ne loue pas en meublé de façon habituelle. Le comparateur couvre pour l’instant un bien détenu en propre.', 'le comparateur et la SCI')}</div>
+        <button type="button" class="sf-btn sf-btn--secondary sf-btn--sm" onclick="switchBienTab('sci')">Voir la SCI</button>
+      </div>`;
+  }
+  const tmi = sfFiscalTmi();
+  const saisies = sfFiscalSaisies(b);
+  const choix = SF_FISCAL.tranches.map(t =>
+    `<button type="button" class="sf-choix__o" data-v="${t.taux}" aria-pressed="${tmi === t.taux}" onclick="sfFiscalChoisirTmi(this)">${sfPctNum(t.taux, 0)}</button>`).join('');
+  return `
+    <div class="sfcf-reglages">
+      <div class="sfcf-tmi">
+        <span class="sf-tete"><span class="sf-label" id="sfcf-tmi-l">Votre tranche d’imposition</span>${sfAide(sfFiscalAideTmi(), 'votre tranche d’imposition')}</span>
+        <div class="sf-choix" role="group" aria-labelledby="sfcf-tmi-l">${choix}</div>
+      </div>
+      <div class="sfcf-champs">
+        ${sfFiscalChampHtml(b, 'loyer_nu', 'Loyer nu', 'euro_mois', sfFiscalValeur(b, 'loyer_nu', saisies),
+          'Le loyer hors charges en location nue. Repris du loyer estimé de la fiche tant que vous ne le changez pas.')}
+        ${sfFiscalChampHtml(b, 'loyer_meuble', 'Loyer meublé', 'euro_mois', sfFiscalValeur(b, 'loyer_meuble', saisies),
+          'Le loyer hors charges que vous demanderiez pour ce bien loué meublé.')}
+        ${sfFiscalChampHtml(b, 'mobilier', 'Mobilier', 'euro', sfFiscalValeur(b, 'mobilier', saisies),
+          'Ce que coûte l’équipement d’un meublé : literie, cuisine équipée, rangements… Indiquez 0 s’il est déjà compris dans le prix.')}
+      </div>
+    </div>
+    <div id="sfcf-resultats">${sfFiscalResultatsHtml(b, ctx)}</div>
+    <p class="sfcf-pied"><em class="sf-source">Règles fiscales des revenus ${SF_FISCAL.revenus} : ${sfFiscalSourcesHtml()}. Estimation à valider avec un comptable.</em></p>`;
+}
+
+/* Ce qui se recalcule à chaque saisie : le crédit et le tableau. Les champs et
+   les tranches ne se redessinent jamais — on perdrait le champ où l'on vient
+   d'entrer, et au doigt le clavier se refermerait. */
+function sfFiscalResultatsHtml(b, ctx = {}) {
+  const tmi = sfFiscalTmi();
+  const saisies = sfFiscalSaisies(b);
+  const credit = sfFiscalCredit(b, ctx.sims, ctx.taux);
+  const calcul = sfFiscalCalcul(sfFiscalEntree(b, { credit, tmi, saisies }));
+  return `<p class="sfcf-credit">${sfFiscalCreditHtml(credit)}</p>
+    <div class="sfcf-table" role="table" aria-label="Le bien après impôt, selon le régime">
+      <div class="sfcf-row sfcf-row--tete" role="row">
+        <span class="sfcf-c sfcf-c--l" role="columnheader">Régime</span>
+        <span class="sfcf-c" role="columnheader">Impôt et prélèvements<small>par an</small></span>
+        <span class="sfcf-c" role="columnheader">Cashflow après impôt<small>par mois</small></span>
+        <span class="sfcf-c" role="columnheader">Rendement après impôt</span>
+      </div>
+      ${calcul.regimes.map(r => sfFiscalLigneHtml(r, calcul.meilleur)).join('')}
+    </div>`;
+}
+
+// Le bloc entier, posé dans l'onglet Finances par renderBienDetail.
+function sfFiscalBlocHtml(b, ctx = {}) {
+  return `<div class="sff-block sfcf">
+      <div class="sff-block__h"><h2 class="sff-block__t">Après impôt${sfAide(sfFiscalAideBloc(), 'le comparateur après impôt')}</h2>
+        <span class="sff-block__n">Bien détenu en propre</span></div>
+      <div class="sff-block__b" id="sfcf-zone">${sfFiscalContenuHtml(b, ctx)}</div>
+    </div>`;
+}
+
+// Après une saisie : le tableau se recalcule, les tranches se cochent sur place.
+function sfFiscalRedessiner() {
+  if (!sfFiscalCtx) return;
+  const b = allBiens.find(x => x.id === sfFiscalCtx.bienId);
+  const zone = document.getElementById('sfcf-resultats');
+  if (!b || !zone) return;
+  zone.innerHTML = sfFiscalResultatsHtml(b, sfFiscalCtx);
+  const tmi = sfFiscalTmi();
+  document.querySelectorAll('#sfcf-zone .sf-choix__o')
+    .forEach(o => o.setAttribute('aria-pressed', String(Number(o.dataset.v) === tmi)));
+}
+
+/* Après le dessin de la fiche : le taux proposé, quand les intérêts doivent
+   être estimés d'après la mensualité de la fiche. */
+async function sfFiscalPreparer(b, sims) {
+  sfFiscalCtx = { bienId: b.id, sims: sims || [], taux: null };
+  const retenue = (sims || []).some(s => s.retenue);
+  if (retenue || !(Number(b.mensualite_credit) > 0)) return;
+  const taux = await sfTauxParDefaut().catch(() => null);
+  if (!taux || sfFiscalCtx?.bienId !== b.id || currentPage !== 'bien-detail') return;
+  sfFiscalCtx.taux = taux;
+  sfFiscalRedessiner();
+}
+
+/* Votre tranche : toucher le choix retenu le retire. Le choix se lit quand
+   vient son tour dans la file : deux touchers rapprochés cochent puis
+   décochent, comme partout ailleurs. */
+function sfFiscalChoisirTmi(btn) {
+  const v = Number(btn.dataset.v);
+  if (!SF_FISCAL.tranches.some(t => t.taux === v)) return Promise.resolve();
+  return sfFiscalEnFile(async () => {
+    const nouveau = sfFiscalTmi() === v ? null : v;
+    if (!sfFiscalColonneTmi()) { sfFiscalMemoire.tmi = nouveau; sfFiscalRedessiner(); return; }
+    const avant = userPrefs.tmi;
+    userPrefs.tmi = nouveau;
+    sfFiscalRedessiner();
+    try {
+      const { error } = await db.from('user_preferences').update({ tmi: nouveau }).eq('user_id', currentUser.id);
+      if (error) throw error;
+    } catch (e) {
+      userPrefs.tmi = avant;
+      sfFiscalRedessiner();
+      showNotif('Votre tranche n’a pas pu être enregistrée. Réessayez.', true);
+    }
+  });
+}
+
+/* Un loyer ou le mobilier. Vide, il reprend sa valeur proposée (le loyer nu
+   de la fiche) ; illisible, il est refusé, en le disant sous le champ, et rien
+   ne part. Une valeur qui ne change rien n'est pas envoyée. */
+function sfFiscalSaisir(input) {
+  const k = input.dataset.k;
+  if (!SF_FISCAL_CHAMPS.includes(k)) return Promise.resolve();
+  const n = sfLireNombre(input.value);
+  // Comme dans la fiche : sfLireNombre refuse déjà un signe moins.
+  const erreur = Number.isNaN(n) ? `« ${input.value.trim()} » n’est pas un nombre.`
+    : n > SF_FISCAL_MONTANT_MAX ? 'Ce montant est trop élevé.'
+    : '';
+  sfnErreur(input.id, erreur);
+  const b = allBiens.find(x => x.id === input.dataset.bien);
+  if (erreur || !b) return Promise.resolve();
+  input.value = sfValeurChamp(n === null && k === 'loyer_nu' ? sfFiscalLoyerFiche(b) : n);
+  return sfFiscalEnFile(async () => {
+    const avant = sfFiscalSaisies(b);
+    const apres = { ...avant };
+    if (n === null) delete apres[k]; else apres[k] = n;
+    const propre = sfFiscalNormaliser(apres);
+    if (JSON.stringify(propre) === JSON.stringify(avant)) return;
+    if (!sfFiscalColonneBien(b)) { sfFiscalMemoire.biens[b.id] = propre; sfFiscalRedessiner(); return; }
+    const ancien = b.fiscalite;
+    b.fiscalite = propre;
+    sfFiscalRedessiner();
+    try {
+      const { error } = await db.from('biens').update({ fiscalite: propre }).eq('id', b.id).eq('user_id', currentUser.id);
+      if (error) throw error;
+    } catch (e) {
+      b.fiscalite = ancien;
+      sfFiscalRedessiner();
+      // Le champ revient à ce qui est enregistré, sauf si l'on y écrit de nouveau.
+      if (document.activeElement !== input) input.value = sfValeurChamp(sfFiscalValeur(b, k, sfFiscalSaisies(b)));
+      showNotif('La saisie n’a pas pu être enregistrée. Réessayez.', true);
+    }
+  });
 }
 
 function openModal(id){document.getElementById(id).classList.add('open');}
