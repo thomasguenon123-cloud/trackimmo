@@ -664,9 +664,11 @@ garder le canari qui vérifie que le masquage n'efface pas de code.
 - Les colonnes `is_test` de `locataires`, `loyers_mensuels`, `charges_reelles`
   divergent de celles de leur bien (28 loyers au 16/10) : elles ne sont lues
   NULLE PART, un loyer suit son bien (`sfLignesComptees`, `GARDE-BIENS-TEST.sql`).
-- `update_my_appearance` n'est pas tout à fait morte : `persistAppearance()`
-  l'appelle encore à la première connexion d'un compte dont `accent_color` est
-  vide (vérifié au 16/10). Retirer cet appel AVANT de supprimer la fonction.
+- `update_my_appearance` est morte côté client depuis le 29/11 (THO-35) :
+  l'unique appel `persistAppearance()` a été retiré du code (garde
+  `test/apparence-morte.test.js`). La suppression SQL — la RPC et les cinq
+  colonnes `accent_color*` / `dash_show_*` — reste à jouer par Thomas
+  (étape 2 du ticket, migration guidée).
 - Les 401 sur `/auth/v1/health` des journaux : ils ne viennent pas d'app.js
   (aucun appel à cette route).
 
