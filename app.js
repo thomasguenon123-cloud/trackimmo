@@ -6264,7 +6264,7 @@ async function renderBienDetail(el) {
 
   switchBienTab(bienDetailTab);
   if(versOnglets) bdDefilerVersOnglets();
-  // v=106 : le comparateur après impôt lit le taux proposé quand les intérêts
+  // v=108 : le comparateur après impôt lit le taux proposé quand les intérêts
   // s'estiment d'après la mensualité de la fiche. Sans attendre : la fiche est
   // déjà dessinée.
   sfFiscalPreparer(b, sims);
@@ -14663,7 +14663,7 @@ function newsArticlesPertinents(articles, communeNom) {
 }
 
 async function fetchNews(communeNom) {
-  // FND-001 : la clé NewsAPI vit côté serveur (Edge Function news-proxy).
+  // La clé NewsAPI vit côté serveur (Edge Function news-proxy).
   // Le client n'appelle plus newsapi.org directement, ni de proxies CORS tiers.
   // La commune reste obligatoire (AND), les thèmes deviennent alternatifs (OR).
   // L'ancienne forme cumulait 4 termes implicitement liés — « Poitiers économie
@@ -17596,7 +17596,7 @@ async function sfsCreditRetenu(bienId) {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   LE COMPARATEUR FISCAL (v=106) — un même bien, loué nu ou meublé, déclaré au
+   LE COMPARATEUR FISCAL (v=108) — un même bien, loué nu ou meublé, déclaré au
    micro ou au réel, détenu EN PROPRE.
 
    Demande de Thomas du 17/11/2026 (THO-6) : avant d'acheter, savoir ce qu'un
@@ -17872,7 +17872,7 @@ function sfFiscalCalcul(e) {
 
 // ─── L'écran : un bloc de l'onglet Finances de la fiche ────────────────────
 
-/* Tant que les colonnes de la v=106 n'existent pas en base, les saisies vivent
+/* Tant que les colonnes de la v=108 n'existent pas en base, les saisies vivent
    en mémoire pour la séance, et rien n'est envoyé pour elles. */
 const sfFiscalMemoire = { tmi: null, biens: {} };
 let sfFiscalCtx = null;                  // { bienId, sims, taux } : se redessiner sans relire la base
@@ -18177,9 +18177,10 @@ document.addEventListener('DOMContentLoaded', init);
 
 // Visibilité des blocs du tableau de bord (cf = graphique cashflow, st = donut statuts, kpi = bandeau KPIs)
 const dashVisibility = { cf: true, st: true, kpi: true };
-// Couleur d'accent : la colonne existe encore en base et `persistAppearance()`
-// l'ecrit, mais plus rien ne la lit pour peindre. Elle vaut desormais le vert
-// d'identite plutot qu'un indigo qui n'a plus cours.
+// Couleur d'accent : la colonne existe encore en base mais plus rien ne
+// l'ecrit ni ne la lit pour peindre (l'enregistrement de l'apparence est
+// retire, THO-35). Elle vaut desormais le vert d'identite plutot qu'un
+// indigo qui n'a plus cours.
 let currentAccent = { color: '#17A06B', colorDark: '#127A44' };
 
 function closeSettings() {
@@ -18216,32 +18217,6 @@ function applyAccentVars() { /* volontairement sans effet */ }
 // restent en base — inoffensives, et reutilisables si l'on reintroduit un jour
 // des blocs optionnels.
 
-// Enregistre l'apparence courante (couleur + toggles) en base de données.
-// Source de vérité = DB ; le localStorage n'est qu'un cache anti-flash.
-async function persistAppearance() {
-  const isHex = (c) => typeof c === 'string' && /^#[0-9A-Fa-f]{6}$/.test(c);
-  const accent  = isHex(currentAccent.color)     ? currentAccent.color     : null;
-  const accent2 = isHex(currentAccent.colorDark) ? currentAccent.colorDark : null;
-  try {
-    const { error } = await db.rpc('update_my_appearance', {
-      p_accent_color:  accent,
-      p_accent_color2: accent2,
-      p_dash_cf:  dashVisibility.cf  !== false,
-      p_dash_st:  dashVisibility.st  !== false,
-      p_dash_kpi: dashVisibility.kpi !== false
-    });
-    if(error) throw error;
-    // Refléter dans userPrefs en mémoire
-    if(userPrefs){
-      userPrefs.accent_color  = accent;
-      userPrefs.accent_color2 = accent2;
-      userPrefs.dash_show_cf  = dashVisibility.cf  !== false;
-      userPrefs.dash_show_st  = dashVisibility.st  !== false;
-      userPrefs.dash_show_kpi = dashVisibility.kpi !== false;
-    }
-  } catch(e){ console.warn('persistAppearance:', e.message); }
-}
-
 function loadPreferences() {
   // La restauration du thème est retirée avec le nuancier : il n'y a plus
   // qu'une seule charte, il n'y a donc plus rien à restaurer. La clé
@@ -18260,8 +18235,9 @@ function loadPreferences() {
 }
 
 // Applique l'apparence depuis la DB (userPrefs), chargée après loadProfile().
-// La DB fait autorité. Si la DB n'a jamais reçu d'apparence (accent_color null),
-// on migre l'état localStorage courant vers la DB (une seule fois).
+// La DB fait autorité. L'ancienne migration localStorage → DB du compte neuf
+// (branche « accent_color null ») est retirée avec l'enregistrement de
+// l'apparence (THO-35) : sans écriture possible, il n'y a plus rien à migrer.
 async function applyAppearanceFromPrefs() {
   if(!userPrefs) return;
   const dbAccent = userPrefs.accent_color;
@@ -18277,10 +18253,6 @@ async function applyAppearanceFromPrefs() {
     dashVisibility.st  = userPrefs.dash_show_st  !== false;
     dashVisibility.kpi = userPrefs.dash_show_kpi !== false;
     ['cf','st','kpi'].forEach(k => localStorage.setItem('sf_dash_'+k, dashVisibility[k] ? '1' : '0'));
-  } else {
-    // La DB n'a jamais reçu d'apparence → migration du localStorage (déjà appliqué
-    // par loadPreferences) vers la DB, une seule fois.
-    await persistAppearance();
   }
 }
 

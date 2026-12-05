@@ -260,7 +260,7 @@
   moment »…), aucune couleur de gain ou de perte. Chaque partie de la réponse
   serveur est facultative et vérifiée (`sfSerieValide`) ; une partie absente se
   tait. Garde : `simulateur.test.js`.
-- **Comparateur après impôt** (v=106, THO-6, demande du 17/11 : « sans la SCI
+- **Comparateur après impôt** (v=108, THO-6, demande du 17/11 : « sans la SCI
   pour commencer ») : fiche › Finances, bloc « Après impôt », un bien détenu EN
   PROPRE, loué nu (micro-foncier ou réel) ou meublé (micro-BIC ou réel), sur
   une année type (la première année pleine). Les règles vivent dans
@@ -602,7 +602,7 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 - **Une garde contre le double envoi se pose AVANT le premier `await`** :
   posée après, deux appuis rapprochés passent tous les deux (v=96, trouvé au
   banc d'essai).
-- **Un champ qu'on redessine perd le focus** (v=106) : `change` part quand on
+- **Un champ qu'on redessine perd le focus** (v=108) : `change` part quand on
   QUITTE un champ — le comparateur, qui redessinait alors toute sa zone,
   remplaçait le champ qu'on venait d'ouvrir (au doigt, le clavier se
   refermait). Ne redessiner que ce qui se calcule. Et sur une SAISIE, une garde
@@ -704,9 +704,11 @@ garder le canari qui vérifie que le masquage n'efface pas de code.
 - Les colonnes `is_test` de `locataires`, `loyers_mensuels`, `charges_reelles`
   divergent de celles de leur bien (28 loyers au 16/10) : elles ne sont lues
   NULLE PART, un loyer suit son bien (`sfLignesComptees`, `GARDE-BIENS-TEST.sql`).
-- `update_my_appearance` n'est pas tout à fait morte : `persistAppearance()`
-  l'appelle encore à la première connexion d'un compte dont `accent_color` est
-  vide (vérifié au 16/10). Retirer cet appel AVANT de supprimer la fonction.
+- `update_my_appearance` est morte côté client depuis le 29/11 (THO-35) :
+  l'unique appel `persistAppearance()` a été retiré du code (garde
+  `test/apparence-morte.test.js`). La suppression SQL — la RPC et les cinq
+  colonnes `accent_color*` / `dash_show_*` — reste à jouer par Thomas
+  (étape 2 du ticket, migration guidée).
 - Les 401 sur `/auth/v1/health` des journaux : ils ne viennent pas d'app.js
   (aucun appel à cette route).
 

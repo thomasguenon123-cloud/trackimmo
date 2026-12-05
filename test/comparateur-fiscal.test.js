@@ -1,4 +1,4 @@
-/* LE COMPARATEUR FISCAL (v=106) — un même bien, loué nu ou meublé, déclaré au
+/* LE COMPARATEUR FISCAL (v=108) — un même bien, loué nu ou meublé, déclaré au
    micro ou au réel, détenu en propre (THO-6, demande de Thomas du 17/11/2026).
 
    Ce qui est gardé ici :
@@ -13,7 +13,7 @@
      meublé, sans mobilier ou sans taux de crédit, le régime le dit au lieu de
      calculer sur un zéro ;
    · l'écran, RENDU (la fiche entière), et ce qui part en base : rien tant que
-     les colonnes de la v=106 n'existent pas. */
+     les colonnes de la v=108 n'existent pas. */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
