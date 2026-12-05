@@ -3,8 +3,10 @@
 -- Le comparateur après impôt : votre tranche d'imposition, et ce que la fiche
 -- d'un bien garde pour lui.
 --
--- STATUT : NON JOUÉ. À jouer par Thomas dans l'éditeur SQL de Supabase, puis
--- vérifié en lecture de notre côté.
+-- STATUT : JOUÉ par Thomas le 05/12/2026 (« Success. No rows returned »).
+-- Vérifié en lecture le même jour : les deux colonnes, les trois contraintes
+-- (définitions relues dans pg_constraint), aucune ligne remplie, et
+-- get_my_preferences rend bien `tmi`.
 -- ═══════════════════════════════════════════════════════════════════════════
 --
 -- POURQUOI. Le comparateur après impôt (fiche d'un bien › Finances) compare,
