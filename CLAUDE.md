@@ -16,7 +16,7 @@
 - **Production** : https://thomasguenon123-cloud.github.io/trackimmo/
 - **Front 100 % statique**, sans framework. Depuis le 18/10 (v=104), publié
   par GitHub Actions : tests, puis version minifiée (voir Publication).
-  `app.js` est un script unique (~17 500 lignes) ; CSS en couches :
+  `app.js` est un script unique (~19 000 lignes) ; CSS en couches :
   `tokens.css` → `components.css` → `styles.css` → `financier.css` → `tactile.css`.
 - **Dépôt rangé** (v=103) : le site à la racine ; `docs/` (audits, cadrages,
   notes) ; `supabase/sql/` (scripts joués à la main) ; `supabase/functions/` ;
@@ -260,6 +260,34 @@
   moment »…), aucune couleur de gain ou de perte. Chaque partie de la réponse
   serveur est facultative et vérifiée (`sfSerieValide`) ; une partie absente se
   tait. Garde : `simulateur.test.js`.
+- **Comparateur après impôt** (v=106, THO-6, demande du 17/11 : « sans la SCI
+  pour commencer ») : fiche › Finances, bloc « Après impôt », un bien détenu EN
+  PROPRE, loué nu (micro-foncier ou réel) ou meublé (micro-BIC ou réel), sur
+  une année type (la première année pleine). Les règles vivent dans
+  `SF_FISCAL` et seulement là, relevées sur les sources officielles (notice
+  2044, brochure IR 2026, BOFiP, Légifrance), citées à l'écran en italique,
+  avec « Estimation à valider avec un comptable ». En nu, les loyers HORS
+  charges ; en meublé, tout ce qui est perçu, CHARGES COMPRISES (seuil et
+  abattement du micro-BIC compris ; impots.gouv.fr). Le crédit compte pour
+  ses intérêts de la première année et son assurance : la simulation retenue,
+  sinon la mensualité de la fiche au taux proposé (`sfTauxParDefaut`), sinon
+  « Intérêts non disponibles » — jamais un intérêt inventé. Un déficit foncier
+  hors intérêts s'impute (10 700 €), le reste se reporte et ne se compte pas ;
+  l'amortissement d'un meublé ne crée jamais de déficit. Sans tranche, loyer,
+  mobilier ou intérêts, le régime dit ce qui manque ; au-delà d'un seuil,
+  « Non applicable » et pourquoi. « Le plus favorable » (pastille, sans vert)
+  désigne le meilleur cashflow après impôt dès deux régimes chiffrés. Votre
+  tranche : `user_preferences.tmi` ; loyer nu, loyer meublé, mobilier :
+  `biens.fiscalite` (jsonb, trois clés). Tant que ces colonnes n'existent pas
+  (`sfFiscalColonneTmi`, `sfFiscalColonneBien` ;
+  `MIGRATION-COMPARATEUR-FISCAL.sql`), les saisies valent pour la séance et
+  rien n'est envoyé. **Les champs ne se redessinent jamais** : seuls le
+  crédit et le tableau se recalculent (`sfFiscalResultatsHtml`), les tranches
+  se cochent sur place. Les envois partent **l'un après l'autre**
+  (`sfFiscalEnFile`) : une saisie faite pendant un envoi attend son tour, une
+  valeur inchangée ne part pas, une saisie illisible se dit sous son champ.
+  Un bien via une SCI : état vide qui mène à l'onglet SCI. Garde :
+  `comparateur-fiscal.test.js`.
 - **Choix segmenté** : `.sf-choix` (components.css) — des boutons
   `aria-pressed` pour quelques valeurs visibles ; toucher le choix retenu le
   retire. Le choix retenu se dit par la bordure, le fond ET une pastille.
@@ -417,6 +445,10 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 | Montant saisi à l'année, compté par mois | `sfnChampAnnuel()`, appliqué dans `getFormData()` |
 | Calcul d'un crédit (mensualité assurance comprise, coût, endettement) | `sfSimCalcul()` · depuis une ligne en base : `sfSimDepuisLigne()` · jugement : `sfSimEndettement()` |
 | Taux de crédit proposé | `sfTauxParDefaut()` · taux officiel : `sfTauxReference()` · sa mention : `sfTauxMention()` |
+| Règles fiscales du comparateur (seuils, abattements, prélèvements, barème, hypothèses d'amortissement, sources citées) | `SF_FISCAL` — jamais un seuil ni un taux recopié |
+| Ce qu'un bien rapporte après impôt, régime par régime | `sfFiscalCalcul()` · ce que la fiche lui dit : `sfFiscalEntree()` · valeur d'un champ : `sfFiscalValeur()` |
+| Crédit du comparateur (intérêts de la 1re année, assurance) | `sfFiscalCredit()` · intérêts d'une année : `sfInteretsAnnee()` · capital d'une mensualité : `sfCapitalDepuisMensualite()` |
+| Ce que la fiche garde pour le comparateur (`biens.fiscalite`) · ses envois | `sfFiscalNormaliser()` · `sfFiscalEnFile()` |
 | Ligne d'une simulation (liste et Plan de financement de la fiche) | `sfsLigneHtml()` · simulation retenue d'un bien : `sfsCreditRetenu()` |
 | Boutons pour créer une simulation (page, état vide, fiche) | `sfsBoutonsCreer(bienId)` |
 | Lire le PDF de la banque (fichier → chiffres) · lignes d'une page · chiffres d'un texte | `sfsLirePdf()` · `sfPdfLignes()` · `sfsLireOffre()` — vérifier un fichier : `sfsVerifierPdf()` |
@@ -501,7 +533,9 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
   type » levait une ReferenceError (`TYPES` disparu) depuis le passage au
   registre `TI_BIENS`. Lancer, sur une copie d'app.js :
   `/opt/node-tools/node_modules/.bin/eslint` avec `no-undef` et les globales
-  du navigateur (méthode dans le rapport d'audit du 16/10).
+  du navigateur (méthode dans le rapport d'audit du 16/10). ⚠️ ESLint 10 n'a
+  plus le format `unix` : demandé, il échoue sans rien compter, et « 0 erreur »
+  ment. Toujours un témoin — une variable indéfinie plantée dans la copie.
 - **Un jeton de connexion reste valable jusqu'à son expiration** (1 h), même
   après un blocage ou une révocation de session (documentation Supabase) : seul
   un contrôle du statut à CHAQUE requête coupe l'accès sur-le-champ —
@@ -568,6 +602,12 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 - **Une garde contre le double envoi se pose AVANT le premier `await`** :
   posée après, deux appuis rapprochés passent tous les deux (v=96, trouvé au
   banc d'essai).
+- **Un champ qu'on redessine perd le focus** (v=106) : `change` part quand on
+  QUITTE un champ — le comparateur, qui redessinait alors toute sa zone,
+  remplaçait le champ qu'on venait d'ouvrir (au doigt, le clavier se
+  refermait). Ne redessiner que ce qui se calcule. Et sur une SAISIE, une garde
+  « un seul envoi à la fois » perd la saisie suivante sans le dire : mettre les
+  envois en file, pas les refuser. Trouvé au banc, au clavier, base lente.
 - **Une action référentielle est un chemin d'écriture** : lire les
   `ON DELETE` / `ON UPDATE` des clés étrangères, pas seulement les `update`.
 - **Tout texte lu dans l'URL est hostile** (`error_description`, paramètres,
