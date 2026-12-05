@@ -1,4 +1,5 @@
-// FND-001 : news-proxy — cache la cle NewsAPI cote serveur
+// news-proxy — cache la cle NewsAPI cote serveur (l'ancien repere « FND-001 »
+// rentrait en collision avec les constats FND des audits de juillet/aout)
 // @ts-nocheck
 //
 // v=101 (audit du 16/10/2026) : ce source est recopie de la version 7
