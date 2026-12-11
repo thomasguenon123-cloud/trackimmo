@@ -16132,6 +16132,93 @@ function sfSimDepuisLigne(s) {
     assurance: s.assurance_mensuelle, revenus: s.revenus_mensuels, loyer: s.loyer_exige_banque });
 }
 
+/* ─── LE PRÊT RÉEL (THO-5, tranche A) : le moteur d'amortissement ───────────
+   Une fois l'offre signée, la simulation retenue devient le prêt suivi du
+   bien : échéance par échéance, intérêts, capital, capital restant dû, date
+   de fin, et intérêts d'une année civile pour préremplir la 2072.
+
+   Règles :
+   · la mensualité vient de calcMensualite — le simulateur et le prêt réel
+     partagent LA MÊME formule, ils ne peuvent pas diverger ;
+   · l'assurance n'amortit rien : elle ne figure pas dans le tableau (l'écran
+     l'ajoutera à la mensualité prélevée, jamais au capital) ;
+   · intérêts du mois = capital restant dû × taux mensuel ; le capital
+     remboursé est le reste de la mensualité ; la DERNIÈRE échéance est
+     ajustée : elle solde exactement le restant dû (pas d'arrondi fantôme) ;
+   · un taux nul se rembourse par parts égales (calcMensualite le garantit) ;
+   · les dates suivent le calendrier réel : 31 janvier → 28 février (fin de
+     mois bloquée au dernier jour quand le mois est plus court) ;
+   · sans date de première échéance (ou illisible), le moteur calcule quand
+     même : montants justes, dates à null — on n'invente pas une date.
+
+   Garde : test/pret-reel.test.js (calcul de référence indépendant). */
+
+// `AAAA-MM-JJ` (format des inputs date) en Date locale, ou null si absent ou
+// illisible — on ne devine pas, un `new Date('x')` silencieux donnerait Invalid.
+function sfPretLitDate(s) {
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  const d = new Date(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10)));
+  return isNaN(d.getTime()) ? null : d;
+}
+
+// Décale une Date de k mois en bloquant la fin de mois : 31 janvier + 1 =
+// 28 (ou 29) février, jamais le 3 mars — une échéance glissée au-delà du mois
+// ferait croire à un mois de plus en banque.
+function sfPretMoisPlus(d, k) {
+  const jourOrigine = d.getDate();
+  const cible = new Date(d.getFullYear(), d.getMonth() + k, 1);
+  const dernierJour = new Date(cible.getFullYear(), cible.getMonth() + 1, 0).getDate();
+  cible.setDate(Math.min(jourOrigine, dernierJour));
+  return cible;
+}
+
+function sfPretIso(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function sfPretAmortissement({ montant, taux, duree, datePremiereEcheance } = {}) {
+  const m = Number(montant), t = Number(taux), d = Number(duree);
+  const mens = calcMensualite(m, t, d);
+  if (!mens || !(m > 0) || !(d > 0) || !(t >= 0)) return { calculable: false };
+  const n = Math.round(d * 12);
+  const tm = t / 100 / 12;
+  const premiere = sfPretLitDate(datePremiereEcheance);
+  let crd = m;
+  const tableau = [];
+  for (let i = 1; i <= n; i++) {
+    const interets = crd * tm;
+    let capital = mens - interets;
+    let total = mens;
+    if (i === n) { capital = crd; total = crd + interets; }   // dernière échéance ajustée
+    crd = Math.max(0, crd - capital);
+    tableau.push({
+      i,
+      date: premiere ? sfPretIso(sfPretMoisPlus(premiere, i - 1)) : null,
+      interets, capital, total,
+      crd,
+    });
+  }
+  return {
+    calculable: true,
+    n,
+    mensualiteHorsAssurance: mens,
+    tableau,
+    dateFin: premiere ? tableau[n - 1].date : null,
+    totalInterets: tableau.reduce((s, l) => s + l.interets, 0),
+  };
+}
+
+// Intérêts payés sur l'année civile `annee` : la somme des échéances de cette
+// année. C'est le chiffre qui préremplira la case « intérêts d'emprunt » de la
+// 2072 (SCI à l'IR) — pas une approximation au prorata, la somme réelle.
+function sfPretInteretsAnnee(amort, annee) {
+  if (!amort?.calculable) return 0;
+  return amort.tableau.reduce((s, l) => {
+    if (!l.date) return s;
+    return Number(l.date.slice(0, 4)) === Number(annee) ? s + l.interets : s;
+  }, 0);
+}
+
 // L'endettement tel qu'il se dit : la valeur, et sa place par rapport au
 // plafond — par un mot et une icône, jamais par la seule couleur. Dans la
 // limite, il reste neutre : le vert lumineux est réservé aux valeurs positives.
