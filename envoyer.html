@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<!-- Politique propre de la page d'aide : elle ne parle à personne — le code
+     du favori vient du site lui-même (envoyer-a-stonefolio.js), et les
+     Favoris ne passent jamais par le réseau. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'self'; form-action 'self'">
+<title>Envoyer à Stonefolio — installer le favori</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    min-height: 100vh;
+    background: linear-gradient(135deg, #0A100C 0%, #16221B 50%, #0A100C 100%);
+    color: #EDF3EF;
+    padding: 32px 20px 48px;
+    line-height: 1.55;
+  }
+  .page { max-width: 720px; margin: 0 auto; }
+  .badge {
+    display: inline-block; font-size: 12px; letter-spacing: .08em; text-transform: uppercase;
+    color: #7FD1A7; border: 1px solid rgba(127,209,167,.35); border-radius: 999px;
+    padding: 3px 12px; margin-bottom: 14px;
+  }
+  h1 { font-size: 30px; font-weight: 700; margin-bottom: 8px; }
+  .sous { color: #A9B8AF; margin-bottom: 28px; }
+  section {
+    background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08);
+    border-radius: 14px; padding: 22px; margin-bottom: 18px;
+  }
+  h2 { font-size: 17px; margin-bottom: 10px; color: #EDF3EF; }
+  p { color: #C6D2CB; margin-bottom: 10px; }
+  p:last-child { margin-bottom: 0; }
+  ol { padding-left: 20px; color: #C6D2CB; }
+  li { margin-bottom: 8px; }
+  code {
+    font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px;
+    background: rgba(0,0,0,.35); border-radius: 6px; padding: 2px 7px; color: #9FE7BE;
+  }
+  .favori-zone {
+    display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin: 16px 0 6px;
+  }
+  /* Le bouton à glisser : il ressemble à un bouton, c'est un lien à déposer
+     dans la barre des favoris. */
+  a.favori {
+    display: inline-block; background: #E8F2EC; color: #0A100C; font-weight: 600;
+    border-radius: 10px; padding: 11px 18px; text-decoration: none; cursor: grab;
+    border: 1px solid rgba(255,255,255,.25);
+  }
+  .btn {
+    display: inline-block; background: transparent; color: #C6D2CB; font-size: 14px;
+    border: 1px solid rgba(255,255,255,.22); border-radius: 10px;
+    padding: 9px 14px; cursor: pointer; font-family: inherit;
+  }
+  .btn:hover { border-color: rgba(255,255,255,.45); color: #EDF3EF; }
+  .etat { font-size: 13px; color: #7FD1A7; min-height: 1.2em; margin-top: 8px; }
+  .etat.erreur { color: #F2A5A5; }
+  .note {
+    font-size: 13px; color: #8FA096; border-top: 1px solid rgba(255,255,255,.08);
+    padding-top: 12px; margin-top: 14px;
+  }
+  a.lien-texte { color: #7FD1A7; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="badge">Import d'annonce · phase 2</div>
+  <h1>Envoyer à Stonefolio</h1>
+  <p class="sous">Sur une page d'annonce, un clic : Stonefolio s'ouvre sur une nouvelle fiche, le texte de l'annonce est déjà dans votre presse-papier, prêt à être collé.</p>
+
+  <section>
+    <h2>Installer le favori (sur ordinateur)</h2>
+    <p>Glissez ce bouton vers la <strong>barre des favoris</strong> de votre navigateur&nbsp;:</p>
+    <div class="favori-zone">
+      <a class="favori" id="favori" href="#" draggable="true">⇢ Envoyer à Stonefolio</a>
+      <button type="button" class="btn" id="copier-code" disabled>Copier le code du favori</button>
+    </div>
+    <p class="etat" id="etat" role="status" aria-live="polite">Chargement du code…</p>
+    <p>Si votre navigateur refuse le glisser-déposer&nbsp;: cliquez sur <strong>Copier le code du favori</strong>, créez un favori (<code>Ctrl+D</code>), puis remplacez son adresse par le code copié.</p>
+    <p class="note">La barre des favoris n'est pas visible&nbsp;? Affichez-la avec <code>Ctrl+Maj+B</code> (Chrome, Edge) ou <code>Cmd+Maj+B</code> (Safari).</p>
+  </section>
+
+  <section>
+    <h2>Comment ça marche</h2>
+    <ol>
+      <li>Ouvrez l'annonce d'un bien sur un portail (SeLoger, Leboncoin, PAP, Logic-Immo, Bien'ici…). <strong>Depuis Jinka, ouvrez d'abord l'annonce d'origine</strong> — le favori lit une page d'annonce, pas une liste.</li>
+      <li>Cliquez sur le favori <strong>Envoyer à Stonefolio</strong>. Le texte de l'annonce est copié (votre sélection d'abord, sinon le texte de la page) et Stonefolio s'ouvre sur une nouvelle fiche.</li>
+      <li>Collez le texte dans le bloc <strong>« Coller l'annonce »</strong> (déjà ouvert, champ déjà focalisé), puis <strong>« Remplir les champs vides »</strong>&nbsp;: prix, surface, ville, loyer… Seuls les champs encore vides sont remplis — vos saisies ne sont jamais écrasées.</li>
+    </ol>
+    <p class="note">Une annonce à la fois, dans votre session&nbsp;: le texte est lu sur votre appareil, il ne fait que transiter par votre presse-papier. Rien n'est envoyé à aucun serveur.</p>
+  </section>
+
+  <section>
+    <h2>Sur iPhone ou iPad</h2>
+    <p>Le Raccourci iOS (feuille de partage de Safari) arrive dans une prochaine étape — le même lecteur, le même presse-papier.</p>
+  </section>
+
+  <p class="note">Retour à l'application&nbsp;: <a class="lien-texte" href="/">Stonefolio</a></p>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var code = '';
+  var etat = document.getElementById('etat');
+  var favori = document.getElementById('favori');
+  var bouton = document.getElementById('copier-code');
+
+  function dire(message, erreur) {
+    etat.textContent = message;
+    etat.className = 'etat' + (erreur ? ' erreur' : '');
+  }
+
+  /* Le code du favori est le lecteur servi par le site, à l'identique —
+     aucune copie du code ici : une seule source (envoyer-a-stonefolio.js). */
+  fetch('envoyer-a-stonefolio.js')
+    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+    .then(function (texte) {
+      code = 'javascript:' + encodeURIComponent(texte.trim());
+      favori.href = code;
+      bouton.disabled = false;
+      dire('Le favori est prêt : glissez-le vers la barre des favoris.');
+    })
+    .catch(function () {
+      dire("Le code du favori n'a pas pu être chargé. Rechargez la page.", true);
+    });
+
+  function copier(texte, apres) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(texte).then(apres, function () { recours(texte, apres); });
+      return;
+    }
+    recours(texte, apres);
+  }
+  function recours(texte, apres) {
+    var zone = document.createElement('textarea');
+    zone.value = texte;
+    document.body.appendChild(zone);
+    zone.select();
+    var fait = false;
+    try { fait = document.execCommand('copy'); } catch (e) { /* rien de mieux */ }
+    document.body.removeChild(zone);
+    if (fait) apres(); else dire('Copie impossible sur ce navigateur.', true);
+  }
+
+  bouton.addEventListener('click', function () {
+    if (!code) return;
+    copier(code, function () { dire('Code copié : collez-le à la place de l\'adresse d\'un nouveau favori (Ctrl+D).'); });
+  });
+})();
+</script>
+</body>
+</html>

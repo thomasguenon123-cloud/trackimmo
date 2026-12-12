@@ -1658,6 +1658,9 @@ async function adminEnableUser(profileId) {
 async function init() {
   // v=103 : app.js est là, ses boutons répondent (voir index.html, sf-attente-app).
   document.documentElement.classList.remove('sf-attente-app');
+  // Le favori « Envoyer à Stonefolio » (THO-7) : la demande se met en réserve
+  // AVANT tout — une connexion Google repart par une redirection qui perd le hash.
+  sfEnvoyerReserve();
   checkRecoveryHash();
   // Erreur OAuth au retour de Google (ex : signup bloqué par trg_block_external_signup)
   const oauthError = checkOAuthErrorInUrl();
@@ -1715,9 +1718,15 @@ async function loadAndStart(chargement) {
     await loadBiens();
     await Promise.all([loadLocataires(), loadMfFinancialData()]);
   }
-  // Routage hash au démarrage : #parametres ou #parametres/section
+  // Routage hash au démarrage : #parametres ou #parametres/section.
+  // Arrivée depuis le favori « Envoyer à Stonefolio » (THO-7) : la marque
+  // (ou une réserve posée avant une connexion) ouvre la nouvelle fiche, dont
+  // renderNouveau ouvrira le bloc « Coller l'annonce ».
+  const envoyerAnnonce = sfEnvoyerConsommer();
   if (window.location.hash.startsWith('#parametres')) {
     navigate('parametres');
+  } else if (envoyerAnnonce) {
+    navigate('nouveau');
   } else {
     navigate('accueil');
   }
@@ -4207,7 +4216,7 @@ function sfnChampVide(el) {
 
 function sfnAnnonceHtml() {
   return `
-    <details class="sff-block sfn-sec sfn-annonce" data-sec="coller">
+    <details class="sff-block sfn-sec sfn-annonce" id="sfn-annonce-bloc" data-sec="coller">
       <summary class="sfn-sec__s"><span class="sff-block__h">
         <span class="sff-block__t">Coller l'annonce</span>
         <span class="sfn-sec__chev" aria-hidden="true">${sfAccIcon('chevron-bas', 16)}</span>
@@ -4304,6 +4313,60 @@ function sfValeurChamp(v) {
 function sfnFormater(input) {
   const n = sfLireNombre(input.value);
   if (Number.isFinite(n)) input.value = sfnFormaterNombre(n);
+}
+
+/* ─── ARRIVÉE DEPUIS LE FAVORI « ENVOYER À STONEFOLIO » (THO-7, v=110) ─────
+   Le lecteur du portail (envoyer-a-stonefolio.js, SOURCE UNIQUE, servi par le
+   site) copie le texte de l'annonce dans le presse-papier et ouvre
+   Stonefolio sur la marque #envoyer-annonce. Ici, on accueille : la nouvelle
+   fiche s'ouvre, le bloc « Coller l'annonce » est ouvert et son champ
+   focalisé ; l'utilisateur colle, appuie sur « Remplir les champs vides »
+   (sfnRemplirDepuisAnnonce), et seuls les champs vides se remplissent.
+
+   Garde : test/envoyer-stonefolio.test.js. */
+const SF_ENVOYER_HASH = '#envoyer-annonce';
+const SF_ENVOYER_CLE = 'sf-envoyer-annonce';
+// Une demande mise en réserve vaut un quart d'heure : elle survit à une
+// connexion, elle ne saute pas au visage des jours plus tard.
+const SF_ENVOYER_DUREE = 15 * 60 * 1000;
+let sfnCollerDemande = false;   // consommée par renderNouveau
+
+/* Au démarrage le plus tôt (init) : si le favori vient d'ouvrir Stonefolio,
+   la demande se met en réserve horodatée AVANT tout — une connexion Google
+   repart par une redirection qui perd le hash ; la réserve, elle, survit. */
+function sfEnvoyerReserve() {
+  if (window.location.hash !== SF_ENVOYER_HASH) return;
+  try { localStorage.setItem(SF_ENVOYER_CLE, String(Date.now())); } catch (e) { /* sans stockage, le hash suffit si l'on est déjà connecté */ }
+}
+
+/* Au démarrage de l'application (loadAndStart) : la marque du hash ou une
+   réserve fraîche ouvre la nouvelle fiche ; la marque et la réserve se
+   consomment — un rafraîchissement ne rouvre pas le formulaire, et une
+   réserve expirée est ignorée. Retourne true s'il faut ouvrir « nouveau ». */
+function sfEnvoyerConsommer() {
+  let demande = window.location.hash === SF_ENVOYER_HASH;
+  if (demande) history.replaceState(null, '', window.location.pathname);
+  try {
+    const brut = localStorage.getItem(SF_ENVOYER_CLE);
+    localStorage.removeItem(SF_ENVOYER_CLE);
+    const pose = parseInt(brut, 10);
+    if (!demande && Number.isFinite(pose) && Date.now() - pose < SF_ENVOYER_DUREE) demande = true;
+  } catch (e) { /* le hash a déjà été traité au-dessus */ }
+  sfnCollerDemande = demande;
+  return demande;
+}
+
+/* L'accueil, appelé par renderNouveau APRÈS le rendu du formulaire : le bloc
+   « Coller l'annonce » s'ouvre, son champ prend le focus. Le texte copié sur
+   le portail arrive au collage — seuls les champs vides se rempliront
+   (sfnRemplirDepuisAnnonce), jamais une saisie de Thomas. */
+function sfnAccueillirColler() {
+  sfnCollerDemande = false;
+  const bloc = document.getElementById('sfn-annonce-bloc');
+  if (bloc) bloc.open = true;
+  const zone = document.getElementById('sfn-annonce-texte');
+  if (zone) { zone.focus(); zone.scrollIntoView({ block: 'center' }); }
+  showNotif("Annonce copiée : collez-la ici, puis « Remplir les champs vides ».");
 }
 
 /* LE RÉSUMÉ D'UN CASHFLOW — une seule rédaction, pour la fiche et ce
@@ -4576,6 +4639,9 @@ async function renderNouveau(el, bien, precedente) {
     nouveauPrefill = null;
     document.getElementById('f-titre')?.focus();
   }
+  // Arrivée depuis le favori « Envoyer à Stonefolio » (THO-7, v=110) : le
+  // bloc « Coller l'annonce » s'ouvre et son champ prend le focus.
+  if (!bien && sfnCollerDemande) sfnAccueillirColler();
   // Les vignettes se dessinent ICI, par les mêmes fonctions qu'après un ajout :
   // une photo déjà enregistrée n'a pas d'adresse lisible avant son URL signée.
   refreshBienPhotos();
@@ -15356,6 +15422,14 @@ function renderPortails(el) {
   el.innerHTML = `
     <div>
       <div class="page-title">Portails immobiliers${sfAide('Les principaux sites de recherche et d’analyse, en accès direct.', 'cette page')}</div>
+      <a class="portail-card" href="envoyer.html" target="_blank" rel="noopener">
+        <span class="portail-favicon portail-favicon--initiale" aria-hidden="true">ES</span>
+        <div>
+          <div class="portail-name">Envoyer à Stonefolio</div>
+          <div class="portail-desc">Le favori qui ouvre une annonce ici, texte déjà copié — installer (une fois).</div>
+        </div>
+        <span class="portail-tag">Favori</span>
+      </a>
     </div>
     ${groupes.map(g=>`
       <div>
