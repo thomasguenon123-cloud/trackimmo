@@ -20,6 +20,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const { execFileSync } = require('node:child_process');
 const { charger, injecter, lire } = require('./charger-app');
 
@@ -111,6 +112,55 @@ test('la page d\'aide installe le favori depuis la source unique, sans en porter
   assert.deepEqual(sources, [], 'la page d\'aide ne charge aucun script externe');
   assert.ok(aide.includes('Content-Security-Policy'), 'la page d\'aide porte sa propre politique de sécurité');
   assert.ok(aide.includes("connect-src 'self'"), 'seul le site lui-même peut être interrogé (le code du lecteur)');
+});
+
+/* Le défaut rapporté par Thomas (annonce Bien'ici, Belcaire) : le lien de la
+   page d'aide avait été posé en favori comme une page ordinaire, puis le
+   bouton « Envoyer à Stonefolio » de la page d'aide avait été CLIQUÉ. Sans
+   garde, le clic exécutait le lecteur dans le contexte de la page d'aide : il
+   lisait cette page, en copiait le texte, et Stonefolio s'ouvrait sur une
+   fiche sans annonce. Sur la page d'aide, le bouton ne se clique pas : il se
+   GLISSE dans la barre des favoris. */
+test('sur la page d\'aide, cliquer le bouton du favori n\'exécute pas le lecteur', async () => {
+  const inline = aide.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(inline, 'la page d\'aide porte son script dans la page');
+  function element() {
+    return {
+      href: '#', disabled: true, textContent: '', className: '', listeners: {},
+      addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); },
+    };
+  }
+  const etat = element(); const favori = element(); const bouton = element();
+  const appels = [];
+  const contexte = vm.createContext({
+    document: { getElementById: id => ({ etat, favori, 'copier-code': bouton }[id]) },
+    fetch: url => { appels.push(url); return Promise.resolve({ ok: true, text: () => Promise.resolve(lecteur) }); },
+    navigator: {},
+  });
+  vm.runInContext(inline[1], contexte, { filename: 'envoyer.html' });
+  for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+  assert.deepEqual(appels, ['envoyer-a-stonefolio.js'], 'le code du favori vient de la source unique');
+  assert.ok(/^javascript:/.test(favori.href), 'une fois chargé, le lien porte le code du favori');
+  // Le geste fautif : un CLIC sur le bouton, au lieu d'un glisser.
+  const empeches = [];
+  const clic = { preventDefault() { empeches.push(true); } };
+  for (const fn of favori.listeners.click || []) fn(clic);
+  assert.equal(empeches.length, 1, 'le clic est intercepté : l\'exécution du javascript: est annulée (preventDefault)');
+  assert.match(etat.textContent, /gliss/i, 'le message dit quoi faire à la place : glisser le favori');
+  assert.match(etat.className, /erreur/, 'le message s\'affiche comme une erreur, pas comme une réussite');
+});
+
+test('la page d\'aide dit clairement que le bouton se glisse et ne se clique pas', () => {
+  // ⚠️ Texte VISIBLE seulement : le script cite volontiers le défaut qu'il
+  // corrige — une garde qui lit le texte brut serait rassurée par le commentaire
+  // ou par le message d'erreur au lieu des instructions (piège documenté).
+  const visible = aide.replace(/<script>[\s\S]*?<\/script>/g, '');
+  assert.ok(/ne se clique/i.test(visible),
+    'les instructions visibles disent que le bouton ne se clique pas sur la page d\'aide');
+  assert.ok(/Restez sur la page de l'annonce/.test(visible),
+    'le favori se clique depuis la page de l\'ANNONCE');
+  assert.ok(/pas sur la page d'aide/.test(visible),
+    'les instructions disent de NE PAS cliquer depuis la page d\'aide');
 });
 
 /* ─── L'ARRIVÉE DANS STONEFOLIO (app.js) ───────────────────────────────── */

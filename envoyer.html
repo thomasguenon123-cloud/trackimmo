@@ -73,7 +73,7 @@
 
   <section>
     <h2>Installer le favori (sur ordinateur)</h2>
-    <p>Glissez ce bouton vers la <strong>barre des favoris</strong> de votre navigateur&nbsp;:</p>
+    <p>Glissez ce bouton vers la <strong>barre des favoris</strong> de votre navigateur&nbsp;: il ne se clique <strong>pas</strong> sur cette page, il se dépose dans la barre.</p>
     <div class="favori-zone">
       <a class="favori" id="favori" href="#" draggable="true">⇢ Envoyer à Stonefolio</a>
       <button type="button" class="btn" id="copier-code" disabled>Copier le code du favori</button>
@@ -87,7 +87,7 @@
     <h2>Comment ça marche</h2>
     <ol>
       <li>Ouvrez l'annonce d'un bien sur un portail (SeLoger, Leboncoin, PAP, Logic-Immo, Bien'ici…). <strong>Depuis Jinka, ouvrez d'abord l'annonce d'origine</strong> — le favori lit une page d'annonce, pas une liste.</li>
-      <li>Cliquez sur le favori <strong>Envoyer à Stonefolio</strong>. Le texte de l'annonce est copié (votre sélection d'abord, sinon le texte de la page) et Stonefolio s'ouvre sur une nouvelle fiche.</li>
+      <li>Restez sur la page de l'annonce et cliquez le favori <strong>Envoyer à Stonefolio</strong> dans la barre des favoris du navigateur — pas sur la page d'aide, qui n'a aucune annonce à lire. Le texte de l'annonce est copié (votre sélection d'abord, sinon le texte de la page) et Stonefolio s'ouvre sur une nouvelle fiche.</li>
       <li>Collez le texte dans le bloc <strong>« Coller l'annonce »</strong> (déjà ouvert, champ déjà focalisé), puis <strong>« Remplir les champs vides »</strong>&nbsp;: prix, surface, ville, loyer… Seuls les champs encore vides sont remplis — vos saisies ne sont jamais écrasées.</li>
     </ol>
     <p class="note">Une annonce à la fois, dans votre session&nbsp;: le texte est lu sur votre appareil, il ne fait que transiter par votre presse-papier. Rien n'est envoyé à aucun serveur.</p>
@@ -145,6 +145,18 @@
     document.body.removeChild(zone);
     if (fait) apres(); else dire('Copie impossible sur ce navigateur.', true);
   }
+
+  /* Le bouton n'est pas fait pour être cliqué ici : sur la page d'aide il
+     n'y a pas d'annonce à lire — un clic exécuterait le lecteur sur CETTE
+     page, qui copierait son propre texte (défaut rapporté par Thomas,
+     Bien'ici). Le favori se glisse dans la barre des favoris ; une fois là,
+     il se clique sur une annonce. */
+  favori.addEventListener('click', function (e) {
+    if (favori.href && favori.href.indexOf('javascript:') === 0) {
+      e.preventDefault();
+      dire('Ce bouton ne se clique pas ici : glissez-le dans la barre des favoris (ou « Copier le code du favori », puis Ctrl+D).', true);
+    }
+  });
 
   bouton.addEventListener('click', function () {
     if (!code) return;

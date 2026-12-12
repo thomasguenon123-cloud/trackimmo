@@ -197,7 +197,11 @@
   (`SF_ENVOYER_DUREE`) et se consomme (`sfEnvoyerConsommer`) : un
   rafraîchissement ne rouvre pas la fiche. La fenêtre s'ouvre AVANT la copie
   asynchrone (bloqueur de fenêtres). Tranche B : Raccourci iOS ; tranche C :
-  vérification portail par portail. Garde : `envoyer-stonefolio.test.js`.
+  vérification portail par portail. **Sur la page d'aide, le bouton du favori
+  ne se clique pas** (défaut rapporté par Thomas, Bien'ici) : le clic est
+  intercepté (preventDefault + message) — le lecteur exécuté sur
+  `envoyer.html` ne lirait qu'elle-même ; le favori se glisse dans la barre
+  et se clique depuis la page de l'annonce. Garde : `envoyer-stonefolio.test.js`.
 - **Simulations de crédit** (v=99) : liste, lecture et saisie en PAGES
   (routes `simulateur` et `simulation`), à la charte. Une mensualité compte
   l'ASSURANCE EMPRUNTEUR quand elle est saisie, et le dit. L'endettement se juge
