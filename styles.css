@@ -3703,6 +3703,18 @@ table.sfb-t{ width:100%; border-collapse:collapse; font-size:clamp(13px, 0.85vw,
 
 .sfb-t .num{ font-family:var(--sf-font-num); font-variant-numeric:tabular-nums; white-space:nowrap; word-spacing:var(--sf-num-espace); }
 
+/* THO-5 (v=109) : tableau d'amortissement du prêt réel. Il reprend les
+   styles de la vue tableau (sfb-t), mais ses lignes ne mènent nulle part :
+   ni pointeur, ni survol qui suggéreraient un clic. Les montants gardent
+   l'alignement et le format des chiffres de la plateforme (tabular-nums). */
+.sfp-t tbody tr{ cursor:default; }
+.sfp-t tbody tr:hover{ background:transparent; }
+.sfp-t td, .sfp-t th{ padding:8px clamp(12px, 1vw, 20px); }
+.sfp-t td:nth-child(n+3), .sfp-t th:nth-child(n+3){ text-align:right; font-variant-numeric:tabular-nums; }
+.sfp-details summary{ cursor:pointer; color:var(--sf-text-2); font-size:var(--sf-font-body);
+  padding:clamp(8px, 0.8vw, 12px) 0; }
+.sfp-details[open] summary{ padding-bottom:var(--sf-space-4); }
+
 /* ── MONTANTS ALIGNÉS À DROITE (arbitrage de Thomas, 05/08/2026) ─────────────
    Sur une colonne d'argent, c'est l'unité qui doit s'aligner, pas la première
    lettre. Cet écran était resté à gauche pendant que la fiche bien passait à

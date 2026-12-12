@@ -5646,6 +5646,9 @@ async function renderBienDetail(el) {
   const actions = actRes.data || [];
   const visites = visRes.data || [];
   const sims    = simRes.data || [];
+  // Le prêt réel n'écrit jamais sur une colonne absente : on vérifie la
+  // migration UNE fois par session (sfPretVerifierColonne retient sa réponse).
+  const pretColonneOk = await sfPretVerifierColonne();
   const photos = photoItems.map(x=>x.url);
   const docs = docItems;
   // Virgule decimale et espace fine insecable : « 5.8% » etait de l'anglais,
@@ -6048,6 +6051,12 @@ async function renderBienDetail(el) {
                    </div>`}
             </div>
           </div>
+
+          ${/* Le prêt réel (THO-5) : seulement s'il existe des simulations —
+                sans simulation, le bloc « Plan de financement » juste au-dessus
+                invite déjà à en créer une, deux états vides empilés ne feraient
+                que du bruit. */''}
+          ${sims.length ? sfPretBlocHtml(b, sims.find(s => s.retenue), pretColonneOk) : ''}
 
           ${sfFiscalBlocHtml(b, { sims, taux: null })}
         </section>
@@ -8918,6 +8927,79 @@ function mfSetDeclarant(v) {
   if (c) renderMfPerformance(c);
 }
 
+/* ─── THO-5 · tranche C : les intérêts d'emprunt du PRÊT RÉEL dans la 2044 ───
+
+   La déclaration 2044 déduit les intérêts d'emprunt (ligne 250) du résultat
+   foncier. Jusqu'ici la section ne les montrait pas du tout ; le comparateur
+   fiscal, lui, les approchait au prorata « 1re année du prêt ». Ici la source
+   est le PRÊT RÉEL (tranches A et B de THO-5) : la simulation RETENUE du
+   bien, et la date de première échéance quand elle est connue.
+
+   · date connue → la somme RÉELLE des échéances de l'exercice
+     (sfPretAmortissement + sfPretInteretsAnnee) ;
+   · sans date  → l'approximation « 1re année du prêt », AFFICHÉE comme une
+     estimation — jamais présentée comme le chiffre à déclarer ;
+   · sans crédit, ou simulation incomplète → rien : une donnée absente n'est
+     jamais un chiffre, et un taux manquant ne devient pas un taux zéro.
+
+   Hors assurance emprunteuse, même choix que l'écran Prêt réel : elle se
+   prélève, elle n'amortit pas ; elle n'entre pas dans cette ligne tant
+   qu'aucune donnée suivie ne la date. La lecture ne sélectionne que les
+   colonnes utiles des simulations retenues, UNE fois par session — et n'écrit
+   jamais rien en base. */
+let mfPretCreditsLus = null;       // null : pas encore chargé
+let mfPretCreditsLecture = null;   // la promesse, pour ne lire qu'une fois
+function mfPretChargerCredits() {
+  if (mfPretCreditsLecture) return mfPretCreditsLecture;
+  mfPretCreditsLecture = (async () => {
+    try {
+      const { data, error } = await db.from('simulations_credit')
+        .select('bien_id, montant_emprunte, taux_interet, duree_ans')
+        .eq('retenue', true);
+      mfPretCreditsLus = error ? [] : (data || []);
+    } catch (e) { mfPretCreditsLus = []; }
+    // Le premier rendu s'est fait sans les intérêts : si l'utilisateur est
+    // toujours sur le suivi financier, on rend à nouveau avec.
+    const c = document.getElementById('mf-content');
+    if (c && mfTab === 'performance') renderMfPerformance(c);
+    return mfPretCreditsLus;
+  })();
+  return mfPretCreditsLecture;
+}
+
+/* Les intérêts d'emprunt d'un bien pour l'exercice, avec leur source :
+   { montant, source: 'reelle' | 'estimation' }, ou null sans crédit exploitable. */
+function mfPretInteretsBien(b, annee, retenues) {
+  const s = (retenues || []).find(x => x.bien_id === b.id);
+  if (!s) return null;
+  const k = parseFloat(s.montant_emprunte), t = parseFloat(s.taux_interet),
+        duree = parseFloat(s.duree_ans);
+  if (!(k > 0) || !(duree > 0) || !(t >= 0)) return null;
+  if (b.date_premiere_echeance) {
+    const amort = sfPretAmortissement({ montant: k, taux: t, duree,
+                                        datePremiereEcheance: b.date_premiere_echeance });
+    if (amort.calculable) return { montant: sfPretInteretsAnnee(amort, annee), source: 'reelle' };
+  }
+  const estimation = sfInteretsAnnee(k, t, duree, 1);
+  return estimation == null ? null : { montant: estimation, source: 'estimation' };
+}
+
+/* Le bloc intérêts d'emprunt d'un déclarant pour l'exercice : le total, la
+   source (au moins une estimation ?), et le détail par bien pour l'écran et
+   l'export. La ligne 250 de la 2044 ne concerne que l'IR (en propre ou SCI à
+   l'IR) : à l'IS le compte de résultat suit d'autres règles. */
+function mfPretInteretsDeclaration(biens, annee) {
+  mfPretChargerCredits();
+  const retenues = mfPretCreditsLus || [];
+  const parBien = biens.map(b => ({ bien: b, pret: mfPretInteretsBien(b, annee, retenues) }));
+  const total = parBien.reduce((s, x) => s + (x.pret ? x.pret.montant : 0), 0);
+  return {
+    parBien, total,
+    estime: parBien.some(x => x.pret && x.pret.source === 'estimation'),
+    lisible: total > 0,   // un prêt soldé ou hors exercice ne déclare rien
+  };
+}
+
 function mfSectionDeclaration(annee) {
   const decls = mfDeclarants();
   const acquis = sfBiensComptes().filter(b => b.statut === 'Acheté');
@@ -8955,7 +9037,11 @@ function mfSectionDeclaration(annee) {
   const fige   = statut === 'Validé' || statut === 'Déposé';
 
   const calc = mfBilanFeedCompute(d.biens, annee);
-  const resultatCalcule = calc.loyers - calc.chargesTotal;
+  // Les intérêts d'emprunt du prêt réel (ligne 250) : seulement sur une 2044.
+  const interets = (regime === 'IR' || d.type === 'propre')
+    ? mfPretInteretsDeclaration(d.biens, annee) : null;
+  const interetsTotal = interets && interets.lisible ? interets.total : 0;
+  const resultatCalcule = calc.loyers - calc.chargesTotal - interetsTotal;
   const resultatFige    = bilan ? bilanResultatNet(bilan) : null;
   const resultat = fige ? resultatFige : resultatCalcule;
   const ecartFige = fige && Number.isFinite(resultatFige)
@@ -9014,6 +9100,13 @@ function mfSectionDeclaration(annee) {
                 <span class="sff-line__l">Charges déductibles</span>
                 <span class="sff-line__v">${sfEur(0)}</span>
               </div>`}
+              ${interets && interets.lisible ? `
+              <div class="sff-line">
+                <span class="sff-line__l">L.250 — ${esc(CERFA_LIGNE_LABELS['250'] || "Intérêts d'emprunt")} <small>· ${interets.estime
+                  ? `estimation « 1re année du prêt » pour au moins un bien sans date — posez la 1re échéance sur la fiche pour l'exercice réel`
+                  : `prêt réel, exercice ${annee}`}</small></span>
+                <span class="sff-line__v">${sfEur(-interets.total)}</span>
+              </div>` : ''}
               <div class="sff-line sff-line--tot">
                 <span class="sff-line__l">Résultat foncier</span>
                 <span class="sff-line__v ${resultat >= 0 ? 'sf-gain' : 'sf-loss'}">${resultat >= 0 ? '+' : ''}${sfEur(resultat)}</span>
@@ -9028,9 +9121,11 @@ function mfSectionDeclaration(annee) {
               ${d.biens.map(b => {
                 const r = mfReelExercice(b, annee);
                 const loue = mfLoueSurExercice(b, annee);
+                const p = interets?.parBien.find(x => x.bien.id === b.id)?.pret;
                 return `<div class="sff-line">
                   <span class="sff-line__l">${esc(b.titre || 'Bien')}${loue ? '' : ' <small>· aucun bail en cours</small>'}</span>
-                  <span class="sff-line__v">${sfEur(r.loyer_encaisse)}</span>
+                  <span class="sff-line__v">${sfEur(r.loyer_encaisse)}${p && p.montant > 0
+                    ? ` <small>· intérêts ${sfEur(p.montant)}${p.source === 'estimation' ? ' (est.)' : ''}</small>` : ''}</span>
                 </div>`;
               }).join('')}
             </div>
@@ -9063,6 +9158,11 @@ function mfSectionDeclaration(annee) {
 function mfExportDeclaration(cle, annee, mode) {
   const d = mfDeclarants().find(x => x.cle === cle);
   if (!d) { showNotif('Déclarant introuvable', true); return; }
+  // Même règle que l'écran : la ligne 250 n'existe que sur une 2044 (IR).
+  const bilanExp = d.type === 'sci'
+    ? allBilans.find(b => b.sci_id === d.cle && b.exercice === annee) : null;
+  const interetsExp = ((bilanExp?.regime) || 'IR') === 'IR'
+    ? mfPretInteretsDeclaration(d.biens, annee) : null;   // au pire cache froid : rien
   const ids = new Set(d.biens.map(b => b.id));
   const nomBien = id => allBiens.find(b => b.id === id)?.titre || '';
   // ⚠️ Décomposer les accents AVANT de filtrer : sans cela « Guénon » devenait
@@ -9093,6 +9193,15 @@ function mfExportDeclaration(cle, annee, mode) {
         ch.categorie || '', 'L.' + cerfa.ligne, CERFA_LIGNE_LABELS[cerfa.ligne] || '',
         ch.libelle || '', -(parseFloat(ch.montant) || 0)]);
     }
+    for (const x of (interetsExp?.parBien || [])) {
+      if (!x.pret || !(x.pret.montant > 0)) continue;
+      lignes.push(["Intérêts d'emprunt (L.250)", nomBien(x.bien.id), '', '', '', 'L.250',
+        CERFA_LIGNE_LABELS['250'] || "",
+        x.pret.source === 'estimation'
+          ? 'Estimation — 1re année du prêt (date de 1re échéance non renseignée)'
+          : `Exercice ${annee} — prêt réel`,
+        -x.pret.montant]);
+    }
     if (!lignes.length) { showNotif(`Rien à exporter pour ${annee}`, true); return; }
     const nom = tiTelechargerCsv(base + '-detail', tiCsv(entetes, lignes));
     showNotif(`${lignes.length} ligne${lignes.length > 1 ? 's' : ''} exportée${lignes.length > 1 ? 's' : ''} · ${nom}`);
@@ -9105,10 +9214,14 @@ function mfExportDeclaration(cle, annee, mode) {
   Object.keys(calc.parLigne).sort().forEach(l =>
     lignes.push(['Charges déductibles', 'L.' + l, CERFA_LIGNE_LABELS[l] || 'Autres charges',
       -(calc.parLigne[l])]));
+  if (interetsExp && interetsExp.lisible) {
+    lignes.push(["Intérêts d'emprunt", 'L.250', CERFA_LIGNE_LABELS['250'] || "", -interetsExp.total]);
+  }
   if (calc.recuperablesExclues > 0) {
     lignes.push(['Charges récupérables (exclues)', '', '', -(calc.recuperablesExclues)]);
   }
-  lignes.push(['Résultat foncier', '', '', calc.loyers - calc.chargesTotal]);
+  lignes.push(['Résultat foncier', '', '',
+    calc.loyers - calc.chargesTotal - (interetsExp && interetsExp.lisible ? interetsExp.total : 0)]);
   const nom = tiTelechargerCsv(base + '-synthese', tiCsv(entetes, lignes));
   showNotif(`Synthèse ${annee} exportée · ${nom}`);
 }
@@ -16130,6 +16243,236 @@ function sfSimCalcul({ montant, taux, duree, assurance, revenus, loyer } = {}) {
 function sfSimDepuisLigne(s) {
   return sfSimCalcul({ montant: s.montant_emprunte, taux: s.taux_interet, duree: s.duree_ans,
     assurance: s.assurance_mensuelle, revenus: s.revenus_mensuels, loyer: s.loyer_exige_banque });
+}
+
+/* ─── LE PRÊT RÉEL (THO-5, tranche A) : le moteur d'amortissement ───────────
+   Une fois l'offre signée, la simulation retenue devient le prêt suivi du
+   bien : échéance par échéance, intérêts, capital, capital restant dû, date
+   de fin, et intérêts d'une année civile pour préremplir la 2072.
+
+   Règles :
+   · la mensualité vient de calcMensualite — le simulateur et le prêt réel
+     partagent LA MÊME formule, ils ne peuvent pas diverger ;
+   · l'assurance n'amortit rien : elle ne figure pas dans le tableau (l'écran
+     l'ajoutera à la mensualité prélevée, jamais au capital) ;
+   · intérêts du mois = capital restant dû × taux mensuel ; le capital
+     remboursé est le reste de la mensualité ; la DERNIÈRE échéance est
+     ajustée : elle solde exactement le restant dû (pas d'arrondi fantôme) ;
+   · un taux nul se rembourse par parts égales (calcMensualite le garantit) ;
+   · les dates suivent le calendrier réel : 31 janvier → 28 février (fin de
+     mois bloquée au dernier jour quand le mois est plus court) ;
+   · sans date de première échéance (ou illisible), le moteur calcule quand
+     même : montants justes, dates à null — on n'invente pas une date.
+
+   Garde : test/pret-reel.test.js (calcul de référence indépendant). */
+
+// `AAAA-MM-JJ` (format des inputs date) en Date locale, ou null si absent ou
+// illisible — on ne devine pas, un `new Date('x')` silencieux donnerait Invalid.
+function sfPretLitDate(s) {
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  const d = new Date(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10)));
+  return isNaN(d.getTime()) ? null : d;
+}
+
+// Décale une Date de k mois en bloquant la fin de mois : 31 janvier + 1 =
+// 28 (ou 29) février, jamais le 3 mars — une échéance glissée au-delà du mois
+// ferait croire à un mois de plus en banque.
+function sfPretMoisPlus(d, k) {
+  const jourOrigine = d.getDate();
+  const cible = new Date(d.getFullYear(), d.getMonth() + k, 1);
+  const dernierJour = new Date(cible.getFullYear(), cible.getMonth() + 1, 0).getDate();
+  cible.setDate(Math.min(jourOrigine, dernierJour));
+  return cible;
+}
+
+function sfPretIso(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function sfPretAmortissement({ montant, taux, duree, datePremiereEcheance } = {}) {
+  const m = Number(montant), t = Number(taux), d = Number(duree);
+  const mens = calcMensualite(m, t, d);
+  if (!mens || !(m > 0) || !(d > 0) || !(t >= 0)) return { calculable: false };
+  const n = Math.round(d * 12);
+  const tm = t / 100 / 12;
+  const premiere = sfPretLitDate(datePremiereEcheance);
+  let crd = m;
+  const tableau = [];
+  for (let i = 1; i <= n; i++) {
+    const interets = crd * tm;
+    let capital = mens - interets;
+    let total = mens;
+    if (i === n) { capital = crd; total = crd + interets; }   // dernière échéance ajustée
+    crd = Math.max(0, crd - capital);
+    tableau.push({
+      i,
+      date: premiere ? sfPretIso(sfPretMoisPlus(premiere, i - 1)) : null,
+      interets, capital, total,
+      crd,
+    });
+  }
+  return {
+    calculable: true,
+    n,
+    mensualiteHorsAssurance: mens,
+    tableau,
+    dateFin: premiere ? tableau[n - 1].date : null,
+    totalInterets: tableau.reduce((s, l) => s + l.interets, 0),
+  };
+}
+
+// Intérêts payés sur l'année civile `annee` : la somme des échéances de cette
+// année. C'est le chiffre qui préremplira la case « intérêts d'emprunt » de la
+// 2072 (SCI à l'IR) — pas une approximation au prorata, la somme réelle.
+function sfPretInteretsAnnee(amort, annee) {
+  if (!amort?.calculable) return 0;
+  return amort.tableau.reduce((s, l) => {
+    if (!l.date) return s;
+    return Number(l.date.slice(0, 4)) === Number(annee) ? s + l.interets : s;
+  }, 0);
+}
+
+// La colonne date_premiere_echeance existe-t-elle ? (migration THO-5,
+// MIGRATION-PRET-REEL.sql). Même procédé que sfsColonnesDispo : on interroge
+// UNE fois, on retient. Tant que la migration n'est pas jouée, l'écran
+// s'affiche et le dit — il n'écrit jamais sur une colonne absente.
+let sfPretColonneOk = null;   // null : pas encore vérifié
+async function sfPretVerifierColonne() {
+  if (sfPretColonneOk !== null) return sfPretColonneOk;
+  try {
+    const { error } = await db.from('biens').select('date_premiere_echeance').limit(1);
+    sfPretColonneOk = !error;
+  } catch (e) {
+    sfPretColonneOk = false;
+  }
+  return sfPretColonneOk;
+}
+
+// Enregistre (ou retire) la date de première échéance, depuis l'écran.
+// Écriture minimale : un patch d'une colonne, sur LE bien de l'utilisateur
+// (RLS en dernier rempart). La date suit le format des inputs date : une
+// valeur illisible devient une date retirée, jamais une chaîne parasite.
+async function sfPretSetEcheance(bienId, valeur) {
+  const date = (typeof valeur === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(valeur)) ? valeur : null;
+  if (!(await sfPretVerifierColonne())) {
+    showNotif('Migration SQL non jouée : la date ne peut pas être enregistrée', true);
+    return;
+  }
+  const patch = { date_premiere_echeance: date };
+  const { error } = await db.from('biens').update(patch).eq('id', bienId).eq('user_id', currentUser.id);
+  if (error) { showNotif('Enregistrement impossible', true); return; }
+  const idx = allBiens.findIndex(x => x.id === bienId);
+  if (idx >= 0) Object.assign(allBiens[idx], patch);
+  showNotif(date ? 'Date de première échéance enregistrée' : 'Date retirée');
+  bdRefresh();   // le tableau, la date de fin et les intérêts d'année bougent
+}
+
+// ─── Le bloc « Prêt réel » de l'onglet Finances (THO-5, tranche B) ──────────
+// Le prêt réel EST la simulation retenue du bien : montant, taux et durée ne
+// sont jamais recopiés — la simulation retenue reste la seule source, et le
+// bloc le dit à l'écran. Le seul champ propre au prêt réel est la date de
+// première échéance. L'assurance n'amortit rien : le tableau reste hors
+// assurance, la mensualité PRÉLEVÉE (assurance comprise) s'affiche à part.
+function sfPretBlocHtml(b, sim, colonneOk) {
+  if (!sim) {
+    return `
+          <div class="sff-block">
+            <div class="sff-block__h"><p class="sff-block__t">Prêt réel</p></div>
+            <div class="sff-block__b sff-block__b--flush">
+              <div class="sff-empty">
+                <div class="sff-empty__ic">${sfAccIcon('banque', 34)}</div>
+                <div class="sff-empty__t">Aucune simulation retenue${sfAide(`Retenez la simulation de votre offre signée : elle devient le prêt réel du bien — mensualité, tableau d'amortissement, date de fin et intérêts par année civile. Une simulation se retient depuis sa ligne dans le plan de financement ci-dessus.`, `Aucune simulation retenue`)}</div>
+              </div>
+            </div>
+          </div>`;
+  }
+  // Garde d'écran : un taux null passerait dans calcMensualite comme un taux
+  // zéro et produirait un tableau FAUX (parts égales) — une donnée absente
+  // n'est jamais un chiffre, même quand la formule « réussit ».
+  const sourceComplete = (parseFloat(sim.montant_emprunte) > 0)
+    && (sim.taux_interet !== null && sim.taux_interet !== undefined && sim.taux_interet !== '')
+    && (parseFloat(sim.duree_ans) > 0);
+  const c = sfSimDepuisLigne(sim);
+  const a = sourceComplete ? sfPretAmortissement({
+    montant: sim.montant_emprunte, taux: sim.taux_interet,
+    duree: sim.duree_ans, datePremiereEcheance: b.date_premiere_echeance,
+  }) : null;
+  if (!a || !a.calculable) {
+    return `
+          <div class="sff-block">
+            <div class="sff-block__h"><p class="sff-block__t">Prêt réel</p><span class="sff-block__n">simulation retenue « ${esc(sim.nom_simulation || 'Simulation')} »</span></div>
+            <div class="sff-block__b">
+              <p class="sff-sep sff-sep--pied">La simulation retenue est incomplète : montant emprunté, taux et durée sont tous trois nécessaires au tableau d'amortissement. Complétez-la, et le prêt réel s'affichera ici — une donnée absente n'est jamais un chiffre.</p>
+            </div>
+          </div>`;
+  }
+  const annee = new Date().getFullYear();
+  const interetsAnnee = b.date_premiere_echeance ? sfPretInteretsAnnee(a, annee) : null;
+  const dateFin = b.date_premiere_echeance && a.dateFin ? fmtActionDate(a.dateFin) : null;
+  return `
+          <div class="sff-block" id="sf-pret-reel">
+            <div class="sff-block__h">
+              <p class="sff-block__t">Prêt réel</p>
+              <span class="sff-block__n">simulation retenue « ${esc(sim.nom_simulation || 'Simulation')} »</span>
+            </div>
+            <div class="sff-block__b">
+              <div class="sff-kpis">
+                <div class="sff-kpi">
+                  <div class="sff-kpi__l">Mensualité</div>
+                  <div class="sff-kpi__v">${sfEur(a.mensualiteHorsAssurance)}</div>
+                  <div class="sff-kpi__s">${c.calculable && c.assuranceConnue ? `prélevée : ${sfEur(c.mens)} assurance comprise` : 'hors assurance'}</div>
+                </div>
+                <div class="sff-kpi">
+                  <div class="sff-kpi__l">Fin du prêt</div>
+                  <div class="sff-kpi__v">${dateFin || '—'}</div>
+                  <div class="sff-kpi__s">${a.n} échéances mensuelles</div>
+                </div>
+                <div class="sff-kpi">
+                  <div class="sff-kpi__l">Intérêts en ${annee}</div>
+                  <div class="sff-kpi__v">${interetsAnnee == null ? '—' : sfEur(interetsAnnee)}</div>
+                  <div class="sff-kpi__s">${b.date_premiere_echeance ? 'déclarables en frais réels (2072)' : 'choisissez la date de première échéance'}</div>
+                </div>
+                <div class="sff-kpi">
+                  <div class="sff-kpi__l">Intérêts du prêt</div>
+                  <div class="sff-kpi__v">${sfEur(a.totalInterets)}</div>
+                  <div class="sff-kpi__s">hors assurance, sur toute la durée</div>
+                </div>
+              </div>
+
+              <p class="sff-sep">Première échéance</p>
+              <div class="sff-fields">
+                <div class="sff-f">
+                  <div class="sff-f__l"><label for="sf-pret-echeance">Date de la première échéance</label></div>
+                  <div class="sff-f__v">
+                    <input type="date" id="sf-pret-echeance" class="sfn-input" value="${esc(b.date_premiere_echeance || '')}"
+                           ${colonneOk ? `onchange="sfPretSetEcheance(${escJs(b.id)}, this.value)"` : 'disabled'}>
+                  </div>
+                </div>
+              </div>
+              ${colonneOk
+                ? `<p class="sff-sep sff-sep--pied">C'est la date à laquelle la banque prélève la première mensualité : le tableau se situe dans le temps à partir d'elle.</p>`
+                : `<p class="sf-hint">Migration SQL non jouée (MIGRATION-PRET-REEL.sql) : la date ne peut pas encore être enregistrée. Le reste du prêt réel fonctionne déjà.</p>`}
+
+              <details class="sff-block sfp-details">
+                <summary>Tableau d'amortissement — ${a.n} échéances</summary>
+                <div class="sfb-tablewrap">
+                  <table class="sfb-t sfp-t">
+                    <thead><tr><th scope="col">Échéance</th><th scope="col">Date</th><th scope="col">Intérêts</th><th scope="col">Capital remboursé</th><th scope="col">Restant dû</th></tr></thead>
+                    <tbody>
+                      ${a.tableau.map(l => `<tr>
+                        <td>${l.i}</td>
+                        <td>${l.date ? fmtActionDate(l.date) : '—'}</td>
+                        <td>${sfEur(l.interets)}</td>
+                        <td>${sfEur(l.capital)}</td>
+                        <td>${sfEur(l.crd)}</td>
+                      </tr>`).join('')}
+                    </tbody>
+                  </table>
+                </div>
+                <p class="sff-sep sff-sep--pied">Hors assurance emprunteuse : elle se prélève, elle n'amortit pas. La dernière échéance ajuste son capital pour solder exactement le prêt.</p>
+              </details>
+            </div>
+          </div>`;
 }
 
 // L'endettement tel qu'il se dit : la valeur, et sa place par rapport au
