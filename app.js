@@ -8927,6 +8927,79 @@ function mfSetDeclarant(v) {
   if (c) renderMfPerformance(c);
 }
 
+/* ─── THO-5 · tranche C : les intérêts d'emprunt du PRÊT RÉEL dans la 2044 ───
+
+   La déclaration 2044 déduit les intérêts d'emprunt (ligne 250) du résultat
+   foncier. Jusqu'ici la section ne les montrait pas du tout ; le comparateur
+   fiscal, lui, les approchait au prorata « 1re année du prêt ». Ici la source
+   est le PRÊT RÉEL (tranches A et B de THO-5) : la simulation RETENUE du
+   bien, et la date de première échéance quand elle est connue.
+
+   · date connue → la somme RÉELLE des échéances de l'exercice
+     (sfPretAmortissement + sfPretInteretsAnnee) ;
+   · sans date  → l'approximation « 1re année du prêt », AFFICHÉE comme une
+     estimation — jamais présentée comme le chiffre à déclarer ;
+   · sans crédit, ou simulation incomplète → rien : une donnée absente n'est
+     jamais un chiffre, et un taux manquant ne devient pas un taux zéro.
+
+   Hors assurance emprunteuse, même choix que l'écran Prêt réel : elle se
+   prélève, elle n'amortit pas ; elle n'entre pas dans cette ligne tant
+   qu'aucune donnée suivie ne la date. La lecture ne sélectionne que les
+   colonnes utiles des simulations retenues, UNE fois par session — et n'écrit
+   jamais rien en base. */
+let mfPretCreditsLus = null;       // null : pas encore chargé
+let mfPretCreditsLecture = null;   // la promesse, pour ne lire qu'une fois
+function mfPretChargerCredits() {
+  if (mfPretCreditsLecture) return mfPretCreditsLecture;
+  mfPretCreditsLecture = (async () => {
+    try {
+      const { data, error } = await db.from('simulations_credit')
+        .select('bien_id, montant_emprunte, taux_interet, duree_ans')
+        .eq('retenue', true);
+      mfPretCreditsLus = error ? [] : (data || []);
+    } catch (e) { mfPretCreditsLus = []; }
+    // Le premier rendu s'est fait sans les intérêts : si l'utilisateur est
+    // toujours sur le suivi financier, on rend à nouveau avec.
+    const c = document.getElementById('mf-content');
+    if (c && mfTab === 'performance') renderMfPerformance(c);
+    return mfPretCreditsLus;
+  })();
+  return mfPretCreditsLecture;
+}
+
+/* Les intérêts d'emprunt d'un bien pour l'exercice, avec leur source :
+   { montant, source: 'reelle' | 'estimation' }, ou null sans crédit exploitable. */
+function mfPretInteretsBien(b, annee, retenues) {
+  const s = (retenues || []).find(x => x.bien_id === b.id);
+  if (!s) return null;
+  const k = parseFloat(s.montant_emprunte), t = parseFloat(s.taux_interet),
+        duree = parseFloat(s.duree_ans);
+  if (!(k > 0) || !(duree > 0) || !(t >= 0)) return null;
+  if (b.date_premiere_echeance) {
+    const amort = sfPretAmortissement({ montant: k, taux: t, duree,
+                                        datePremiereEcheance: b.date_premiere_echeance });
+    if (amort.calculable) return { montant: sfPretInteretsAnnee(amort, annee), source: 'reelle' };
+  }
+  const estimation = sfInteretsAnnee(k, t, duree, 1);
+  return estimation == null ? null : { montant: estimation, source: 'estimation' };
+}
+
+/* Le bloc intérêts d'emprunt d'un déclarant pour l'exercice : le total, la
+   source (au moins une estimation ?), et le détail par bien pour l'écran et
+   l'export. La ligne 250 de la 2044 ne concerne que l'IR (en propre ou SCI à
+   l'IR) : à l'IS le compte de résultat suit d'autres règles. */
+function mfPretInteretsDeclaration(biens, annee) {
+  mfPretChargerCredits();
+  const retenues = mfPretCreditsLus || [];
+  const parBien = biens.map(b => ({ bien: b, pret: mfPretInteretsBien(b, annee, retenues) }));
+  const total = parBien.reduce((s, x) => s + (x.pret ? x.pret.montant : 0), 0);
+  return {
+    parBien, total,
+    estime: parBien.some(x => x.pret && x.pret.source === 'estimation'),
+    lisible: total > 0,   // un prêt soldé ou hors exercice ne déclare rien
+  };
+}
+
 function mfSectionDeclaration(annee) {
   const decls = mfDeclarants();
   const acquis = sfBiensComptes().filter(b => b.statut === 'Acheté');
@@ -8964,7 +9037,11 @@ function mfSectionDeclaration(annee) {
   const fige   = statut === 'Validé' || statut === 'Déposé';
 
   const calc = mfBilanFeedCompute(d.biens, annee);
-  const resultatCalcule = calc.loyers - calc.chargesTotal;
+  // Les intérêts d'emprunt du prêt réel (ligne 250) : seulement sur une 2044.
+  const interets = (regime === 'IR' || d.type === 'propre')
+    ? mfPretInteretsDeclaration(d.biens, annee) : null;
+  const interetsTotal = interets && interets.lisible ? interets.total : 0;
+  const resultatCalcule = calc.loyers - calc.chargesTotal - interetsTotal;
   const resultatFige    = bilan ? bilanResultatNet(bilan) : null;
   const resultat = fige ? resultatFige : resultatCalcule;
   const ecartFige = fige && Number.isFinite(resultatFige)
@@ -9023,6 +9100,13 @@ function mfSectionDeclaration(annee) {
                 <span class="sff-line__l">Charges déductibles</span>
                 <span class="sff-line__v">${sfEur(0)}</span>
               </div>`}
+              ${interets && interets.lisible ? `
+              <div class="sff-line">
+                <span class="sff-line__l">L.250 — ${esc(CERFA_LIGNE_LABELS['250'] || "Intérêts d'emprunt")} <small>· ${interets.estime
+                  ? `estimation « 1re année du prêt » pour au moins un bien sans date — posez la 1re échéance sur la fiche pour l'exercice réel`
+                  : `prêt réel, exercice ${annee}`}</small></span>
+                <span class="sff-line__v">${sfEur(-interets.total)}</span>
+              </div>` : ''}
               <div class="sff-line sff-line--tot">
                 <span class="sff-line__l">Résultat foncier</span>
                 <span class="sff-line__v ${resultat >= 0 ? 'sf-gain' : 'sf-loss'}">${resultat >= 0 ? '+' : ''}${sfEur(resultat)}</span>
@@ -9037,9 +9121,11 @@ function mfSectionDeclaration(annee) {
               ${d.biens.map(b => {
                 const r = mfReelExercice(b, annee);
                 const loue = mfLoueSurExercice(b, annee);
+                const p = interets?.parBien.find(x => x.bien.id === b.id)?.pret;
                 return `<div class="sff-line">
                   <span class="sff-line__l">${esc(b.titre || 'Bien')}${loue ? '' : ' <small>· aucun bail en cours</small>'}</span>
-                  <span class="sff-line__v">${sfEur(r.loyer_encaisse)}</span>
+                  <span class="sff-line__v">${sfEur(r.loyer_encaisse)}${p && p.montant > 0
+                    ? ` <small>· intérêts ${sfEur(p.montant)}${p.source === 'estimation' ? ' (est.)' : ''}</small>` : ''}</span>
                 </div>`;
               }).join('')}
             </div>
@@ -9072,6 +9158,11 @@ function mfSectionDeclaration(annee) {
 function mfExportDeclaration(cle, annee, mode) {
   const d = mfDeclarants().find(x => x.cle === cle);
   if (!d) { showNotif('Déclarant introuvable', true); return; }
+  // Même règle que l'écran : la ligne 250 n'existe que sur une 2044 (IR).
+  const bilanExp = d.type === 'sci'
+    ? allBilans.find(b => b.sci_id === d.cle && b.exercice === annee) : null;
+  const interetsExp = ((bilanExp?.regime) || 'IR') === 'IR'
+    ? mfPretInteretsDeclaration(d.biens, annee) : null;   // au pire cache froid : rien
   const ids = new Set(d.biens.map(b => b.id));
   const nomBien = id => allBiens.find(b => b.id === id)?.titre || '';
   // ⚠️ Décomposer les accents AVANT de filtrer : sans cela « Guénon » devenait
@@ -9102,6 +9193,15 @@ function mfExportDeclaration(cle, annee, mode) {
         ch.categorie || '', 'L.' + cerfa.ligne, CERFA_LIGNE_LABELS[cerfa.ligne] || '',
         ch.libelle || '', -(parseFloat(ch.montant) || 0)]);
     }
+    for (const x of (interetsExp?.parBien || [])) {
+      if (!x.pret || !(x.pret.montant > 0)) continue;
+      lignes.push(["Intérêts d'emprunt (L.250)", nomBien(x.bien.id), '', '', '', 'L.250',
+        CERFA_LIGNE_LABELS['250'] || "",
+        x.pret.source === 'estimation'
+          ? 'Estimation — 1re année du prêt (date de 1re échéance non renseignée)'
+          : `Exercice ${annee} — prêt réel`,
+        -x.pret.montant]);
+    }
     if (!lignes.length) { showNotif(`Rien à exporter pour ${annee}`, true); return; }
     const nom = tiTelechargerCsv(base + '-detail', tiCsv(entetes, lignes));
     showNotif(`${lignes.length} ligne${lignes.length > 1 ? 's' : ''} exportée${lignes.length > 1 ? 's' : ''} · ${nom}`);
@@ -9114,10 +9214,14 @@ function mfExportDeclaration(cle, annee, mode) {
   Object.keys(calc.parLigne).sort().forEach(l =>
     lignes.push(['Charges déductibles', 'L.' + l, CERFA_LIGNE_LABELS[l] || 'Autres charges',
       -(calc.parLigne[l])]));
+  if (interetsExp && interetsExp.lisible) {
+    lignes.push(["Intérêts d'emprunt", 'L.250', CERFA_LIGNE_LABELS['250'] || "", -interetsExp.total]);
+  }
   if (calc.recuperablesExclues > 0) {
     lignes.push(['Charges récupérables (exclues)', '', '', -(calc.recuperablesExclues)]);
   }
-  lignes.push(['Résultat foncier', '', '', calc.loyers - calc.chargesTotal]);
+  lignes.push(['Résultat foncier', '', '',
+    calc.loyers - calc.chargesTotal - (interetsExp && interetsExp.lisible ? interetsExp.total : 0)]);
   const nom = tiTelechargerCsv(base + '-synthese', tiCsv(entetes, lignes));
   showNotif(`Synthèse ${annee} exportée · ${nom}`);
 }
