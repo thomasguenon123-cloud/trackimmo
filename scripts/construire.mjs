@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url';
 const RACINE = process.env.RACINE || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SORTIE = process.env.SORTIE || path.join(RACINE, '_site');
 const ESBUILD = ['--yes', 'esbuild@0.24.0'];
-const FICHIERS = ['index.html', '404.html', 'favicon.svg', 'favicon-32.png', 'apple-touch-icon.png'];
+const FICHIERS = ['index.html', '404.html', 'envoyer.html', 'envoyer-a-stonefolio.js', 'favicon.svg', 'favicon-32.png', 'apple-touch-icon.png'];
 const DOSSIERS = ['vendor', 'fonts'];
 const FEUILLES = ['tokens.css', 'components.css', 'styles.css', 'financier.css', 'tactile.css'];
 
@@ -48,7 +48,7 @@ execFileSync('npx', [...ESBUILD, src('app.js'), '--minify-whitespace', '--minify
 for (const f of FEUILLES) {
   execFileSync('npx', [...ESBUILD, src(f), '--minify', '--charset=utf8', `--outfile=${dst(f)}`], { stdio: 'inherit' });
 }
-for (const f of ['index.html', '404.html']) {
+for (const f of ['index.html', '404.html', 'envoyer.html']) {
   const html = fs.readFileSync(dst(f), 'utf8').replace(/<!--[\s\S]*?-->/g, '').replace(/\n\s*\n+/g, '\n');
   fs.writeFileSync(dst(f), html);
 }

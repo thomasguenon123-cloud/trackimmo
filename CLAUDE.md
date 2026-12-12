@@ -184,6 +184,20 @@
   se saisissent À L'ANNÉE (`annuel: true` dans `SFN_SECTIONS`) et se comptent
   par mois. « Coller l'annonce » lit le texte sur l'appareil (rien n'est envoyé)
   et ne remplit que les champs vides. Garde : `saisie-assistee.test.js`.
+- **Le favori « Envoyer à Stonefolio »** (v=110, THO-7 phase 2, tranche A) :
+  sur une page d'annonce d'un portail, le favori copie le texte de la page
+  (sélection de l'utilisateur, sinon JSON-LD, sinon corps de page) dans le
+  presse-papier et ouvre Stonefolio sur `#envoyer-annonce` : la nouvelle
+  fiche s'ouvre, bloc « Coller l'annonce » ouvert et champ focalisé. Le
+  lecteur (`envoyer-a-stonefolio.js`) est la SOURCE UNIQUE, servi par le
+  site ; la page d'aide (`envoyer.html`) fabrique le favori ; rien ne part
+  sur le réseau, une annonce à la fois, dans la session de l'utilisateur
+  (CPI L342-3 : pas d'aspiration côté serveur). Une demande mise en réserve
+  (`sfEnvoyerReserve`, avant une connexion) vaut un quart d'heure
+  (`SF_ENVOYER_DUREE`) et se consomme (`sfEnvoyerConsommer`) : un
+  rafraîchissement ne rouvre pas la fiche. La fenêtre s'ouvre AVANT la copie
+  asynchrone (bloqueur de fenêtres). Tranche B : Raccourci iOS ; tranche C :
+  vérification portail par portail. Garde : `envoyer-stonefolio.test.js`.
 - **Simulations de crédit** (v=99) : liste, lecture et saisie en PAGES
   (routes `simulateur` et `simulation`), à la charte. Une mensualité compte
   l'ASSURANCE EMPRUNTEUR quand elle est saisie, et le dit. L'endettement se juge
@@ -441,6 +455,7 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 | Ligne d'un compte rendu (liste et onglet Comptes rendus de la fiche) | `sfcLigneHtml()` |
 | Amener à l'écran ce qu'on vient d'ouvrir (téléphone) | `sfAmenerDansLeChamp()` · onglet ouvert dans sa barre : `sfOngletDansLeChamp()` |
 | Lire le texte d'une annonce collée | `sfAnnonceLire()` |
+| Arrivée du favori « Envoyer à Stonefolio » | réserve : `sfEnvoyerReserve()` · consommation : `sfEnvoyerConsommer()` · accueil : `sfnAccueillirColler()` — lecteur : `envoyer-a-stonefolio.js` |
 | Source d'une annonce d'après son lien | `sfSourceDepuisLien()` (`SF_SOURCES_DOMAINES` ⊂ `TI_BIENS.SOURCES`) |
 | Montant saisi à l'année, compté par mois | `sfnChampAnnuel()`, appliqué dans `getFormData()` |
 | Calcul d'un crédit (mensualité assurance comprise, coût, endettement) | `sfSimCalcul()` · depuis une ligne en base : `sfSimDepuisLigne()` · jugement : `sfSimEndettement()` |
