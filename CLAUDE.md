@@ -102,6 +102,45 @@
     l'interprète). Sur le poste de Thomas les fichiers sont en **CRLF** : une
     recherche multi-ligne écrite avec `\n` y échoue en silence.
 
+## Relais de session — ne jamais perdre le fil (consigne de Thomas, 23/12)
+
+Thomas veut que la session **anticipe elle-même** sa fin, ouvre la suivante et
+y reprenne le travail, sans qu'il ait à le demander. Deux fins possibles, et
+elles ne se traitent pas pareil. Constat : le 11/11 et le 05/12, c'est la
+**limite d'usage** qui a coupé le travail, pas le compactage — et le 05/12,
+deux chantiers en cours n'étaient écrits nulle part ailleurs que dans la
+transcription.
+
+1. **Écrire au fil de l'eau**, pas à la fin : à chaque étape finie, un commit
+   poussé sur la branche de travail et un commentaire sur le ticket Linear (où
+   j'en suis, ce qui est prouvé, l'étape suivante). Toute demande de Thomas
+   devient un ticket le jour même. Rien d'utile ne reste dans le seul dossier
+   temporaire de la session. Un agent qui rend un résultat : l'écrire avant
+   d'en lancer d'autres.
+2. **Le contexte** se lit par `get_session` sans identifiant
+   (`external_metadata.context_usage` et `autocompact_state.threshold`), au
+   début d'un tour et entre deux étapes. La jauge peut retarder pendant un long
+   tour : dans le doute, passer le relais plus tôt. **À 500 000 jetons, ou à
+   55 % du seuil de compactage s'il est plus bas : finir l'étape en cours, ne
+   pas en ouvrir d'autre, passer le relais.**
+3. **Le relais** : (a) tests verts, commit, push ; (b) brief en mise à jour de
+   l'initiative Stonefolio dans Linear — **jamais au dépôt, il est public** ;
+   (c) `create_session` : titre « trackimmo · <sujet> », ce dépôt, le même
+   environnement, `source_revision` = la branche poussée ; (d) la nouvelle
+   session relit la Charte, ce fichier et le brief, puis redit en quelques
+   lignes ce qu'elle a compris ; (e) l'ancienne compare à son brief, corrige
+   les oublis, donne le lien à Thomas et **ne touche plus au dépôt** : jamais
+   deux sessions sur la même branche.
+4. **Le brief** contient : la demande de Thomas dans ses mots ; ce qui est
+   fait, avec les preuves ; ce qui est en cours, au geste près ; les décisions
+   prises et celles qui l'attendent ; les pistes écartées et pourquoi ;
+   branche, commit, version, PR ouvertes ; l'étape suivante.
+5. **La limite d'usage** (`rate_limit_info`, fenêtre de 5 heures) est commune
+   à tout le compte : ouvrir une session n'y change rien. Avant une grosse
+   vague d'agents, écrire l'état et programmer la reprise après
+   l'heure de remise à zéro (`send_later`) ; lancer les agents par petites
+   vagues, jamais tous à la fois.
+
 ## Règles produit — arbitrages de Thomas, ne pas rouvrir
 
 - **Les quatre mots d'ordre** : la plateforme doit être **cohérente, uniforme,
