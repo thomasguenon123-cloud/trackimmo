@@ -88,12 +88,15 @@ async function essayer(nom) {
     await sf.waitForTimeout(300);
     if (args.captures) await sf.screenshot({ path: path.join(String(args.captures), nom + '.png'), fullPage: true });
     const vu = await sf.evaluate(() => ({
-      champs: Object.fromEntries([...document.querySelectorAll('.sfn input[id^="f-"], .sfn select[id^="f-"]')].map(e => [e.id, e.value])),
+      champs: { ...Object.fromEntries([...document.querySelectorAll('.sfn input[id^="f-"], .sfn select[id^="f-"]')].map(e => [e.id, e.type === 'checkbox' ? (e.checked ? 'oui' : 'non') : e.value])) },
+      cout: document.getElementById('sfn-cout-val').textContent,
       bilan: document.getElementById('sfn-annonce-bilan').innerText, xss: window.__xss || 0,
       biens: (window.__BANC?.tables?.biens || []).length,
     }));
+    // Le coût total affiché : ce que l'annonce appelle « montant du projet ».
+    const lu = id => plat((id === 'cout-total' ? vu.cout : vu.champs[id]) ?? '');
     for (const [id, v] of Object.entries(cas.attendu)) {
-      if (plat(vu.champs[id] ?? '') !== v) defauts.push(`${id} : « ${plat(vu.champs[id] ?? '')} » au lieu de « ${v} »`);
+      if (lu(id) !== v) defauts.push(`${id} : « ${lu(id)} » au lieu de « ${v} »`);
     }
     // `sansBilan` : le bilan dit ce que l'annonce portait, le champ ce qu'on en garde.
     const tout = plat(Object.values(vu.champs).join('\n') + (cas.sansBilan ? '' : '\n' + vu.bilan));
@@ -104,7 +107,7 @@ async function essayer(nom) {
     if (requetes.length) defauts.push('le favori appelle le réseau : ' + requetes.join(', '));
     if (messages.length) defauts.push('message inattendu : ' + messages.join(' / '));
     if (erreurs.length) defauts.push('erreur de script : ' + erreurs.join(' / '));
-    const n = Object.keys(cas.attendu).filter(id => plat(vu.champs[id] ?? '') === cas.attendu[id]).length;
+    const n = Object.keys(cas.attendu).filter(id => lu(id) === cas.attendu[id]).length;
     console.log(`${defauts.length ? '✗' : '✓'} ${nom} : ${n}/${Object.keys(cas.attendu).length} champs (${seule ? 'arrivée directe' : 'collé'})${defauts.map(d => '\n    ' + d).join('')}`);
   } finally { await b.close(); }
   process.exit(defauts.length ? 1 : 0);

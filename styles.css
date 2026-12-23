@@ -2354,12 +2354,6 @@ details.sfn-sec[open] .sfn-sec__chev{ transform:rotate(180deg); }
 .sfn-unite{ position:absolute; right:var(--sf-space-5); top:50%; transform:translateY(-50%);
   font-size:var(--sf-font-body-sm); color:var(--sf-text-2); pointer-events:none; }
 
-/* Valeur calculée : lisible comme un champ, sans se donner pour modifiable. */
-.sfn-calcule{ display:flex; align-items:center; justify-content:flex-end;
-  height:var(--sf-control-h); padding:0 var(--sf-space-5);
-  border:var(--sf-border-width) dashed var(--sf-border-strong); border-radius:var(--sf-radius-sm);
-  font-variant-numeric:tabular-nums; color:var(--sf-text); }
-
 /* Photos et documents */
 .sfn-fichiers{ display:flex; flex-direction:column; gap:var(--sf-space-7); }
 .sfn-fichiers__h{ display:flex; align-items:center; justify-content:space-between;

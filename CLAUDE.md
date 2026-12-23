@@ -223,7 +223,7 @@ transcription.
   se saisissent À L'ANNÉE (`annuel: true` dans `SFN_SECTIONS`) et se comptent
   par mois. « Coller l'annonce » lit le texte sur l'appareil (rien n'est envoyé)
   et ne remplit que les champs vides. Garde : `saisie-assistee.test.js`.
-- **Le favori « Envoyer à Stonefolio »** (v=110 à v=113, THO-7 phase 2) : sur
+- **Le favori « Envoyer à Stonefolio »** (v=110 à v=114, THO-7 phase 2) : sur
   une page d'annonce, un clic ouvre Stonefolio sur une nouvelle fiche DÉJÀ
   REMPLIE. **Le favori ramasse, Stonefolio comprend** : un favori installé FIGE
   le code du jour, app.js est toujours à jour. Le lecteur
@@ -254,7 +254,12 @@ transcription.
   deux vraies pages entières ; des autres, seuls les titres, les adresses et des
   libellés réels, par la recherche web. Frais de notaire, total du projet et
   mensualité ne sont jamais le prix ; entre plusieurs montants, le prix au m²
-  affiché désigne le bon. La ville du bien est la PREMIÈRE nommée (l'agence donne
+  affiché désigne le bon. **Une note ne nomme pas un montant** (v=114, vraie
+  annonce Leboncoin) : « (Honoraires inclus) » qualifie le prix, « (4,5 % du prix
+  du bien…) » dit comment les honoraires se calculent, la « facture énergétique »
+  rangée sous « Charges futures du bien » n'est pas une charge. Le prix du haut de
+  page peut être hors de `<main>`, donc hors de la lecture : le bloc « Coût du
+  projet » doit suffire. La ville du bien est la PREMIÈRE nommée (l'agence donne
   la sienne plus bas, parfois trois fois) ; son quartier s'enlève quand le code
   postal, l'adresse de la page ou le service des communes le confirme. Une page de
   résultats ne remplit rien et le dit. Le lien gardé ne porte ni jeton ni adresse
@@ -262,6 +267,16 @@ transcription.
   s'il est connecté au portail : ne jamais le recopier hors de la conversation. Le geste réel, sur la vraie barre des
   favoris : `banc/essais/barre-favoris.cjs`. Gardes : `envoyer-stonefolio.test.js`,
   `import-favori.test.js`, et l'essai de bout en bout `banc/favori.mjs`.
+- **Frais de notaire et d'agence** (v=114, demande du 23/12) : ceux de l'annonce
+  remplissent la fiche. Un prix affiché par une agence COMPREND ses honoraires :
+  `biens.frais_agence_inclus` (vrai : lus, jamais ajoutés ; faux ou vide : en plus,
+  comme avant — aucun total n'a changé seul), case « Compris dans le prix
+  affiché ». Les frais de notaire s'estiment au taux du compte tant que personne
+  ne les a dits ; un montant de l'annonce ou saisi se garde quand le prix change ;
+  champ vidé : retour à l'estimation. **Type « Maison »** : le nom du bien l'emporte
+  sur son nombre de pièces. Les deux arrivent par le même script
+  (`MIGRATION-MAISON-ET-FRAIS.sql`) : avant lui, rien ne se propose ni ne s'envoie
+  (`sfBiensV114()`). Garde : `frais-acquisition.test.js`.
 - **Simulations de crédit** (v=99) : liste, lecture et saisie en PAGES
   (routes `simulateur` et `simulation`), à la charte. Une mensualité compte
   l'ASSURANCE EMPRUNTEUR quand elle est saisie, et le dit. L'endettement se juge
@@ -523,6 +538,9 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 | Lire l'annonce remise par le favori | `sfPaquetLire()` · reçue : `sfPaquetValide()` · collée : `sfPaquetDepuisTexte()` · données structurées : `sfJsonLdLire()` · attendre la remise : `sfnAttendreAnnonce()` |
 | Ville du bien dans un texte · son quartier ôté · page de résultats · lien gardé | `sfAnnonceLieu()` · `sfAnnonceSansQuartier()`, puis `sfnGeoVerifierVille()` · `sfPaquetEstListe()` · `sfPaquetLien()` |
 | Séparer le bien des annonces voisines · écarter un montant invraisemblable | `sfAnnonceSansVoisines()` · `sfAnnonceVraisemblable()` |
+| Frais de notaire et d'agence d'une annonce · nom du bien (maison ou non) | `sfAnnonceFrais()` · `sfAnnonceNom()` |
+| Coût d'un bien, frais compris · frais d'agence qui s'ajoutent au prix | `mfMontantAcquisition()`, seule addition · `sfFraisAgenceEnPlus()` |
+| Frais de notaire estimés · sont-ils une estimation ? | `sfNotaireCalcule()` · `sfNotaireAuto()` |
 | Source d'une annonce d'après son lien | `sfSourceDepuisLien()` (`SF_SOURCES_DOMAINES` ⊂ `TI_BIENS.SOURCES`) |
 | Montant saisi à l'année, compté par mois | `sfnChampAnnuel()`, appliqué dans `getFormData()` |
 | Calcul d'un crédit (mensualité assurance comprise, coût, endettement) | `sfSimCalcul()` · depuis une ligne en base : `sfSimDepuisLigne()` · jugement : `sfSimEndettement()` |

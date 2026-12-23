@@ -224,6 +224,8 @@ test('les lectures agrégées de allBiens passent toutes par sfBiensComptes', ()
     mfBiensExercice: 'filtrée par mfDansLePerimetre, qui applique sfBienCompte',
     mfLoyersNonSoldes: 'filtrée par mfDansLePerimetre, qui applique sfBienCompte',
     renderModuleFinancier: 'teste seulement si les biens sont chargés',
+    sfBiensV114: 'lit les COLONNES du premier bien, jamais ses valeurs (v=114)',
+    sfVerifierBiensV114: 'teste seulement si un bien est chargé (v=114)',
     renderLocatairesPage: 'teste seulement si les biens sont chargés (v=103)',
     loadAdminData: 'teste seulement si les biens sont chargés',
     purgeTestData: 'supprime les fiches de test',

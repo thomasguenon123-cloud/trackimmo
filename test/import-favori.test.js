@@ -26,7 +26,7 @@ const VOISINES = '\nAnnonces similaires\nMaison 7 pièces 160 m²\nMeaux (77100)
 
 test('la vraie annonce de Thomas : dix champs, plus trois', () => {
   assert.deepEqual(lu(), { prix_affiche: 312000, surface_m2: 118.4, type_bien: 'T4+', ville: 'Chelles', code_postal: '77500',
-    loyer_en_etat: null, charges_annuelles: 940, taxe_annuelle: null, frais_agence: null, lien_annonce: ADRESSE, source: "Bien'ici",
+    loyer_en_etat: null, charges_annuelles: 940, taxe_annuelle: null, frais_notaire: null, frais_agence: null, frais_agence_inclus: null, lien_annonce: ADRESSE, source: "Bien'ici",
     titre: 'Maison 6 pièces 118 m², Chelles', balise: 'Veille' });
 });
 
@@ -206,7 +206,7 @@ test('une saisie se garde, un titre seulement proposé se remplace, l\'ancien fa
   a.dire(paquet());
   assert.equal(a.els['f-ville'].value, 'Meaux', 'la saisie gagne toujours');
   assert.equal(a.els['f-titre'].value, 'Maison 6 pièces 118 m², Chelles');
-  assert.match(a.els['sfn-annonce-bilan'].innerHTML, /Absents de l'annonce : Loyer/);
+  assert.match(a.els['sfn-annonce-bilan'].innerHTML, /Non trouvés dans l'annonce : Loyer/);
   assert.doesNotMatch(a.els['sfn-annonce-bilan'].innerHTML, /ancienne version/);
   const b = accueil();
   b.ctx.sfnAccueillirColler();
@@ -354,9 +354,10 @@ test('le lien gardé sur la fiche ne porte ni jeton ni adresse de l\'utilisateur
 test('les annonces voisines, sous l\'intitulé de chaque portail', () => {
   const ctx = app(), coupe = t => !ctx.sfAnnonceSansVoisines('Appartement 300 000 €\n' + t + '\nMaison 500 000 €').includes('500 000');
   for (const t of ['Annonces similaires', 'Ces annonces peuvent vous intéresser', 'Ces biens pourraient vous intéresser', 'Plus d\'annonces à proximité', '29 biens supplémentaires à proximité',
-    'Vous pourriez aussi aimer', 'Annonces susceptibles de vous intéresser', 'Autres annonces de l\'agence', 'À voir aussi']) assert.equal(coupe(t), true, t);
+    'Vous pourriez aussi aimer', 'Annonces susceptibles de vous intéresser', 'Autres annonces de l\'agence', 'À voir aussi',
+    'Les annonces de ce pro', 'Les biens de l\'agence', 'Toutes les annonces de cet annonceur']) assert.equal(coupe(t), true, t);
   // Un lien vers l'agence, une phrase du descriptif : la suite parle encore du bien.
-  for (const t of ['Voir toutes les autres annonces de cette agence', 'Voir plus d\'annonces', 'Tous commerces et écoles à proximité', 'Appartement à proximité du tramway', 'Découvrez aussi la terrasse de 20 m²'])
+  for (const t of ['Voir toutes les autres annonces de cette agence', 'Les annonces de prêt sont indicatives', 'Voir plus d\'annonces', 'Tous commerces et écoles à proximité', 'Appartement à proximité du tramway', 'Découvrez aussi la terrasse de 20 m²'])
     assert.equal(coupe(t), false, t);
 });
 
@@ -413,4 +414,92 @@ test('une page de résultats se reconnaît aussi à son adresse', () => {
   for (const a of [ADRESSE + '?q=%2Frecherche%2Fachat', 'https://www.seloger.com/annonce/26ZZ00EXEMPL', 'https://www.leboncoin.fr/ad/ventes_immobilieres/1000000001',
     'https://www.pap.fr/annonces/appartement-lyon-6e-69006-r100000001', 'https://www.meilleursagents.com/annonces/achat/1000000001/', 'https://www.agence-exemple.fr/immobilier/vente/appartement-33',
     'https://www.faux-pap.fr/annonce/x']) assert.equal(liste(a), false, a);
+});
+
+/* ─── v=114 : LEBONCOIN, « COÛT DU PROJET » (annonce de Thomas, 23/12) ─────
+   Neuf champs, mais ni le prix, ni les frais de notaire, ni ceux de l'agence, et
+   2 970 € de charges de copropriété pour une maison : c'était sa facture
+   d'énergie. Le bien et les montants ci-dessous sont inventés. */
+const FINE = '\u202f';
+const LBC = 'https://www.leboncoin.fr/ad/ventes_immobilieres/1000000002';
+const HAUT = `Maison · 124 m² · 5 pièces\n248${FINE}640 €\n2${FINE}005 € / m²\nVoir le détail du prix\nSimuler mon prêt\n`;
+const FICHE = 'Description\nMaison 5 pièces 124 m²\nType de bien\nMaison\nLocalisation\nPont-Audemer (27500)\n';
+const COUT = `Coût du projet\nPrix du bien (Honoraires inclus)\n248${FINE}640 €\n2${FINE}005 € / m²\nLes honoraires sont à la charge de l'acheteur.\nPrix hors honoraires\n236${FINE}800 €
+Honoraires TTC à la charge de l'acheteur (5% du prix du bien hors honoraires)\n11${FINE}840 €\nFrais de notaire estimés\n18${FINE}944 €\nMontant estimé du projet\n267${FINE}584 €
+Charges futures du bien\nEstimation de la facture énergétique\nentre 1760 et 2${FINE}530 € / an\n`;
+const PRET = `Simuler mon prêt\nPrix du bien\n€\nApport personnel\n€\nMensualités :\n1${FINE}521 € / mois*\nMontant de l'emprunt :\n243${FINE}667 €\nCoût des intérêts :\n121${FINE}500 €\n(taux d'intérêt annuel moyen : 4,25 %)\nFrais de notaire :\n19${FINE}891 €\n(8 % du prix de vente dans l'ancien)\n`;
+const PRET_NOTE_AVANT = PRET.replace(/(\d+.\d+ €)\n(\([^)]*\))/g, '$2\n$1');
+const PRO = `Les annonces de ce pro\nVoir plus d'annonces\nMaison 3 pièces 45 m²\n205${FINE}500 €\nHonfleur 14600\nMaison 6 pièces 149 m²\n320${FINE}000 €\n`;
+const migre = () => { const c = app(); injecter(c, { allBiens: [{ id: 'b', frais_agence_inclus: null }] }); return c; };
+const lbc = (texte, ctx = migre(), plus = {}) => lu({ adresse: LBC, canonique: LBC, titre: 'Maison 5 pièces 124 m² - Ventes immobilières', h1: ['Maison 5 pièces 124 m²'], jsonld: [], texte, ...plus }, ctx);
+const frais = r => [r.prix_affiche, r.frais_agence, r.frais_agence_inclus, r.frais_notaire, r.charges_annuelles];
+const JUSTE = [248640, 11840, true, 18944, null];
+
+test('Leboncoin, « Coût du projet » : chaque montant à sa place, que le haut de page soit lu ou non', () => {
+  assert.notEqual(PRET, PRET_NOTE_AVANT, 'témoin : les deux ordres du simulateur diffèrent');
+  for (const [nom, t] of Object.entries({
+    'haut de page hors de la lecture': FICHE + COUT + PRET + PRO,
+    'note avant le montant': FICHE + COUT + PRET_NOTE_AVANT + PRO,
+    'page entière': HAUT + FICHE + COUT + PRET + PRO,
+    'sans simulateur': FICHE + COUT + PRO,
+    'le bloc seul': COUT,
+    'sans prix au m²': FICHE + COUT.replace(/\n2.005 € \/ m²/, '') + PRET + PRO,
+    'le symbole € à la ligne': (FICHE + COUT + PRET + PRO).replace(/(\d) €\n/g, '$1\n€\n'),
+    'une autre espace fine': (FICHE + COUT + PRET + PRO).replaceAll(FINE, '\u2009'),
+  })) assert.deepEqual(frais(lbc(t)), JUSTE, nom);
+  const r = lbc(FICHE + COUT + PRET + PRO);
+  assert.deepEqual([r.type_bien, r.ville, r.code_postal, r.surface_m2], ['Maison', 'Pont-Audemer', '27500', 124]);
+});
+
+test('le total du projet et le coût du crédit ne rendent pas le prix ambigu', () => {
+  const p = t => lu({ jsonld: [], titre: 'Maison 5 pièces', h1: [], texte: 'Maison 5 pièces\n248 640 €\n' + t }).prix_affiche;
+  for (const t of ['Montant estimé du projet\n267 584 €', 'Coût global de l\'opération\n267 584 €', 'Coût des intérêts :\n121 500 €', 'Coût total du crédit : 121 500 €']) assert.equal(p(t), 248640, t);
+  assert.equal(p('Autre bien\n267 584 €'), null, 'témoin : un second montant sans raison rend le prix ambigu');
+});
+
+test('la facture d\'énergie n\'est pas une charge de copropriété', () => {
+  const ctx = app(), c = t => ctx.sfAnnonceLire(t).charges_annuelles;
+  assert.equal(c('Charges futures du bien\nEstimation de la facture énergétique\nentre 1760 et 2 530 € / an'), null);
+  assert.equal(c('Charges de copropriété : voir annonce. Montant estimé des dépenses annuelles d\'énergie pour un usage standard : entre 1 760 € et 2 530 € par an'), null);
+  assert.equal(c('Charges de copropriété (eau, chauffage) : 1 800 € par an'), 1800, 'les vraies charges restent lues');
+  assert.equal(c('Charges futures du bien\nTaxe foncière\n1 650 € par an\nCharges annuelles de copropriété\n2 400 € par an'), 2400);
+});
+
+test('les frais d\'agence : dits, déduits, compris dans le prix ou en plus', () => {
+  const ctx = app(), f = t => { const r = ctx.sfAnnonceLire(t); return [r.prix_affiche, r.frais_agence, r.frais_agence_inclus]; };
+  assert.deepEqual(f('Prix de vente : 210 000 € dont 10 000 € d\'honoraires TTC à la charge de l\'acquéreur'), [210000, 10000, true]);
+  assert.deepEqual(f('Prix : 210 000 € honoraires inclus. Prix hors honoraires : 200 000 €. Honoraires de 5 % TTC à la charge de l\'acquéreur'), [210000, 10000, true], 'la différence des deux prix');
+  assert.deepEqual(f('Prix : 248 640 €. Honoraires (5 % TTC, inclus dans le prix) : 11 840 €'), [248640, 11840, true], 'le taux entre parenthèses');
+  assert.deepEqual(f('Prix : 248 640 €. Honoraires TTC de 5 % du prix de vente, soit 11 840 €'), [248640, 11840, true], 'le taux dans la phrase');
+  assert.deepEqual(f('Prix net vendeur : 200 000 €. Honoraires : 10 000 €'), [200000, 10000, false], 'seul le prix hors honoraires est dit : ils s\'y ajoutent');
+  assert.deepEqual(f('Prix 312 000 €. Honoraires à la charge du vendeur'), [312000, null, null]);
+  // Une page de deux prix sans intitulé reste sans prix, donc sans frais déduits.
+  assert.equal(lu({ jsonld: [], titre: 'Maison', h1: [], texte: '210 000 €\n415 000 €' }).frais_agence, null);
+});
+
+test('les frais de notaire : le montant dit, ou la différence avec un total ; jamais un total', () => {
+  const ctx = app(), n = t => ctx.sfAnnonceLire(t).frais_notaire;
+  assert.equal(n('Prix : 189 000 €\nFrais de notaire estimés (8%)\n15 120 €'), 15120);
+  assert.equal(n('Prix du bien : 265.000 €\nPrix + Frais de notaire (indicatif) : 286.200 €'), 21200);
+  assert.equal(n('Prix : 189 000 €\nFrais de notaire : 189 000 €'), null, 'invraisemblable');
+  assert.equal(n('Frais de notaire : 15 120 €'), null, 'sans prix, rien ne le confirme');
+  assert.equal(n('Prix : 189 000 €\nFrais de notaire offerts jusqu\'à 10 000 €'), null);
+});
+
+test('« Maison » : ce que l\'annonce dit d\'abord, et seulement si la base l\'accepte', () => {
+  const t = (titre, o = {}, ctx = migre()) => lu({ adresse: LBC, canonique: LBC, titre, h1: [], jsonld: [], texte: '', ...o }, ctx).type_bien;
+  for (const m of ['Maison 5 pièces 124 m²', 'Vente villa 6 pièces', 'Pavillon 4 pièces 90 m² à vendre', 'Propriété 4 pièces 145 m²', 'Longère 140 m²']) assert.equal(t(m), 'Maison', m);
+  assert.equal(t('Appartement 3 pièces dans une maison de ville'), 'T3');
+  assert.equal(t('Studio 20 m², proche Maison de la Radio'), 'Studio');
+  assert.equal(t('Appartement dans maison de ville, 3 pièces'), 'T3');
+  assert.equal(t('Maisons-Alfort (94700) - 3 pièces 65 m²'), 'T3', 'une ville n\'est pas un type');
+  assert.equal(t('Maisons Laffitte, 3 pièces 65 m²'), 'T3');
+  assert.equal(t('Immeuble de rapport, maison et commerce'), 'Immeuble');
+  // Le titre ne dit pas le type : l'annonce, elle, l'écrit en toutes lettres.
+  assert.equal(t('4 pièces 109 m²', { texte: 'Type de bien\nMaison\nSurface habitable\n109 m²' }), 'Maison');
+  assert.equal(t('4 pièces 109 m²', { texte: 'Appartement lumineux, proche de la maison de quartier' }), 'T4+');
+  // Avant la migration, la base refuserait « Maison » : le type reste celui d'avant.
+  const avant = app(); injecter(avant, { allBiens: [{ id: 'b' }] });
+  assert.equal(t('Maison 5 pièces 124 m²', {}, avant), 'T4+');
+  assert.equal(t('Maison 124 m²', {}, avant), null);
 });

@@ -697,6 +697,14 @@ function checkRecoveryHash() {
 
 // Frais de notaire : lit la préférence métier (en %), converti en ratio
 function notairePct() { return (userPrefs?.notaire_pct ?? 7.0) / 100; }
+/* LES FRAIS DE NOTAIRE (v=114) se calculent au taux du compte TANT QUE personne
+   ne les a dits. Un montant repris de l'annonce ou saisi se garde : changer le
+   prix ne l'écrase plus. Il se reconnaît à ce qu'il n'est pas le calcul. */
+function sfNotaireCalcule(prix) { return Math.round((parseFloat(prix) || 0) * notairePct()); }
+function sfNotaireAuto(b) {
+  const frais = parseFloat(b?.frais_notaire) || 0;
+  return !frais || frais === sfNotaireCalcule(b?.prix_affiche);
+}
 
 let allBiens = [], currentPage = 'accueil', editingId = null, charts = {};
 // Vue par defaut : TABLEAU. L'ecran sert a comparer des biens entre eux, ce que
@@ -809,7 +817,9 @@ const TI_BIENS = {
      acheteur à quelqu'un qui est propriétaire. */
   get STATUTS_FICHE() { return this.STATUTS; },
 
-  TYPES: ['Studio','T1','T2','T3','T4+','Immeuble','Parking','Autre'],
+  // « Maison » (v=114) ne se propose que si la base l'accepte (sfBiensV114).
+  TOUS_LES_TYPES: ['Studio','T1','T2','T3','T4+','Maison','Immeuble','Parking','Autre'],
+  get TYPES() { return this.TOUS_LES_TYPES.filter(t => t !== 'Maison' || sfBiensV114()); },
 
   SOURCES: ['SeLoger','LeBonCoin','PAP','Logic-Immo','Bien\'ici','Jinka','Réseau agence','Particulier','Autre'],
 
@@ -854,7 +864,7 @@ const TI_BIENS = {
     { k:'lien_annonce',              lab:"Lien de l'annonce",    type:'url',       groupe:'bien',        tab:'bien' },
 
     { k:'prix_affiche',              lab:'Prix affiché',         type:'euro',      groupe:'acquisition', tab:'finances', completude:1, cle:true },
-    { k:'frais_notaire',             lab:'Frais de notaire',     type:'euro',      groupe:'acquisition', tab:'finances', calcule:true },
+    { k:'frais_notaire',             lab:'Frais de notaire',     type:'euro',      groupe:'acquisition', tab:'finances' },
     { k:'travaux',                   lab:'Travaux',              type:'euro',      groupe:'acquisition', tab:'finances' },
     { k:'frais_agence',              lab:"Frais d'agence",       type:'euro',      groupe:'acquisition', tab:'finances' },
     { k:'creation_sci',              lab:'Création SCI',         type:'euro',      groupe:'acquisition', tab:'finances' },
@@ -1044,6 +1054,9 @@ function exportBiensCSV(biensChoisis) {
   const entetes = [
     ...champs.map(c => c.lab + (TI_CSV_UNITES[c.type] || '')),
     'Cashflow prévisionnel (€/mois)', 'Rendement brut (%)', "Date d'ajout",
+    // En dernier, pour ne déplacer aucune colonne (v=114) : des frais d'agence compris
+    // dans le prix ne s'additionnent pas, et le tableur ne peut pas le savoir.
+    "Coût total de l'opération (€)",
   ];
 
   const lignes = biens.map(b => {
@@ -1057,6 +1070,7 @@ function exportBiensCSV(biensChoisis) {
       cfCalculable ? Math.round(computeCF(b) * 100) / 100 : '',
       (prix > 0 && loyer > 0) ? Math.round((loyer * 12 / prix) * 1000) / 10 : '',
       tiDateFr(b.created_at),
+      mfMontantAcquisition(b) || '',
     ];
   });
 
@@ -1810,6 +1824,23 @@ async function sfInclureTests(oui) {
 // qu'on fait du résultat), et sert au chargement groupé (sfChargerDonnees)
 // comme aux rechargements après une écriture (loadBiens, loadLocataires…).
 // Filtre user_id explicite côté client (défense en profondeur en plus du RLS).
+/* LA BASE EST-ELLE À JOUR ? (v=114) Le type « Maison » et la colonne
+   `frais_agence_inclus` arrivent par le même script, dans la même transaction
+   (MIGRATION-MAISON-ET-FRAIS.sql) : la colonne répond donc pour les deux. Avant
+   lui, ni l'un ni l'autre ne se propose, et rien n'est envoyé pour eux. Un compte
+   sans aucun bien pose la question à la base, une fois. */
+let sfV114Sonde = null;
+function sfBiensV114() {
+  return allBiens.length ? 'frais_agence_inclus' in allBiens[0] : sfV114Sonde === true;
+}
+async function sfVerifierBiensV114() {
+  if (allBiens.length || sfV114Sonde !== null) return;
+  try {
+    const { error } = await db.from('biens').select('frais_agence_inclus').limit(1);
+    sfV114Sonde = !error;
+  } catch (e) { sfV114Sonde = false; }
+}
+
 function sfLireBiens() {
   return db.from('biens').select('*').eq('user_id', currentUser.id)
     .order('created_at', { ascending: false });
@@ -3803,9 +3834,9 @@ const SFN_SECTIONS = [
     { k: 'taxe_fonciere',      id: 'f-taxe', annuel: true, aide: 'Le montant annuel de l’avis de taxe foncière.' },
   ]},
   { id: 'acquisition', titre: "Coûts d'acquisition", champs: [
-    { k: 'frais_notaire', id: 'f-notaire' },
+    { k: 'frais_notaire', id: 'f-notaire', aide: 'Estimés d’après le prix affiché, au taux de vos Préférences métier. Écrivez votre montant si vous le connaissez ; videz le champ pour revenir à l’estimation.' },
     { k: 'travaux',       id: 'f-travaux' },
-    { k: 'frais_agence',  id: 'f-agence' },
+    { k: 'frais_agence',  id: 'f-agence', aide: 'Le prix affiché par une agence comprend le plus souvent ses honoraires : ils ne s’ajoutent alors pas au coût total.' },
     { k: 'creation_sci',  id: 'f-sci', aide: 'Portés par le premier bien de la SCI.' },
   ]},
   { id: 'revenus', titre: 'Revenus locatifs', champs: [
@@ -4000,6 +4031,14 @@ function sfAnnonceSansQuartier(ville, cp, autres) {
   return ville;
 }
 
+/* LE NOM DU BIEN (v=114) : le premier que dit le texte, et où. « Appartement dans
+   une maison de ville » est un appartement ; « Maisons-Alfort », une commune. */
+const SF_ANNONCE_NOMS = /(^|[^\p{L}\p{N}-])(?:(appart(?:ement)?s?|studios?|studettes?|duplex|triplex|lofts?|immeubles?|parkings?|garages?|box|terrains?|locaux|local)|(maisons?(?!\s+(?:alfort|laffitte))|villas?|pavillons?|propriétés?|longères?|fermettes?|chalets?|bastides?))(?![\p{L}\p{N}-])/iu;
+function sfAnnonceNom(texte) {
+  const m = SF_ANNONCE_NOMS.exec(String(texte || ''));
+  return m ? { maison: !!m[3], pos: m.index + m[1].length } : null;
+}
+
 // Le PREMIER type que l'annonce dit : « 4 pièces… un studio indépendant peut se
 // créer » n'est pas un studio (v=113).
 function sfAnnonceType(texte) {
@@ -4013,10 +4052,12 @@ function sfAnnonceType(texte) {
   noter(/\b(\d{1,2})\s*pi[eè]ces?\b/i, pieces);
   noter(/\b[TF]\s?(\d)\b/, pieces);
   noter(/\btype\s+(\d)\b/i, pieces);
+  // Une maison se dit par son nom, pas par son nombre de pièces (v=114).
+  const nom = sfAnnonceNom(t);
+  if (nom?.maison) trouves.push([nom.pos, 'Maison']);
   // Un garage est souvent l'annexe d'un logement : lui seul, et en tête de ligne.
   if (!trouves.length) noter(/^\s*(?:vente\s+(?:d['’]une?\s+)?)?(?:parking|garage|box|place\s+de\s+(?:parking|stationnement))\b/im, () => 'Parking');
-  const type = trouves.sort((a, b) => a[0] - b[0])[0]?.[1];
-  return type && TI_BIENS.TYPES.includes(type) ? type : null;
+  return trouves.filter(x => TI_BIENS.TYPES.includes(x[1])).sort((a, b) => a[0] - b[0])[0]?.[1] ?? null;
 }
 
 function sfAnnonceSurface(texte) {
@@ -4045,17 +4086,26 @@ function sfAnnonceSurface(texte) {
 function sfAnnonceMontants(brut) {
   // « 198 000 €3 000 €/m² », collés sur la page : deux montants, pas un seul (v=113).
   const texte = brut.replace(/€(?=\d)/g, '€ ');
-  const re = /(^|[^\d.,])(\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+)(?:,(\d{1,2}))?[ \u00a0\u202f]*(?:€|euros?\b|eur\b)/gi;
+  // Le « € » est parfois seul à la ligne suivante, et l'espace des milliers n'est pas toujours la même (v=114).
+  const re = /(^|[^\d.,])(\d{1,3}(?:[ \u00a0\u2000-\u200a\u202f.]\d{3})+|\d+)(?:,(\d{1,2}))?[ \u00a0\u2000-\u200a\u202f]*(?:\n[ \u00a0]*(?=€))?(?:€|euros?\b|eur\b)/gi;
   const liste = [];
   let fin = 0;
   for (const m of texte.matchAll(re)) {
     const debut = m.index + m[1].length;
-    const valeur = parseFloat(m[2].replace(/[ \u00a0\u202f.]/g, '') + (m[3] ? '.' + m[3] : ''));
+    const valeur = parseFloat(m[2].replace(/[ \u00a0\u2000-\u200a\u202f.]/g, '') + (m[3] ? '.' + m[3] : ''));
     const apres = texte.slice(m.index + m[0].length, m.index + m[0].length + 28);
-    liste.push({ valeur, avant: texte.slice(Math.max(fin, debut - 90), debut), apres });
+    liste.push({ valeur, avant: sfAnnonceSansTaux(texte.slice(Math.max(fin, debut - 240), debut)).slice(-90), apres });
     fin = m.index + m[0].length;
   }
   return liste;
+}
+
+/* Un taux dit COMMENT un montant se calcule, pas ce qu'il est (v=114) :
+   « Honoraires TTC (4,5 % du prix du bien hors honoraires) » faisait un prix,
+   « Frais de notaire (8 % du prix de vente) » aussi. */
+function sfAnnonceSansTaux(texte) {
+  return texte.replace(/\([^()]*\d\s*%[^()]*\)/g, ' ')
+    .replace(/\d[\d.,]*\s*%\s*(?:TTC\s+)?(?:du|sur\s+le)\s+prix(?:\s+(?:du\s+bien|de\s+vente|net\s+vendeur|hors\s+honoraires|affiché|total))*/gi, ' ');
 }
 
 // Le mot le plus proche avant un montant dit ce qu'il est.
@@ -4069,14 +4119,18 @@ const SF_ANNONCE_MOTS = [
      les affichent sous le prix (« Frais de notaire estimés (8%) », « Total du
      projet », « Prix + Frais de notaire »). Jamais un prix, jamais une charge. */
   ['notaire', /\bfrais (?:de |d )?(?:notaire|acquisition)\b/g],
-  ['projet', /\b(?:total|cout|budget|montant)(?: total)?(?: d[ue])?(?: votre| l)? ?(?:projet|acquisition|operation|financement)\b|\bcout total\b|\b(?:apport|mensualites?|emprunt(?:er|e)?|montant du pret|capacite d achat)\b/g],
+  ['projet', /\b(?:total|cout|budget|montant)(?: total| global| estime)*(?: d[ue]s?)?(?: votre| l)? ?(?:projet|acquisition|operation|financement|interets?|credit|pret)\b|\bcout total\b|\b(?:apport|mensualites?|emprunt(?:er|e)?|montant du pret|capacite d achat)\b/g],
+  /* La facture d'énergie n'est ni une charge de copropriété ni un prix (v=114) :
+     Leboncoin la range sous « Charges futures du bien », et 2 530 € par an
+     entraient dans les charges d'une maison. */
+  ['energie', /\b(?:factures?|depenses?|couts?|consommations?)(?: [a-z]+){0,3} (?:energie|energetiques?|electricite|gaz)\b/g],
 ];
 // Ce qui présente le bien : sa surface, ses pièces, son code postal.
 const SF_ANNONCE_BIEN = /^[\s\S]*(?:\d\s*(?:m²|m2\b|pi[eè]ces?\b)|\b\d{5}\b)/i;
 function sfAnnonceNature(avant) {
   /* « Simuler mes mensualités » au menu, PUIS le bien et son prix : passé la
      présentation du bien, un mot de crédit ne dit plus rien du montant (v=113). */
-  const credit = n => n === 'notaire' || n === 'projet';
+  const credit = n => n === 'notaire' || n === 'projet' || n === 'energie';
   const nature = sfAnnonceMotProche(avant);
   return credit(nature) && !credit(sfAnnonceMotProche(avant.replace(SF_ANNONCE_BIEN, ' '))) ? null : nature;
 }
@@ -4086,6 +4140,9 @@ function sfAnnonceMotProche(avant) {
      charges comprises, soit 600 € hors charges » faisait de 600 € des charges
      de copropriété. */
   const n = tiNormTexte(avant).replace(/\b(charges? comprises?|charges? incluses?|hors charges?|cc|hc|hors honoraires)\b/g, ' ')
+    // « Prix du bien (honoraires inclus) » qualifie le prix (v=114) : le mot le plus
+    // proche en faisait des frais d'agence, et le prix manquait à la fiche.
+    .replace(/\b(?:honoraires|frais d agence)(?: d agence| ttc)? (?:inclus|incluses|compris|comprises)\b/g, ' ')
     // « Honoraires à la charge du vendeur » dit qui paie, pas des charges (v=112).
     .replace(/\ba (?:la|sa) charge\b/g, ' ')
     // « Prix hors frais de notaire : 300 000 € » qualifie le prix (v=113).
@@ -4122,6 +4179,8 @@ const SF_ANNONCE_VOISINES = new RegExp('^(?=.{6,90}$)(?!(?:re)?voir\\s(?!aussi))
   '\\b(?:annonces|biens|logements)\\s+(?:supplémentaires\\s+)?(?:à\\s+proximité|dans\\s+le\\s+même\\s+(?:quartier|secteur))',
   'vous\\s+(?:aimerez|pourriez\\s+(?:aussi\\s+|également\\s+)?aimer)',
   '\\b(?:autres|dernières)\\s+(?:annonces|biens)\\b',
+  // « Les annonces de ce pro » (Leboncoin, v=114).
+  '^(?:les|ses|toutes\\s+(?:les|ses))\\s+(?:annonces|biens)\\s+(?:de\\s+(?:ce|cet|cette|l[\'’])|du)\\s*(?:pro|professionnel|agence|vendeur|annonceur)\\b',
   'également\\s+(?:consulté|vu|aimé)',
   '^(?:à\\s+)?voir\\s+aussi\\b',
 ].join('|') + ')', 'i');
@@ -4145,37 +4204,56 @@ function sfAnnonceVraisemblable(r) {
   borne('charges_annuelles', 0.1, 30000);
   borne('taxe_annuelle', 0.1, 30000);
   borne('loyer_en_etat', 0.03, 20000);
-  borne('frais_agence', 0.2, 100000);
   return r;
+}
+
+/* LES FRAIS QUE L'ANNONCE CHIFFRE (v=114). ⚠️ Un prix affiché par une agence
+   comprend déjà ses honoraires : la fiche doit le savoir, sinon elle les compte
+   deux fois (490 000 € affichés, 20 000 € d'honoraires : 510 000 €). Seul un prix
+   annoncé « hors honoraires » ne les comprend pas. Une part invraisemblable du
+   prix, ou un prix inconnu : rien n'est repris. */
+function sfAnnonceFrais(r, lu) {
+  const prix = r.prix_affiche;
+  const part = (v, max) => prix > 0 && v >= prix * 0.01 && v <= prix * max;
+  // « Prix + frais de notaire : 286 200 € » : les frais sont la différence.
+  r.frais_notaire = lu.notaire.flatMap(v => [v, v - prix]).find(v => part(v, 0.12)) ?? null;
+  // Des honoraires non chiffrés se déduisent des deux prix annoncés.
+  const net = lu.net.find(v => part(prix - v, 0.2));
+  r.frais_agence = lu.honoraires.find(v => v <= (prix ? prix * 0.2 : 100000)) ?? (net ? prix - net : null);
+  r.frais_agence_inclus = r.frais_agence == null ? null : !lu.net.includes(prix);
+  return sfAnnonceVraisemblable(r);
 }
 
 /* Le texte d'une annonce → ce que la fiche peut en reprendre. Chaque valeur
    absente vaut null : « non trouvé », jamais un zéro. Les charges et la taxe
    sont rendues À L'ANNÉE, comme la fiche les saisit désormais. */
 function sfAnnonceLire(texte) {
-  return sfAnnonceLireDetail(texte).r;
+  const lu = sfAnnonceLireDetail(texte);
+  return sfAnnonceFrais(lu.r, lu);
 }
 
-// Avec les prix possibles : la lecture d'une page entière refuse un prix ambigu.
+// Avec tous les montants de chaque nature : la lecture d'une page entière refuse un
+// prix ambigu, et les frais se jugent au prix retenu (sfAnnonceFrais).
 // `surface` : celle du titre ou des données de la page, quand on la connaît.
 function sfAnnonceLireDetail(texte, surface) {
   const t = sfAnnonceSansVoisines(String(texte || '').slice(0, 20000));
   const r = { prix_affiche: null, surface_m2: null, type_bien: null, ville: null, code_postal: null,
-              loyer_en_etat: null, charges_annuelles: null, taxe_annuelle: null, frais_agence: null,
-              lien_annonce: null, source: null };
-  if (!t.trim()) return { r, prix: [] };
-
-  const prix = [], notaire = [], auM2 = [];
+              loyer_en_etat: null, charges_annuelles: null, taxe_annuelle: null, frais_notaire: null,
+              frais_agence: null, frais_agence_inclus: null, lien_annonce: null, source: null };
+  const prix = [], notaire = [], honoraires = [], auM2 = [];
+  if (!t.trim()) return { r, prix, notaire, honoraires, net: [] };
   for (const m of sfAnnonceMontants(t)) {
     // Un prix au mètre carré n'est ni un prix ni une charge.
     if (/^\s*(?:\/|par|le)\s*m(?:²|2|\b)/i.test(m.apres) || /\b(prix|€)\s*(?:au|du|par)?\s*m(?:²|2)\s*:?\s*$/i.test(m.avant)) { auM2.push(m.valeur); continue; }
-    const nature = sfAnnonceNature(m.avant);
+    // « 210 000 € dont 10 000 € d'honoraires » : le mot suit le montant (v=114).
+    const suivi = /\bdont\s*$/i.test(m.avant) && /^\s*(?:TTC\s+)?(?:d['’]\s*)?(?:honoraires|frais\s+d['’]agence)/i.test(m.apres);
+    const nature = suivi ? 'honoraires' : sfAnnonceNature(m.avant);
     const periode = sfAnnoncePeriode(m);
     if (nature === 'taxe' && r.taxe_annuelle == null) r.taxe_annuelle = periode === 'mois' ? m.valeur * 12 : m.valeur;
     // La loi ALUR impose aux annonces le montant ANNUEL des charges : c'est la
     // lecture retenue quand la période n'est pas dite.
     else if (nature === 'charges' && r.charges_annuelles == null) r.charges_annuelles = periode === 'mois' ? m.valeur * 12 : m.valeur;
-    else if (nature === 'honoraires' && r.frais_agence == null) r.frais_agence = m.valeur;
+    else if (nature === 'honoraires') honoraires.push(m.valeur);
     else if (nature === 'notaire') notaire.push(m.valeur);
     // « À partir de 1 030 €/mois » : une mensualité de crédit, pas un prix.
     else if (nature === 'prix' && periode === 'mois') continue;
@@ -4207,7 +4285,7 @@ function sfAnnonceLireDetail(texte, surface) {
     r.lien_annonce = lien[0].replace(/[.,;:!?)\]]+$/, '');
     r.source = sfSourceDepuisLien(r.lien_annonce);
   }
-  return { r: sfAnnonceVraisemblable(r), prix: candidats };
+  return { r, prix: candidats, notaire, honoraires, net: seuls.filter(p => p.horsHonoraires).map(p => p.v) };
 }
 
 /* ─── L'ANNONCE REMISE PAR LE FAVORI (v=112, THO-7) ──────────────────────────
@@ -4294,7 +4372,7 @@ function sfPaquetEnteteAJour(p) {
 /* UNE PAGE DE RÉSULTATS N'EST PAS UNE ANNONCE (v=113). Le favori cliqué sur une
    liste, ou sur une annonce ouverte par-dessus elle, remplissait la fiche avec
    le premier bien venu. Les formes relevées sur les titres des portails. */
-const SF_TITRE_LISTE = /\b\d[\d\s.]*\d\s(?:annonces|biens|résultats)\b|\btoutes les annonces\b|^\s*(?:\d[\d\s.]*\d\s)?(?:achat\s|vente\s)?(?:appartements|maisons|immobiliers)\s(?!.*\bde\s+rapport\b)|\b(?:properties|apartments|houses)\b.*\bfor sale\b|^\s*ventes\s+(?:immobilières|appartements|maisons)\b|\s-\spage\s\d+\s*$/i;
+const SF_TITRE_LISTE = /\b\d[\d\s.]*\d\s(?:annonces|biens|résultats)\b|\btoutes les annonces\b|^\s*(?:\d[\d\s.]*\d\s)?(?:achat\s|vente\s)?(?:appartements|maisons(?!\s+(?:alfort|laffitte))|immobiliers)\s(?!.*\bde\s+rapport\b)|\b(?:properties|apartments|houses)\b.*\bfor sale\b|^\s*ventes\s+(?:immobilières|appartements|maisons)\b|\s-\spage\s\d+\s*$/i;
 // Leurs adresses, quand le titre ne le dit pas (« Achat appartement Lyon 1er »).
 const SF_CHEMINS_LISTE = [
   ['seloger.com', /^\/(?:recherche|immobilier)\//i], ['bienici.com', /^\/(?:recherche|immobilier)\//i],
@@ -4395,6 +4473,13 @@ function sfPaquetLire(p) {
   r.surface_m2 = surface ?? bas.r.surface_m2;
   const pieces = seule(lie.pieces, null);
   r.type_bien = haut.type_bien ?? (pieces ? sfAnnonceType(`${Math.floor(pieces)} pièces`) : null) ?? bas.r.type_bien;
+  /* Des titres qui ne nomment pas le bien (« 4 pièces 109 m² ») : l'adresse de la page
+     le dit parfois (« /maison/ »), ou la ligne « Type de bien » de l'annonce (v=114). */
+  if (!sfAnnonceNom(entetes)) {
+    const nom = p.adresse.split(/[/?#]/).slice(3).map(sfAnnonceNom).find(Boolean)
+      || sfAnnonceNom(/^[ \t]*type de bien[ \t]*:?[ \t]*\n?(.*)$/im.exec(p.texte)?.[1]);
+    if (nom?.maison) r.type_bien = sfAnnonceType('Maison') ?? r.type_bien;
+  }
   /* La ville et le code postal vont ENSEMBLE : la ville de l'un avec le code de
      l'autre ferait une adresse fausse. La source la plus sûre donne la paire,
      les autres ne la complètent que si elles nomment la même ville (ou code). */
@@ -4418,7 +4503,7 @@ function sfPaquetLire(p) {
   r.lien_annonce = sfPaquetLien(p);
   r.source = sfSourceDepuisLien(r.lien_annonce);
   r.balise = SF_BALISE_IMPORT;
-  return sfAnnonceVraisemblable(r);
+  return sfAnnonceFrais(r, bas);
 }
 
 /* ─── LE CODE POSTAL ET LA VILLE ─────────────────────────────────────────────
@@ -4589,7 +4674,8 @@ const SFN_ANNONCE_CHAMPS = [
   { cle: 'loyer_en_etat',     id: 'f-loyer',   lab: 'Loyer',                  lu: v => `${sfEur(v)} par mois` },
   { cle: 'charges_annuelles', id: 'f-copro',   lab: 'Charges de copropriété', lu: v => `${sfEur(v)} par an` },
   { cle: 'taxe_annuelle',     id: 'f-taxe',    lab: 'Taxe foncière',          lu: v => `${sfEur(v)} par an` },
-  { cle: 'frais_agence',      id: 'f-agence',  lab: "Frais d'agence",         lu: v => sfEur(v) },
+  { cle: 'frais_notaire',     id: 'f-notaire', lab: 'Frais de notaire',       lu: v => sfEur(v) },
+  { cle: 'frais_agence',      id: 'f-agence',  lab: "Frais d'agence",         lu: (v, a) => sfEur(v) + (a.frais_agence_inclus ? ', compris dans le prix' : '') },
   { cle: 'source',            id: 'f-source',  lab: 'Source',                 lu: v => v },
   { cle: 'lien_annonce',      id: 'f-lien',    lab: "Lien de l'annonce",      lu: () => 'repris' },
   { cle: 'balise',            id: 'f-balise',  lab: 'Balise',                 lu: v => v },
@@ -4638,6 +4724,10 @@ function sfnRemplirDepuisAnnonce(recu) {
   // Un ancien favori ne remet que du texte : venu de lui, c'est aussi une veille.
   if (sfnVientDuFavori && Object.values(lu).some(v => v != null)) lu.balise = SF_BALISE_IMPORT;
   const remplis = [], gardes = [];
+  /* Avant la migration, la fiche ne sait pas dire « compris dans le prix » : des
+     frais qu'elle ajouterait à tort se disent sans se remplir (v=114). */
+  const aDire = lu.frais_agence && lu.frais_agence_inclus && !sfBiensV114() ? lu.frais_agence : null;
+  if (aDire) lu.frais_agence = null;
   for (const c of SFN_ANNONCE_CHAMPS) {
     const v = lu[c.cle];
     if (v === null || v === undefined || v === '') continue;
@@ -4646,9 +4736,10 @@ function sfnRemplirDepuisAnnonce(recu) {
     if (!sfnChampVide(el)) { gardes.push(c.lab); continue; }
     const saisie = typeof v === 'number' ? sfnFormaterNombre(v) : String(v);
     if (!sfnPoser(c.id, saisie)) continue;
-    // Le titre de l'annonce n'est plus une proposition de la fiche.
-    if (c.cle === 'titre') el.dataset.auto = '';
-    remplis.push([c.lab, c.lu(v)]);
+    // Le titre et les frais de notaire de l'annonce ne sont plus une proposition de la fiche.
+    if (c.cle === 'titre' || c.cle === 'frais_notaire') el.dataset.auto = '';
+    if (c.cle === 'frais_agence') { const inclus = document.getElementById('f-agence-inclus'); if (inclus) inclus.checked = lu.frais_agence_inclus; }
+    remplis.push([c.lab, c.lu(v, lu)]);
   }
   sfnTitreAuto();
   sfnMaj();
@@ -4656,7 +4747,9 @@ function sfnRemplirDepuisAnnonce(recu) {
   // sans la ville l'a déjà interrogé, à la pose du champ.)
   if (paquet && lu.ville && !lu.code_postal) sfnGeoDepuisVille();
   else if (remplis.some(([l]) => l === 'Ville')) sfnGeoVerifierVille(lu.ville, lu.code_postal);
-  const manquent = paquet ? SFN_ANNONCE_CHAMPS.filter(c => SFN_ANNONCE_ATTENDUS.includes(c.cle) && sfnChampVide(document.getElementById(c.id))).map(c => c.lab) : [];
+  // Une maison n'a d'ordinaire pas de copropriété : ses charges ne « manquent » pas (v=114).
+  const attendus = SFN_ANNONCE_ATTENDUS.filter(k => k !== 'charges_annuelles' || document.getElementById('f-type')?.value !== 'Maison');
+  const manquent = paquet ? SFN_ANNONCE_CHAMPS.filter(c => attendus.includes(c.cle) && sfnChampVide(document.getElementById(c.id))).map(c => c.lab) : [];
   const ancien = (paquet || sfnVientDuFavori) && !(paquet?.favori >= SF_FAVORI_VERSION);
   if (!bilan) return { remplis, gardes };
   if (paquet && sfPaquetEstListe(paquet)) {
@@ -4676,7 +4769,8 @@ function sfnRemplirDepuisAnnonce(recu) {
     ${remplis.length ? `<ul class="sfn-annonce__l">${remplis.map(([l, v]) =>
       `<li><span>${esc(l)}</span><b>${esc(v)}</b></li>`).join('')}</ul>` : ''}
     ${gardes.length ? `<p class="sf-hint">Déjà renseignés, laissés tels quels : ${esc(gardes.join(', '))}.</p>` : ''}
-    ${manquent.length ? `<p class="sf-hint">Absents de l'annonce : ${esc(manquent.join(', '))}.</p>` : ''}
+    ${aDire ? `<p class="sf-hint">Frais d'agence annoncés : ${esc(sfEur(aDire))}, déjà compris dans le prix.</p>` : ''}
+    ${manquent.length ? `<p class="sf-hint">Non trouvés dans l'annonce : ${esc(manquent.join(', '))}.</p>` : ''}
     ${ancien ? '<p class="sf-hint">Votre favori est une ancienne version, qui lit moins de champs. <a href="envoyer.html" target="_blank" rel="noopener">Réinstaller le favori</a></p>' : ''}
     ${remplis.length ? '<p class="sf-hint">Vérifiez ces valeurs avant d\'enregistrer.</p>' : ''}`;
   return { remplis, gardes };
@@ -4851,7 +4945,7 @@ function sfnChamp(c, bien) {
   const errId = c.id + '-err';
   const decrit = `aria-describedby="${[aideId, errId].filter(Boolean).join(' ')}"`;
   const requis = c.k === 'titre' || c.k === 'type_bien';
-  let lab = esc(def.lab || c.k), lu = '', saisie = '', etiquette = 'label';
+  let lab = esc(def.lab || c.k), lu = '', saisie = '';
   // L'aide du champ, derrière le « ? » de son libellé (v=100) : du HTML échappé.
   let aide = c.aide ? esc(c.aide) : '';
 
@@ -4875,11 +4969,6 @@ function sfnChamp(c, bien) {
          <input type="hidden" id="f-statut" value="${esc(bien.statut)}">`
       : `<select id="f-statut" class="sf-input sf-select" ${decrit}>${TI_BIENS.options('STATUTS_FICHE', bien?.statut)}</select>`;
     if (sfDetenu(bien || {})) aide = 'Bien acquis : pour le remettre en prospection, utilisez l’action prévue sur sa fiche.';
-  } else if (c.k === 'frais_notaire') {
-    etiquette = 'span';
-    saisie = `<div class="sfn-calcule" id="${c.id}" aria-labelledby="${c.id}-lab" aria-describedby="${c.id}-aide">
-        <span id="notaire-val">Non disponible</span></div>`;
-    aide = `${esc(sfPctNum(notairePct() * 100, 1))} du prix affiché, un taux modifiable dans Paramètres › Préférences métier.`;
   } else if (def.type === 'enum') {
     const vide = c.k === 'type_bien' ? (bien ? '' : '— Choisir —')
                : c.k === 'source' ? '— Non renseignée —' : '— Sans balise —';
@@ -4896,11 +4985,21 @@ function sfnChamp(c, bien) {
                  : c.k === 'creation_sci' ? (sciOui ? val : '')
                  : annuel ? (parseFloat(val) > 0 ? parseFloat(val) * 12 : val)
                  : val;
+    // `data-auto` : une estimation de la fiche, pas une saisie (frais de notaire).
+    const estime = c.k === 'frais_notaire' && sfNotaireAuto(bien);
     saisie = `<div class="sfn-saisie sfn-saisie--${annuel ? 'euro_an' : def.type}">
         <input class="sf-input sfn-nombre" id="${c.id}" type="text"
-               inputmode="${def.type === 'annees' ? 'numeric' : 'decimal'}" autocomplete="off"
-               value="${esc(sfnFormaterNombre(valeur))}" onblur="sfnFormater(this)" ${decrit}>
+               inputmode="${def.type === 'annees' ? 'numeric' : 'decimal'}" autocomplete="off"${estime ? ' data-auto="1"' : ''}
+               value="${esc(sfnFormaterNombre(valeur))}" onblur="sfnFormater(this)${c.k === 'frais_notaire' ? ';sfnMaj()' : ''}" ${decrit}>
         <span class="sfn-unite" aria-hidden="true">${annuel ? '€/an' : SFN_UNITES[def.type]}</span>
+      </div>`;
+    /* Compris ou en plus ? Une fiche d'avant la v=114 qui porte des frais les
+       ajoutait : elle continue. Partout ailleurs, « compris » est la règle des
+       annonces d'agence, et la case se décoche. */
+    if (c.k === 'frais_agence' && sfBiensV114()) saisie += `
+      <div class="sfs-garder">
+        <input type="checkbox" id="f-agence-inclus"${sfFraisAgenceEnPlus(bien || {}) > 0 ? '' : ' checked'}>
+        <label for="f-agence-inclus">Compris dans le prix affiché</label>
       </div>`;
   } else {
     const t = SFN_TEXTE[c.k] || {};
@@ -4909,11 +5008,10 @@ function sfnChamp(c, bien) {
                ${t.mode ? `inputmode="${t.mode}"` : ''} ${requis ? 'aria-required="true"' : ''} ${decrit}>`;
   }
 
-  const ouvre = etiquette === 'label' ? `<label class="sf-label" for="${c.id}">` : `<span class="sf-label" id="${c.id}-lab">`;
   return `<div class="sf-field sfn-f${c.large ? ' sfn-f--large' : ''}" data-k="${c.k}"${c.k === 'creation_sci' ? ' id="sfn-f-sci" hidden' : ''}>
-      <span class="sf-tete">${ouvre}${lab}${requis ? '<span class="sf-label__req" aria-hidden="true">*</span>' : ''}${lu}</${etiquette}>${sfAide(aide, def.lab || c.k, c.id + '-aide')}</span>
+      <span class="sf-tete"><label class="sf-label" for="${c.id}">${lab}${requis ? '<span class="sf-label__req" aria-hidden="true">*</span>' : ''}${lu}</label>${sfAide(aide, def.lab || c.k, c.id + '-aide')}</span>
       ${saisie}
-      ${c.annuel ? `<p class="sf-hint sfn-mois" id="${c.id}-mois"></p>` : ''}
+      ${c.annuel || c.k === 'frais_notaire' ? `<p class="sf-hint sfn-mois" id="${c.id}-mois"></p>` : ''}
       <p class="sf-hint sf-hint--error" id="${errId}" hidden></p>
       ${c.k === 'code_postal' ? '<div class="sfn-geo" id="f-cp-geo" aria-live="polite"></div>' : ''}
       ${c.k === 'mensualite_credit' ? '<div class="sfn-estim" id="f-mensualite-estim" aria-live="polite" hidden></div>' : ''}
@@ -5007,6 +5105,7 @@ async function renderNouveau(el, bien, precedente) {
   sfnVientDuFavori = false;
   // Charger les SCI si pas encore fait (pour la liste « Détention »)
   if (!allSCI.length && currentUser) await loadSCIList();
+  await sfVerifierBiensV114();
   // ⚠️ Un rendu périmé n'écrit pas : une autre navigation, ou un second rendu
   // de cet écran, est arrivée pendant le chargement des SCI.
   if (jeton !== sfnJeton || currentPage !== 'nouveau') return;
@@ -5127,7 +5226,7 @@ function sfnSaisie(e) {
   if (cible.id === 'f-sci') sciOui = true;
   // La saisie assistée (v=97). Écrire le titre soi-même arrête la proposition ;
   // le vider la relance.
-  if (cible.id === 'f-titre') cible.dataset.auto = cible.value.trim() ? '' : '1';
+  if (cible.id === 'f-titre' || cible.id === 'f-notaire') cible.dataset.auto = cible.value.trim() ? '' : '1';
   if (cible.id === 'f-type' || cible.id === 'f-ville' || cible.id === 'f-surface') sfnTitreAuto();
   if (cible.id === 'f-lien') sfnSourceAuto();
   if (cible.id === 'f-cp' && e.type === 'input') sfnGeoDepuisCp();
@@ -5168,7 +5267,11 @@ function sfnMaj() {
     e.textContent = texte;
     if (cls !== undefined) e.className = 'sfn-r__v sfn-r__v--' + cls;
   };
-  if ($('notaire-val')) $('notaire-val').textContent = s.data.prix_affiche ? sfEur(s.data.frais_notaire) : 'Non disponible';
+  // Une estimation suit le prix ; jamais sous les doigts de qui écrit dans le champ.
+  const notaire = $('f-notaire');
+  if (notaire?.dataset?.auto === '1' && document.activeElement !== notaire) notaire.value = sfnFormaterNombre(s.data.frais_notaire);
+  if ($('f-notaire-mois')) $('f-notaire-mois').textContent = s.data.prix_affiche && s.data.frais_notaire
+    ? `Soit ${sfPctNum(s.data.frais_notaire / s.data.prix_affiche * 100, 1)} du prix affiché.` : '';
   sfnEstimationMaj(s.data);
   // Un montant saisi à l'année dit ce qu'il pèse par mois, comme la fiche le compte.
   SFN_SECTIONS.forEach(sec => sec.champs.filter(c => c.annuel).forEach(c => {
@@ -5219,7 +5322,7 @@ function sfnResumes(d) {
     d.mensualite_credit && d.duree_credit_ans ? `${d.duree_credit_ans} ans` : '',
     charges ? `charges ${sfEur(charges)}/mois` : '',
   ], 'Aucune donnée');
-  const frais = (d.frais_notaire || 0) + (d.travaux || 0) + (d.frais_agence || 0) + (d.creation_sci || 0);
+  const frais = mfMontantAcquisition({ ...d, prix_affiche: 0 });
   pose('acquisition', [frais ? `${sfEur(frais)} de frais et travaux` : ''], 'Aucune donnée');
   pose('revenus', [
     d.charges_locataire_etat ? `charges locataire ${sfEur(d.charges_locataire_etat)}/mois` : '',
@@ -5495,12 +5598,15 @@ function getFormData() {
     source:s('f-source'),
     statut:s('f-statut')||'Renseignements Web',
     balise:s('f-balise')||null,
-    /* ⚠️ Sur le PRIX AFFICHÉ, comme l'édition en ligne de la fiche. Le champ
-       « Prix HA » qui servait ici n'était enregistré nulle part : il revenait
-       au prix affiché à l'ouverture suivante, et les frais suivaient une
-       saisie oubliée (14 000 € de frais en base pour un prix de 199 199 €). */
-    frais_notaire: Math.round(v('f-prix')*notairePct()),
+    /* ⚠️ L'estimation porte sur le PRIX AFFICHÉ, comme l'édition en ligne de la
+       fiche. Le champ « Prix HA » qui servait ici n'était enregistré nulle part :
+       il revenait au prix affiché à l'ouverture suivante, et les frais suivaient
+       une saisie oubliée (14 000 € de frais en base pour un prix de 199 199 €).
+       Un montant repris de l'annonce ou saisi, lui, se garde (v=114). */
+    frais_notaire: (n => n && n.dataset?.auto !== '1' ? v('f-notaire') : sfNotaireCalcule(v('f-prix')))(document.getElementById('f-notaire')),
     travaux:v('f-travaux'),frais_agence:v('f-agence'),
+    // Sans frais, la question ne se pose pas : rien n'est dit.
+    ...(sfBiensV114() ? { frais_agence_inclus: v('f-agence') > 0 ? !!document.getElementById('f-agence-inclus')?.checked : null } : {}),
     /* ⚠️ DES FRAIS DE CONSTITUTION DE SCI SUR UN BIEN DÉTENU EN PROPRE N'ONT
        AUCUN SENS, et la colonne vaut 200 € PAR DÉFAUT en base : basculer une
        fiche sur « En propre » réécrivait donc ces 200 € au lieu de les effacer,
@@ -5873,9 +5979,9 @@ async function inlineSaveBienField(span, newValue) {
 
   span.classList.add('saving');
   const patch = { [field]: newValue };
-  // Si on modifie le prix : recalculer frais_notaire (7%) auto
-  if(field === 'prix_affiche' && newValue !== null) {
-    patch.frais_notaire = Math.round(parseFloat(newValue) * notairePct());
+  // Le prix change : des frais de notaire estimés le suivent, un montant dit se garde.
+  if(field === 'prix_affiche' && newValue !== null && sfNotaireAuto(allBiens.find(x => x.id === id))) {
+    patch.frais_notaire = sfNotaireCalcule(newValue);
   }
 
   try {
@@ -5888,9 +5994,9 @@ async function inlineSaveBienField(span, newValue) {
     span.classList.add('saved-flash');
     setTimeout(() => span.classList.remove('saved-flash'), 600);
     showNotif('Mis à jour');
-    // Si modification d'un champ financier, on recalcule le hero du modal
+    // Un montant change : les chiffres clés, les totaux et les parts de la fiche suivent.
     if(['prix_affiche','frais_notaire','travaux','frais_agence','creation_sci','mensualite_credit','loyer_en_etat','charges_locataire_etat','charge_copro','assurance_logement','taxe_fonciere'].includes(field)) {
-      inlineRefreshHero(id);
+      bdRefresh();
     }
     /* Le statut s'edite desormais aussi depuis la vue Tableau. Or la liste, ses
        onglets et ses indicateurs se calculent TOUS sur le statut : les laisser
@@ -5909,29 +6015,6 @@ async function inlineSaveBienField(span, newValue) {
     showNotif('Erreur : ' + (e.message || 'sauvegarde impossible'), true);
     console.error('[inlineSaveBienField]', e);
     return false;
-  }
-}
-
-// Rafraîchit le hero du modal (cashflow + montant acquisition) après édition financière
-function inlineRefreshHero(bienId) {
-  const b = allBiens.find(x => x.id === bienId);
-  if(!b) return;
-  const cf = computeCF(b), has = b.mensualite_credit || b.loyer_en_etat;
-  const emprunt = (parseFloat(b.prix_affiche)||0) + (parseFloat(b.frais_notaire)||0) + (parseFloat(b.travaux)||0) + (parseFloat(b.frais_agence)||0) + (parseFloat(b.creation_sci)||0);
-  const cfEl = document.querySelector('#detail-content .bien-detail-cf');
-  if(cfEl) {
-    cfEl.style.color = !has ? 'rgba(255,255,255,0.5)' : cf >= 0 ? '#bbf7d0' : '#fecdd3';
-    cfEl.textContent = has ? fmt(cf) + ' €/mois' : '—';
-  }
-  const acqEl = document.querySelector('#detail-content .bien-detail-hero div:first-child div:last-child');
-  if(acqEl && acqEl.textContent.startsWith('Acquisition totale')) {
-    acqEl.textContent = 'Acquisition totale : ' + (emprunt ? fmt(emprunt) + ' €' : '—');
-  }
-  // Frais notaire affiché peut aussi avoir bougé
-  const fnSpan = document.querySelector(`#detail-content .inline-edit[data-id="${bienId}"][data-field="frais_notaire"]`);
-  if(fnSpan && b.frais_notaire != null) {
-    fnSpan.dataset.value = b.frais_notaire;
-    fnSpan.textContent = fmt(b.frais_notaire);
   }
 }
 
@@ -6179,7 +6262,7 @@ async function renderBienDetail(el) {
   // et le « % » colle au nombre finissait par passer seul a la ligne.
   const rendementVal = (b.prix_affiche && b.loyer_en_etat) ? (b.loyer_en_etat*12/b.prix_affiche)*100 : null;
   const rendement = rendementVal == null ? '—' : sfPct(rendementVal.toFixed(1).replace('.', ','));
-  const emprunt = (b.prix_affiche||0)+(b.frais_notaire||0)+(b.travaux||0)+(b.frais_agence||0)+(b.creation_sci||0);
+  const emprunt = mfMontantAcquisition(b);
 
   const phase = getStatutPhase(b.statut || 'Renseignements Web');
   // `baliseEmoji` vivait ici. L'emoji a disparu des libellés de balise : leur
@@ -6248,13 +6331,16 @@ async function renderBienDetail(el) {
   // objet, on doit pouvoir passer de l'un a l'autre sans chercher.
   // `travaux` figure dans la liste meme a zero — c'est un poste qu'on oublie
   // de renseigner, le masquer le ferait disparaitre de l'attention.
+  const notairePart = b.prix_affiche && b.frais_notaire ? b.frais_notaire / b.prix_affiche * 100 : null;
   const finPostes = [
-    { lab:'Prix affiché',          k:'prix_affiche',  col:'var(--sf-brand-3)',      fixe:false },
-    { lab:'Frais de notaire',      k:'frais_notaire', col:'var(--sf-text-3)',       fixe:true,
-      note:`calculés à ${sfPctNum(notairePct()*100, 1)}` },
-    { lab:"Frais d'agence",        k:'frais_agence',  col:'var(--sf-info)',         fixe:false },
-    { lab:'Constitution de la SCI',k:'creation_sci',  col:'var(--sf-alert)',        fixe:false },
-    { lab:'Travaux',               k:'travaux',       col:'var(--sf-border-strong)',fixe:false },
+    { lab:'Prix affiché',          k:'prix_affiche',  col:'var(--sf-brand-3)' },
+    { lab:'Frais de notaire',      k:'frais_notaire', col:'var(--sf-text-3)',
+      note: notairePart == null ? '' : `${sfPctNum(notairePart, 1)} du prix affiché` },
+    // Compris dans le prix, ils se lisent mais ne s'ajoutent pas (v=114).
+    { lab:"Frais d'agence",        k:'frais_agence',  col:'var(--sf-info)',
+      compris: b.frais_agence_inclus === true, note: b.frais_agence_inclus === true ? 'compris dans le prix affiché' : '' },
+    { lab:'Constitution de la SCI',k:'creation_sci',  col:'var(--sf-alert)' },
+    { lab:'Travaux',               k:'travaux',       col:'var(--sf-border-strong)' },
   ].map(p => { const val = parseFloat(b[p.k]) || 0;
     return { ...p, val, pct: emprunt ? (val / emprunt) * 100 : 0 }; });
 
@@ -6267,7 +6353,7 @@ async function renderBienDetail(el) {
   // Reperes : deux grandeurs DERIVEES des montants ci-dessus. Rien a saisir,
   // rien d'invente — elles ne s'affichent que si leur denominateur existe.
   const coutM2   = (emprunt && b.surface_m2) ? Math.round(emprunt / b.surface_m2) : null;
-  const fraisAcq = (parseFloat(b.frais_notaire)||0) + (parseFloat(b.frais_agence)||0) + (parseFloat(b.creation_sci)||0);
+  const fraisAcq = mfMontantAcquisition({ ...b, prix_affiche: 0, travaux: 0 });
   const fraisPct = (fraisAcq && b.prix_affiche) ? (fraisAcq / b.prix_affiche) * 100 : null;
   // Meme formule que computeCF, mais sur les loyers d'apres travaux.
   const cfTravaux = ((parseFloat(b.loyer_apres_travaux)||0) + (parseFloat(b.charges_locataire_travaux)||0))
@@ -6288,9 +6374,9 @@ async function renderBienDetail(el) {
     <div class="sff-line${p.val ? '' : ' sff-line--zero'}">
       <span class="sff-line__d" style="background:${p.col}"></span>
       <span class="sff-line__l">${p.lab}${p.note ? ` <small>· ${p.note}</small>` : ''}</span>
-      <span class="sff-line__v">${p.fixe ? sfEur(p.val) : ieEur(b.id, p.k, p.val)}</span>
+      <span class="sff-line__v">${ieEur(b.id, p.k, p.val)}</span>
       <span></span>
-      <span class="sff-line__p">${!emprunt ? '—' : p.val ? (p.pct < 1 ? '&lt; 1 %' : sfPct(Math.round(p.pct))) : '—'}</span>
+      <span class="sff-line__p">${!emprunt || p.compris ? '—' : p.val ? (p.pct < 1 ? '&lt; 1 %' : sfPct(Math.round(p.pct))) : '—'}</span>
     </div>`;
 
   // Ligne d'un sous-total modifiable, sans pastille ni pourcentage.
@@ -6474,7 +6560,7 @@ async function renderBienDetail(el) {
               <div class="sff-block__h"><p class="sff-block__t">Coût d'acquisition</p></div>
               <div class="sff-block__b">
                 ${emprunt ? `<div class="sff-split">
-                  ${finPostes.filter(p=>p.val>0).map(p=>`<div class="sff-split__s" style="width:${p.pct}%;background:${p.col}" title="${p.lab} — ${sfEur(p.val)}"></div>`).join('')}
+                  ${finPostes.filter(p=>p.val>0 && !p.compris).map(p=>`<div class="sff-split__s" style="width:${p.pct}%;background:${p.col}" title="${p.lab} — ${sfEur(p.val)}"></div>`).join('')}
                 </div>` : ''}
                 <div class="sff-lines">
                   ${finPostes.map(ligneCout).join('')}
@@ -7176,9 +7262,7 @@ function bdAcqVueSucces(b) {
      La garde sur le mode reste néanmoins : tant que la reprise de l'existant
      n'est pas passée en base, d'anciens biens portent encore les 200 € par
      défaut alors qu'ils sont détenus en propre. Elle deviendra superflue. */
-  const cout = (parseFloat(b.prix_affiche)||0) + (parseFloat(b.frais_notaire)||0)
-             + (parseFloat(b.travaux)||0) + (parseFloat(b.frais_agence)||0)
-             + (b.mode_detention === 'sci' ? (parseFloat(b.creation_sci)||0) : 0);
+  const cout = mfMontantAcquisition(b.mode_detention === 'sci' ? b : { ...b, creation_sci: 0 });
   const chiffres = [
     { l:"Coût d'acquisition", v: sfEur(cout) },
     { l:'Mensualité de crédit', v: b.mensualite_credit ? sfEur(b.mensualite_credit) + '/mois' : '—' },
@@ -7783,7 +7867,9 @@ function bkdocBuildPages(d){
   const cred = num(b.mensualite_credit), copro = num(b.charge_copro), assur = num(b.assurance_logement), tf = num(b.taxe_fonciere);
   const cashflow = (loyer + chLoc) - (cred + copro + assur + tf);
   const prix = num(b.prix_affiche), notaire = num(b.frais_notaire), travaux = num(b.travaux), agence = num(b.frais_agence), csci = num(b.creation_sci);
-  const totalAcq = prix + notaire + travaux + agence + csci;
+  const totalAcq = mfMontantAcquisition(b);
+  // « Maison située à… », seul type au féminin (v=114).
+  const accord = b.type_bien === 'Maison' ? 'e' : '';
   const rendement = prix > 0 ? (loyer * 12 / prix) * 100 : 0;
   const cfCls2 = cashflow > 0 ? 'pos' : (cashflow < 0 ? 'neg' : '');
   const cfTxt = (cashflow > 0 ? '+' : '') + fmt(cashflow) + ' €';
@@ -7823,7 +7909,7 @@ function bkdocBuildPages(d){
     <div class="ibody">
       <div class="sec-kicker">PRÉSENTATION</div>
       <h2 class="sec-title">Présentation du bien</h2>
-      <p class="blead">${esc(b.type_bien || 'Bien')} situé à ${esc(b.ville || '')}${b.surface_m2 ? ', d\u2019une surface de ' + fmt(num(b.surface_m2)) + ' m²' : ''}, destiné à la location. Les principales caractéristiques et indicateurs financiers sont présentés ci-dessous.</p>
+      <p class="blead">${esc(b.type_bien || 'Bien')} situé${accord} à ${esc(b.ville || '')}${b.surface_m2 ? ', d\u2019une surface de ' + fmt(num(b.surface_m2)) + ' m²' : ''}, destiné${accord} à la location. Les principales caractéristiques et indicateurs financiers sont présentés ci-dessous.</p>
       <div class="two-col">
         <div class="bcard">
           <div class="bcard-h">Le bien</div>
@@ -7864,9 +7950,9 @@ function bkdocBuildPages(d){
         <div class="ftable">
           <div class="ft-h">Montant d'acquisition</div>
           <div class="ft-r"><span>Prix affiché</span><b>${bkdocEUR(prix)}</b></div>
-          <div class="ft-r"><span>Frais de notaire (7 %)</span><b>${bkdocEUR(notaire)}</b></div>
+          <div class="ft-r"><span>Frais de notaire</span><b>${bkdocEUR(notaire)}</b></div>
           <div class="ft-r"><span>Travaux</span><b>${bkdocEUR(travaux)}</b></div>
-          <div class="ft-r"><span>Frais d'agence</span><b>${bkdocEUR(agence)}</b></div>
+          <div class="ft-r"><span>Frais d'agence${agence && b.frais_agence_inclus === true ? ' (compris dans le prix)' : ''}</span><b>${bkdocEUR(agence)}</b></div>
           <div class="ft-r"><span>Création SCI</span><b>${bkdocEUR(csci)}</b></div>
           <div class="ft-r total"><span>Total acquisition</span><b>${bkdocEUR(totalAcq)}</b></div>
         </div>
@@ -12998,11 +13084,19 @@ async function loadMfFinancialData() {
 // Formule : sur les 12 derniers mois calendaires (hors mois courant exclu pour avoir des données complètes)
 // Lissage taxe foncière annuelle : si charge.lissable=true, on divise sur 12 mois.
 
+/* Les frais d'agence qui S'AJOUTENT au prix (v=114). Un prix affiché par une
+   agence les comprend déjà : `frais_agence_inclus` le dit. Sans réponse (les
+   fiches d'avant), ils s'ajoutent comme avant : aucun total n'a changé seul. */
+function sfFraisAgenceEnPlus(b) {
+  return b.frais_agence_inclus === true ? 0 : (parseFloat(b.frais_agence)||0);
+}
+
+// ⚠️ LE SEUL endroit où s'additionne le coût d'un bien (garde : frais-acquisition.test.js).
 function mfMontantAcquisition(b) {
   return (parseFloat(b.prix_affiche)||0)
        + (parseFloat(b.frais_notaire)||0)
        + (parseFloat(b.travaux)||0)
-       + (parseFloat(b.frais_agence)||0)
+       + sfFraisAgenceEnPlus(b)
        + (parseFloat(b.creation_sci)||0);
 }
 
@@ -18643,7 +18737,7 @@ function sfFiscalEntree(b, { credit = null, tmi = null, saisies = null } = {}) {
     chargesLoc: num('charges_locataire_etat'),
     copro: num('charge_copro'), assurance: num('assurance_logement'), taxeFonciere: num('taxe_fonciere'),
     // En propre : la constitution d'une SCI ne fait pas partie du coût.
-    cout: num('prix_affiche') + num('frais_notaire') + num('frais_agence') + num('travaux'),
+    cout: mfMontantAcquisition({ ...b, creation_sci: 0 }),
     mensualite: credit?.mensualite ?? 0,
     interets: credit ? credit.interets : null,
     assuranceEmprunteur: credit?.assurance ?? 0,

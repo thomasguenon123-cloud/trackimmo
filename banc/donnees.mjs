@@ -25,7 +25,8 @@ function pieger(v, cle) {
 }
 
 export function jeu({ admin = false, piege = false } = {}) {
-  const u = { user_id: 'u1', is_test: false, created_at: '2026-09-01T10:00:00Z', updated_at: '2026-11-20T10:00:00Z' };
+  // La base d'après la migration de la v=114 (type « Maison », frais d'agence compris ou non).
+  const u = { user_id: 'u1', is_test: false, frais_agence_inclus: null, created_at: '2026-09-01T10:00:00Z', updated_at: '2026-11-20T10:00:00Z' };
   const biens = [
     { ...F.IMMEUBLE, ...u, surface: 120, type_bien: 'Immeuble' },
     { ...F.T3_LYON, ...u, surface: 68, type_bien: 'T3' },
