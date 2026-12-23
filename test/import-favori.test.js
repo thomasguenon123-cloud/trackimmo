@@ -229,3 +229,100 @@ test('« Détention » ne porte qu\'un seul « ? »', () => {
   assert.equal((html.match(/>\?<\/button>/g) || []).length, 1);
   assert.match(html, /régime fiscal[\s\S]*Obligatoire pour un bien acheté/, 'les deux explications y sont');
 });
+
+/* ─── PORTAIL PAR PORTAIL (v=113, THO-7 tranche C) ───────────────────────────
+   Titres et libellés ont la FORME relevée le 23/12 sur les vrais portails ; les
+   biens et les montants sont inventés. Les pages : banc/annonces.mjs. */
+
+test('les frais de notaire, le total du projet et la mensualité ne sont pas le prix', () => {
+  const ctx = app(), prix = t => ctx.sfAnnonceLireDetail(t);
+  const sous = prix('189 000 €\nÀ partir de 1 030 €/mois\nFrais de notaire estimés (8%)\n15 120 €\nTotal du projet\n204 120 €');
+  assert.deepEqual([sous.r.prix_affiche, Array.from(sous.prix, p => p.v)], [189000, [189000]]);
+  // Sans intitulé reconnu, le total se trahit par son compte : prix + frais.
+  assert.equal(prix('200 000 €\nFrais de notaire 16 000 €\nSoit\n216 000 €').r.prix_affiche, 200000);
+  assert.equal(prix('265.000 €\nPrix + Frais de notaire (indicatif) : 286.200 €').r.prix_affiche, 265000);
+  assert.equal(prix('300 000 €\nMontant total du projet : 330 000 €').r.prix_affiche, 300000);
+  assert.equal(prix('Vente à partir de 1 030 €/mois\n189 000 €').r.prix_affiche, 189000, 'une mensualité prise pour le prix');
+  // Ce qui QUALIFIE le prix ne l'écarte pas.
+  for (const t of ['Prix hors frais de notaire : 300 000 €', '300 000 € hors frais de notaire', 'Prix total : 300 000 €', 'Frais de notaire réduits, 300 000 €']) assert.equal(prix(t).r.prix_affiche, 300000, t);
+  // Honoraires à l'acquéreur : le prix affiché, et les honoraires à leur place.
+  const hono = lu({ jsonld: [], titre: 'x', h1: [], texte: '490 000 €\nPrix hors honoraires : 470 000 €\nHonoraires : 20 000 €' });
+  assert.deepEqual([hono.prix_affiche, hono.frais_agence], [490000, 20000]);
+  for (const texte of ['285 000 € hors honoraires\n299 000 €', '299 000 €\n285 000 € net vendeur']) assert.equal(lu({ jsonld: [], titre: 'x', h1: [], texte }).prix_affiche, 299000, texte);
+});
+
+test('un compte de pièces devant la surface ne la rattache pas à une pièce', () => {
+  const s = t => app().sfAnnonceSurface(t);
+  assert.deepEqual(['Appartement 1 pièce 24 m²', '2 pièces\n1 chambre\n45 m²', 'T3 · 2 chambres · 62 m²', 'Appartement 1 pièce de 20 m²'].map(s), [24, 45, 62, 20]);
+  assert.deepEqual(['Chambre 1 : 12 m²', '2 chambres de 12 m²', 'Séjour 30 m²'].map(s), [null, null, null], 'une vraie pièce reste une pièce');
+});
+
+test('la ville et son code postal tiennent sur une ligne ; l\'arrondissement le donne', () => {
+  const l = t => { const r = app().sfAnnonceLieu(t); return [r.ville, r.code_postal]; };
+  assert.deepEqual(l('Lagny-sur-Marne 77400\nFrais de notaire'), ['Lagny-sur-Marne', '77400']);
+  assert.deepEqual(l('Vente appartement 58 m² Lyon 6E (69006)'), ['Lyon', '69006']);
+  assert.deepEqual(l('Lyon 6E (69006)\nAgence Exemple, Paris (75008)'), ['Lyon', '69006'], 'l\'adresse suivante a pris sa place');
+  assert.deepEqual(l('Lyon 3e Arrondissement (69003)'), ['Lyon', '69003']);
+  assert.deepEqual(l('Vente appartement 2 pièces Paris 10E - 48 m²'), ['Paris', '75010']);
+  assert.deepEqual(l('Marseille 1er'), ['Marseille', '13001']);
+  assert.deepEqual(l('Paris 21e'), [null, null], 'un arrondissement qui n\'existe pas');
+});
+
+test('le quartier collé devant la ville s\'enlève quand une autre source confirme la ville', () => {
+  const v = o => lu({ jsonld: [], h1: [], texte: '', canonique: '', ...o }).ville;
+  const titre = 'Achat Appartement 3 pièces 58 m² 171500 € Jean Exemple Saint-Cyr-l\'École (78210)';
+  assert.equal(v({ titre, adresse: 'https://www.logic-immo.com/detail-annonce/vente/yvelines-78/saint-cyr-l-ecole-78210/26ZZ' }), 'Saint-Cyr-l\'École');
+  assert.equal(v({ titre, adresse: 'https://www.logic-immo.com/detail-annonce/26ZZ', texte: 'Saint-Cyr-l\'École (78210)' }), 'Saint-Cyr-l\'École');
+  assert.equal(v({ titre: 'Appartement 45 m² Les Tilleuls Paris (75015)', adresse: 'https://www.seloger.com/annonce/26ZZ' }), 'Paris');
+  // Rien ne confirme : on ne coupe pas au hasard. Une autre commune ne confirme rien.
+  assert.equal(v({ titre, adresse: 'https://www.logic-immo.com/detail-annonce/26ZZ', texte: 'École (75001)' }), 'Jean Exemple Saint-Cyr-l\'École');
+  assert.equal(v({ titre: 'Maison 90 m² La Madeleine (59110)', adresse: 'https://www.pap.fr/annonces/maison-la-madeleine-59110-r1' }), 'La Madeleine');
+});
+
+test('sinon, les communes du code postal tranchent, sans écraser une retouche', async () => {
+  const essai = async (communes, retouche) => {
+    const a = accueil();
+    a.ctx.sfnAccueillirColler();
+    let lacher; a.ctx.sfGeoCommunes = () => new Promise(r => { lacher = () => r(communes); });
+    a.dire(paquet({ jsonld: [], h1: [], canonique: '', texte: '', adresse: 'https://www.bienici.com/annonce/x1', titre: 'Appartement T4 79 m² Les Vignes - Nord Besançon (25000)' }));
+    assert.equal(a.els['f-ville'].value, 'Les Vignes - Nord Besançon', 'témoin : lu avec son quartier');
+    if (retouche) a.els['f-ville'].value = retouche;
+    lacher(); await new Promise(r => setImmediate(r));
+    return a.els['f-ville'].value;
+  };
+  const B = [{ nom: 'Besançon', codesPostaux: ['25000'] }];
+  assert.equal(await essai(B), 'Besançon');
+  assert.equal(await essai(B, 'Dole'), 'Dole', 'la saisie gagne');
+  assert.equal(await essai(null), 'Les Vignes - Nord Besançon', 'service muet');
+  assert.equal(await essai([{ nom: 'Dole', codesPostaux: ['25000'] }]), 'Les Vignes - Nord Besançon', 'aucune commune ne correspond');
+});
+
+test('une page de résultats ne remplit rien, et le dit', () => {
+  const ctx = app(), liste = titre => ctx.sfPaquetEstListe(ctx.sfPaquetValide(paquet({ titre })));
+  for (const t of ['412 annonces appartements 3 pièces ou T3 à vendre Lyon à partir de 121 000€, Seloger.com', 'Appartements 3 pièces ou T3 à vendre Lyon 69000 , Seloger.com',
+    'Vente appartement Lyon (69000) - Toutes les annonces de vente', 'Ventes immobilières Appartement 3 pièces - leboncoin', 'Achat Appartement - 276350 biens disponibles - leboncoin',
+    'Ventes Appartements Lyon 3e - Page 3', '68151 Luxury properties for sale in France - Belles Demeures']) assert.equal(liste(t), true, t);
+  for (const t of [NOM.name, 'Appartement 3 pièces 51 m² - Ventes immobilières', 'Petites annonces immobilières', 'Vente appartement 3 pièces 58 m² Lyon 6E (69006) - 58 m² - 265.000 €',
+    'Immeuble de rapport 4 appartements', '2 appartements à vendre', 'Maisons de rapport à vendre']) assert.equal(liste(t), false, t);
+  const a = accueil();
+  a.ctx.sfnAccueillirColler();
+  a.dire(paquet({ titre: '412 annonces appartements à vendre Lyon' }));
+  assert.equal(a.els['f-prix']?.value || '', '');
+  assert.match(a.els['sfn-annonce-bilan'].innerHTML, /plusieurs annonces/);
+  assert.doesNotMatch(a.notifs.join(), /Annonce reçue/, 'rien n\'a été repris');
+  // Le texte sélectionné dit de quel bien on parle.
+  assert.equal(lu({ titre: '412 annonces appartements à vendre Lyon', h1: [], jsonld: [], selection: 'Appartement 2 pièces 40 m², Bron (69500), 168 000 €' }).prix_affiche, 168000);
+});
+
+test('deux adresses pour la même annonce : le titre de l\'onglet confirme ses données', () => {
+  const c = 'https://www.exemple.fr/detail/26ABCDEF';
+  assert.equal(lu({ canonique: c, og: { title: NOM.name }, texte: '', titre: NOM.name + ' - Portail' }).code_postal, '77270');
+  assert.equal(lu({ canonique: c, og: { title: 'Achat maison 4 pièces 80 m², Meaux' }, texte: '' }).code_postal, null, 'les données d\'une autre annonce restent écartées');
+});
+
+test('le titre garde le bien, sans « à vendre », rubrique ni surface répétée', () => {
+  const t = x => app().sfPaquetTitre([x], null);
+  assert.equal(t('Appartement 3 pièces 51 m² - Ventes immobilières'), 'Appartement 3 pièces 51 m²');
+  assert.equal(t('Vente appartement 3 pièces 58 m² Lyon 6E (69006) - 58 m² - 265.000 €'), 'Appartement 3 pièces 58 m² Lyon 6E');
+  assert.equal(t('Appartement à vendre T2/F2 47.25 m² 189000 € Bron (69500)'), 'Appartement T2/F2 47,25 m²');
+});

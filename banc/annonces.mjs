@@ -79,6 +79,52 @@ export const CAS = {
     attendu: { 'f-ville': 'Bron', 'f-cp': '69500', 'f-type': 'T2', 'f-surface': '45', 'f-prix': '149 000', 'f-source': 'SeLoger',
       'f-lien': 'https://www.seloger.com/annonces/achat/appartement/bron-69/centre/223344556.htm', 'f-balise': 'Veille' },
     interdits: ['990 000', '415 000', 'Paris', '75008'] },
+  /* ─── CALQUÉS SUR LES VRAIS LIBELLÉS (relevé du 23/12, recherche web) ───
+     Les intitulés et la forme des titres sont ceux des portails ; les biens,
+     les rues et les montants sont inventés. La PAGE elle-même n'a pas été lue :
+     l'ordre des blocs reste une supposition. */
+  // SeLoger : un quartier collé à la ville dans le titre, « 1 chambre » juste
+  // avant la surface, les frais de notaire et le total du projet sous le prix.
+  'seloger-titre': { url: 'https://www.seloger.com/annonce/26ZZ00EXEMPL', photos: 'refusees', voie: 'direct',
+    html: page({ titre: 'Appartement à vendre T2/F2 47.25 m² 189000 € Les Tilleuls - Gare Pantin (93500)', corps: `<h1>Appartement à vendre</h1>
+      <p>189 000 €</p><p>4 000 €/m²</p><p>À partir de 1 030 €/mois</p><p>2 pièces</p><p>1 chambre</p><p>47,25 m²</p><p>Les Tilleuls - Gare, Pantin (93500)</p>
+      <h2>Prix</h2><p>Prix du bien</p><p>189 000 €</p><p>Frais de notaire estimés (8%)</p><p>15 120 €</p><p>Total du projet</p><p>204 120 €</p>${SIMILAIRES}` }),
+    attendu: { 'f-titre': 'Appartement T2/F2 47,25 m²', 'f-ville': 'Pantin', 'f-cp': '93500', 'f-type': 'T2', 'f-surface': '47,25', 'f-prix': '189 000',
+      'f-source': 'SeLoger', 'f-lien': 'https://www.seloger.com/annonce/26ZZ00EXEMPL', 'f-balise': 'Veille' }, interdits: ['204 120', '15 120', 'Tilleuls', '415 000', 'Meaux'] },
+  // SeLoger encore : un titre qui ne dit rien, tout est dans le texte ; honoraires à l'acquéreur.
+  'seloger-muet': { url: 'https://www.seloger.com/annonce/achat/ile-de-france/hauts-de-seine-92/clichy-92110/26ZZ01EXEMPL', photos: 'refusees', voie: 'direct',
+    html: page({ titre: 'Petites annonces immobilières', corps: `<h1>Appartement à vendre</h1><p>490 000 €</p><p>4 pièces</p><p>1 chambre</p><p>78,25 m²</p>
+      <p>Les Moulins, Clichy (92110)</p><p>Prix hors honoraires : 470 000 €</p><p>Honoraires : 20 000 €</p><p>Frais de notaire estimés (8%)</p><p>39 200 €</p><p>Coût total</p><p>529 200 €</p>` }),
+    attendu: { 'f-ville': 'Clichy', 'f-cp': '92110', 'f-type': 'T4+', 'f-surface': '78,25', 'f-prix': '490 000', 'f-agence': '20 000', 'f-source': 'SeLoger' }, interdits: ['529 200', '39 200', '470 000'] },
+  // Leboncoin : le code postal APRÈS la ville et « Frais » à la ligne suivante ;
+  // le prix n'est que dans le texte.
+  'leboncoin': { url: 'https://www.leboncoin.fr/ad/ventes_immobilieres/1000000001', photos: 'lisibles', voie: 'direct',
+    html: page({ titre: 'Appartement 4 pièces 88 m² - Ventes immobilières', corps: `<main><h1>Appartement 4 pièces 88 m²</h1><p>246 400 €</p><p>2 800 € par mètres carrés</p>
+      <p>Lagny-sur-Marne 77400</p><p>Frais de notaire estimés</p><p>19 712 €</p><p>Montant total du projet</p><p>266 112 €</p><h2>Charges futures du bien</h2>
+      <p>Taxe foncière</p><p>1 650 € par an</p><p>Charges annuelles de copropriété</p><p>2 400 € par an</p></main>` }),
+    attendu: { 'f-titre': 'Appartement 4 pièces 88 m²', 'f-ville': 'Lagny-sur-Marne', 'f-cp': '77400', 'f-type': 'T4+', 'f-surface': '88', 'f-prix': '246 400',
+      'f-copro': '2 400', 'f-taxe': '1 650', 'f-source': 'LeBonCoin' }, interdits: ['266 112', '19 712', 'Frais'] },
+  // PAP : l'arrondissement en capitale, le point des milliers, « Prix + Frais de notaire ».
+  'pap-arrondissement': { url: 'https://www.pap.fr/annonces/appartement-lyon-6e-69006-r100000001', photos: 'lisibles', voie: 'direct',
+    html: page({ titre: 'Vente appartement 3 pièces 58 m² Lyon 6E (69006) - 58 m² - 265.000 €', corps: `<h1>Vente appartement 3 pièces 58 m² Lyon 6E (69006)</h1><p>265.000 €</p>
+      <p>À partir de 1.290 €/mois</p><p>Taxe foncière : 1.120 €</p><p>Charges annuelles : 1.480 €</p><p>Prix du bien : 265.000 €</p><p>Prix + Frais de notaire (indicatif) : 286.200 €</p>` }),
+    attendu: { 'f-titre': 'Appartement 3 pièces 58 m² Lyon 6E', 'f-ville': 'Lyon', 'f-cp': '69006', 'f-type': 'T3', 'f-surface': '58', 'f-prix': '265 000',
+      'f-copro': '1 480', 'f-taxe': '1 120', 'f-source': 'PAP' }, interdits: ['286 200', '1 290', 'Frais'] },
+  // Logic-Immo : le quartier, sans séparateur, devant la ville ; l'adresse de la page dit où il finit.
+  'logic-immo': { url: 'https://www.logic-immo.com/detail-annonce/vente/ile-de-france/yvelines-78/saint-cyr-l-ecole-78210/26ZZ02EXEMPL', photos: 'refusees', voie: 'direct',
+    html: page({ titre: "Achat Appartement 3 pièces 58 m² 171500 € Jean Exemple Saint-Cyr-l'École (78210)", corps: `<h1>Appartement 3 pièces 58 m²</h1><p>171 500 €</p>
+      <p>Frais de notaire estimés (8%) 13 720 €</p><p>Mensualité estimée à 930 €/mois</p><p>Charges de copropriété prévisionnelles 2024 : 2 760 euros par an.</p>` }),
+    attendu: { 'f-titre': 'Appartement 3 pièces 58 m²', 'f-ville': "Saint-Cyr-l'École", 'f-cp': '78210', 'f-type': 'T3', 'f-surface': '58', 'f-prix': '171 500',
+      'f-copro': '2 760', 'f-source': 'Logic-Immo' }, interdits: ['Jean Exemple', '13 720', '930'] },
+  // Jinka : « 1 pièce 27 m² » — la pièce n'est pas une annexe.
+  'jinka': { url: 'https://www.jinka.fr/ad/00000000-aaaa-bbbb-cccc-0123456789ab', photos: 'refusees', voie: 'direct',
+    html: page({ titre: 'Appartement 1 pièce 24 m² à vendre - Bron (69500) - 94 800 €', corps: '<h1>Appartement 1 pièce 24 m² à vendre</h1><p>94 800 €</p><p>3 950 €/m²</p>' }),
+    attendu: { 'f-titre': 'Appartement 1 pièce 24 m² - Bron', 'f-ville': 'Bron', 'f-cp': '69500', 'f-type': 'T1', 'f-surface': '24', 'f-prix': '94 800', 'f-source': 'Jinka' }, interdits: ['3 950', '€/m²', 'à vendre'] },
+  // Le favori cliqué sur une page de RÉSULTATS : aucun bien n'est « le bien ».
+  'page-de-resultats': { url: 'https://www.seloger.com/immobilier/achat/immo-lyon-3eme-69/bien-appartement/type-3-pieces/', photos: 'refusees', voie: 'direct',
+    html: page({ titre: '412 annonces appartements 3 pièces ou T3 à vendre Lyon 3ème arrondissement 69003 à partir de 121 000€, Seloger.com', corps: `<h1>Appartements 3 pièces à vendre Lyon 3ème</h1>
+      <p>121 000 €</p><p>3 pièces 71 m²</p><p>Lyon 3ème (69003)</p><p>275 000 €</p><p>3 pièces 58 m²</p>` }),
+    attendu: { 'f-prix': '', 'f-surface': '', 'f-ville': '', 'f-titre': '', 'f-type': '' }, interdits: ['121 000', '275 000', '69003'], bilan: /plusieurs annonces/i },
   // Le favori de la v=111, encore dans la barre : une seule ligne collée. Rien d'inventé, et on propose de le réinstaller.
   'favori-ancien': { url: HOTE + CHEMIN, html: VRAIE, photos: 'lisibles', voie: 'colle', ancien: TITRE,
     attendu: { 'f-type': 'T4+', 'f-surface': '115', 'f-prix': '299 000', 'f-balise': 'Veille' }, interdits: INTERDITS, bilan: /favori/i },

@@ -223,7 +223,7 @@ transcription.
   se saisissent À L'ANNÉE (`annuel: true` dans `SFN_SECTIONS`) et se comptent
   par mois. « Coller l'annonce » lit le texte sur l'appareil (rien n'est envoyé)
   et ne remplit que les champs vides. Garde : `saisie-assistee.test.js`.
-- **Le favori « Envoyer à Stonefolio »** (v=110 à v=112, THO-7 phase 2) : sur
+- **Le favori « Envoyer à Stonefolio »** (v=110 à v=113, THO-7 phase 2) : sur
   une page d'annonce, un clic ouvre Stonefolio sur une nouvelle fiche DÉJÀ
   REMPLIE. **Le favori ramasse, Stonefolio comprend** : un favori installé FIGE
   le code du jour, app.js est toujours à jour. Le lecteur
@@ -250,8 +250,13 @@ transcription.
   vaut un quart d'heure et se consomme. Sur la page d'aide, le bouton du favori
   ne se clique pas, il se glisse. Pas encore : les photos (leur hébergeur refuse
   la lecture à Bien'ici ; décision de Thomas attendue), la tranche B (Raccourci
-  iOS), la tranche C (portail par portail, `banc/essais/annonce-reelle.cjs`, une
-  fois par annonce). Gardes : `envoyer-stonefolio.test.js`,
+  iOS). **Portail par portail** (v=113, tranche C) : les libellés RÉELS des
+  portails relevés par la recherche web, leurs pages non lues (réseau de la
+  session) sauf Bien'ici. Frais de notaire, total du projet et mensualité ne sont
+  jamais le prix ; le quartier collé devant la ville s'enlève quand le code
+  postal, l'adresse de la page ou le service des communes le confirme ; une page
+  de résultats ne remplit rien et le dit. Le geste réel, sur la vraie barre des
+  favoris : `banc/essais/barre-favoris.cjs`. Gardes : `envoyer-stonefolio.test.js`,
   `import-favori.test.js`, et l'essai de bout en bout `banc/favori.mjs`.
 - **Simulations de crédit** (v=99) : liste, lecture et saisie en PAGES
   (routes `simulateur` et `simulation`), à la charte. Une mensualité compte
@@ -512,6 +517,7 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 | Lire le texte d'une annonce collée | `sfAnnonceLire()` |
 | Arrivée du favori « Envoyer à Stonefolio » | réserve : `sfEnvoyerReserve()` · consommation : `sfEnvoyerConsommer()` · accueil : `sfnAccueillirColler()` — lecteur : `envoyer-a-stonefolio.js` |
 | Lire l'annonce remise par le favori | `sfPaquetLire()` · reçue : `sfPaquetValide()` · collée : `sfPaquetDepuisTexte()` · données structurées : `sfJsonLdLire()` · attendre la remise : `sfnAttendreAnnonce()` |
+| Ville lue avec son quartier · page de résultats | `sfAnnonceSansQuartier()`, puis `sfnGeoVerifierVille()` · `sfPaquetEstListe()` |
 | Séparer le bien des annonces voisines · écarter un montant invraisemblable | `sfAnnonceSansVoisines()` · `sfAnnonceVraisemblable()` |
 | Source d'une annonce d'après son lien | `sfSourceDepuisLien()` (`SF_SOURCES_DOMAINES` ⊂ `TI_BIENS.SOURCES`) |
 | Montant saisi à l'année, compté par mois | `sfnChampAnnuel()`, appliqué dans `getFormData()` |
@@ -753,6 +759,9 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
   iPhone (`isMobile: true`) reproduit le dézoom de Safari : mesurer
   `scrollWidth` en NEUTRALISANT le filet `overflow-x:clip`, sinon il masque
   le débordement qu'on cherche. Données longues (titre de 76 caractères).
+- **Dans un motif, `\s` traverse les lignes** : « Lagny-sur-Marne 77400 » suivi, à
+  la ligne, de « Frais de notaire » donnait la ville « Frais » (v=113). Sur le
+  texte d'une page, écrire l'espace attendue, pas `\s`.
 - **En émulation iPhone, `innerWidth` grandit avec ce qui dépasse** : l'écart
   mesuré vaut toujours 0. Mesurer sur la largeur de l'appareil (banc du 05/12,
   aveugle à un débordement de 900 px jusqu'au 23/12).

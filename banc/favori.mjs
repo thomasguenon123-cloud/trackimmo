@@ -74,7 +74,7 @@ async function essayer(nom) {
 
     // 3. Stonefolio : l'annonce arrive seule, ou se colle quand le portail coupe le lien.
     await sf.waitForSelector('#sfn-annonce-texte', { state: 'visible', timeout: 20000 });
-    const arrivee = () => sf.waitForFunction(() => /rempli/.test(document.getElementById('sfn-annonce-bilan').textContent), null, { timeout: 5000 }).then(() => true, () => false);
+    const arrivee = () => sf.waitForFunction(() => /rempli|plusieurs annonces/.test(document.getElementById('sfn-annonce-bilan').textContent), null, { timeout: 5000 }).then(() => true, () => false);
     const seule = await arrivee();
     if (seule !== (cas.voie === 'direct')) defauts.push(seule ? "l'annonce est arrivée seule alors que le lien est coupé" : "l'annonce n'est pas arrivée seule");
     if (!seule) {
