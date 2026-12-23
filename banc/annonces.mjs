@@ -20,7 +20,8 @@ const PHOTOS = [1, 2, 3].map(i => `<img src="/photos/${i}.png" width="400" heigh
 
 // Deux blocs JSON-LD : le premier n'a qu'un nom, le second la ville et le code postal.
 const DEUX_BLOCS = [
-  { '@context': 'http://schema.org', '@type': 'Product', name: 'Achat maison 6 pièces 115 m², Villeparisis - 299 000 €' },
+  { '@context': 'http://schema.org', '@type': 'Product', name: 'Achat maison 6 pièces 115 m², Villeparisis - 299 000 €',
+    offers: { '@type': 'Offer', priceSpecification: { '@type': 'PriceSpecification', priceCurrency: 'EUR', valueAddedTaxIncluded: true, price: 299000 } } },
   { '@context': 'http://schema.org', '@type': 'Accommodation', address: { '@type': 'PostalAddress', addressLocality: 'Villeparisis', postalCode: '77270' },
     numberOfRooms: 6, floorSize: { '@type': 'QuantitativeValue', value: 114.95, unitCode: 'MTK' } },
 ];

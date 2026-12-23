@@ -223,29 +223,36 @@ transcription.
   se saisissent À L'ANNÉE (`annuel: true` dans `SFN_SECTIONS`) et se comptent
   par mois. « Coller l'annonce » lit le texte sur l'appareil (rien n'est envoyé)
   et ne remplit que les champs vides. Garde : `saisie-assistee.test.js`.
-- **Le favori « Envoyer à Stonefolio »** (v=110, v=111, THO-7 phase 2, tranche A) :
-  sur une page d'annonce d'un portail, le favori copie le texte de la page
-  (sélection de l'utilisateur, sinon JSON-LD, sinon corps de page) dans le
-  presse-papier et ouvre Stonefolio sur `#envoyer-annonce` : la nouvelle
-  fiche s'ouvre, bloc « Coller l'annonce » ouvert et champ focalisé. Le
-  lecteur (`envoyer-a-stonefolio.js`) est la SOURCE UNIQUE, servi par le
-  site ; la page d'aide (`envoyer.html`) fabrique le favori ; rien ne part
-  sur le réseau, une annonce à la fois, dans la session de l'utilisateur
-  (CPI L342-3 : pas d'aspiration côté serveur). Une demande mise en réserve
-  (`sfEnvoyerReserve`, avant une connexion) vaut un quart d'heure
-  (`SF_ENVOYER_DUREE`) et se consomme (`sfEnvoyerConsommer`) : un
-  rafraîchissement ne rouvre pas la fiche. **Copier, PUIS ouvrir**, pendant le
-  geste (v=111) : dès que le nouvel onglet s'ouvre, le navigateur refuse la
-  copie — l'ordre inverse de la v=110 réussissait ou non selon la vitesse de la
-  page. L'accueil dit « Collez l'annonce ici », jamais « Annonce copiée » : il
-  ne peut pas le savoir. Un favori installé FIGE le code du jour : toute
-  correction du lecteur demande à le réinstaller, et le dire à Thomas.
-  Tranche B : Raccourci iOS ; tranche C :
-  vérification portail par portail. **Sur la page d'aide, le bouton du favori
-  ne se clique pas** (défaut rapporté par Thomas, Bien'ici) : le clic est
-  intercepté (preventDefault + message) — le lecteur exécuté sur
-  `envoyer.html` ne lirait qu'elle-même ; le favori se glisse dans la barre
-  et se clique depuis la page de l'annonce. Garde : `envoyer-stonefolio.test.js`.
+- **Le favori « Envoyer à Stonefolio »** (v=110 à v=112, THO-7 phase 2) : sur
+  une page d'annonce, un clic ouvre Stonefolio sur une nouvelle fiche DÉJÀ
+  REMPLIE. **Le favori ramasse, Stonefolio comprend** : un favori installé FIGE
+  le code du jour, app.js est toujours à jour. Le lecteur
+  (`envoyer-a-stonefolio.js`, SOURCE UNIQUE, `envoyer.html` en fabrique le
+  favori) emporte tout ce que la page dit d'elle-même (tous les blocs JSON-LD,
+  titres, og:, adresse et lien canonique, sélection, texte, adresses des photos)
+  sans rien interpréter ; `sfPaquetLire()` choisit : données structurées, puis
+  titres, puis texte. Le texte complète, il ne contredit jamais ; l'ambigu et
+  l'invraisemblable restent vides ; une annonce voisine n'entre jamais dans la
+  fiche ; ville et code postal vont ensemble. Seuls les champs vides se
+  remplissent, la balise est toujours « Veille » (arbitrage de Thomas, 23/12),
+  le bilan dit ce qui manque. Rien n'est enregistré avant « Ajouter le bien ».
+  **Deux chemins, le même contenu** : la remise directe d'onglet à onglet
+  (`postMessage`, `sfnAttendreAnnonce`), et le presse-papier, TOUJOURS rempli,
+  quand un portail coupe le lien entre fenêtres (et pour le futur Raccourci
+  iOS, qui n'aura que lui). **Copier, PUIS ouvrir**, pendant le geste : dès que
+  le nouvel onglet s'ouvre, le navigateur refuse la copie. Le message reçu est
+  HOSTILE : seulement l'onglet qui nous a ouverts, dont l'origine est celle de
+  l'adresse annoncée ; types et tailles bornés. Changer ce que RAMASSE le
+  favori : augmenter `VERSION` (lecteur) et `SF_FAVORI_VERSION` (app.js),
+  l'écran propose alors de le réinstaller — et le dire à Thomas. Rien ne part
+  sur le réseau, une annonce à la fois (CPI L342-3 : pas d'aspiration côté
+  serveur). Une demande en réserve (`sfEnvoyerReserve`, avant une connexion)
+  vaut un quart d'heure et se consomme. Sur la page d'aide, le bouton du favori
+  ne se clique pas, il se glisse. Pas encore : les photos (leur hébergeur refuse
+  la lecture à Bien'ici ; décision de Thomas attendue), la tranche B (Raccourci
+  iOS), la tranche C (portail par portail, `banc/essais/annonce-reelle.cjs`, une
+  fois par annonce). Gardes : `envoyer-stonefolio.test.js`,
+  `import-favori.test.js`, et l'essai de bout en bout `banc/favori.mjs`.
 - **Simulations de crédit** (v=99) : liste, lecture et saisie en PAGES
   (routes `simulateur` et `simulation`), à la charte. Une mensualité compte
   l'ASSURANCE EMPRUNTEUR quand elle est saisie, et le dit. L'endettement se juge
@@ -504,6 +511,8 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 | Amener à l'écran ce qu'on vient d'ouvrir (téléphone) | `sfAmenerDansLeChamp()` · onglet ouvert dans sa barre : `sfOngletDansLeChamp()` |
 | Lire le texte d'une annonce collée | `sfAnnonceLire()` |
 | Arrivée du favori « Envoyer à Stonefolio » | réserve : `sfEnvoyerReserve()` · consommation : `sfEnvoyerConsommer()` · accueil : `sfnAccueillirColler()` — lecteur : `envoyer-a-stonefolio.js` |
+| Lire l'annonce remise par le favori | `sfPaquetLire()` · reçue : `sfPaquetValide()` · collée : `sfPaquetDepuisTexte()` · données structurées : `sfJsonLdLire()` · attendre la remise : `sfnAttendreAnnonce()` |
+| Séparer le bien des annonces voisines · écarter un montant invraisemblable | `sfAnnonceSansVoisines()` · `sfAnnonceVraisemblable()` |
 | Source d'une annonce d'après son lien | `sfSourceDepuisLien()` (`SF_SOURCES_DOMAINES` ⊂ `TI_BIENS.SOURCES`) |
 | Montant saisi à l'année, compté par mois | `sfnChampAnnuel()`, appliqué dans `getFormData()` |
 | Calcul d'un crédit (mensualité assurance comprise, coût, endettement) | `sfSimCalcul()` · depuis une ligne en base : `sfSimDepuisLigne()` · jugement : `sfSimEndettement()` |
@@ -744,11 +753,26 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
   iPhone (`isMobile: true`) reproduit le dézoom de Safari : mesurer
   `scrollWidth` en NEUTRALISANT le filet `overflow-x:clip`, sinon il masque
   le débordement qu'on cherche. Données longues (titre de 76 caractères).
+- **En émulation iPhone, `innerWidth` grandit avec ce qui dépasse** : l'écart
+  mesuré vaut toujours 0. Mesurer sur la largeur de l'appareil (banc du 05/12,
+  aveugle à un débordement de 900 px jusqu'au 23/12).
+- **Sans `<main>`, le premier `<article>` d'une page d'annonce est souvent une
+  annonce VOISINE** : lire la page entière, puis couper (v=112).
 - `node --check` ne voit pas une variable hors portée.
 - Une couleur qui « ne prend pas » : chercher qui l'écrit en JS (style en ligne).
 - Quand un affichage diffère selon l'écran : chercher un second mapping.
 
 ## Tests
+
+**Le banc d'essai est au dépôt** (THO-167, 23/12), dans un vrai Chromium, sur un
+faux Supabase, sans réseau : `node banc/banc.mjs` (chaque écran, trois largeurs :
+erreurs, CSP, écran vide, débordement), le même avec `--piege` (injections), et
+`node banc/favori.mjs` (l'import d'une annonce de bout en bout, en fenêtre
+visible, sur les fausses annonces de `banc/annonces.mjs`). Une page ajoutée à
+`navigate()` s'ajoute au banc (garde `verification.test.js`). Un portail qui
+trompe la lecture devient un cas de `annonces.mjs` AVANT d'être corrigé. Le
+workflow « Vérification » lance tout, avec `scripts/verifier.mjs`, sur chaque
+branche et chaque PR.
 
 `npm test` → `test/*.test.js`, chargés par `test/charger-app.js` dans un
 contexte `node:vm`. Trois pièges (détail dans `test/LISEZMOI.md`) :
