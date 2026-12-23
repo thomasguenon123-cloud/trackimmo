@@ -6,22 +6,30 @@
    reprendra le même code. Ne jamais en recopier le contenu ailleurs : deux
    copies finissent toujours par diverger.
 
-   CE QU'IL FAIT — sur la page d'annonce ouverte dans le navigateur :
-     1. le texte SÉLECTIONNÉ par l'utilisateur d'abord : c'est ce qu'il regarde ;
-     2. sinon les DONNÉES STRUCTURÉES de la page (JSON-LD, schema.org) : la
-        description de l'annonce, propre, sans les menus du portail ;
-     3. sinon le TEXTE DU CORPS de la page (main, article, corps entier).
-   Puis il copie ce texte dans le PRESSE-PAPIER et ouvre Stonefolio sur une
-   nouvelle fiche, dont le bloc « Coller l'annonce » est ouvert. La lecture
-   des montants reste ENTIÈREMENT dans app.js (sfAnnonceLire, v=97) : ce
-   lecteur ne déduit rien, il ne fait que lire et copier.
+   LE FAVORI RAMASSE, STONEFOLIO COMPREND (v=112). Un favori garde le code du
+   jour où il a été posé ; app.js, lui, est toujours à jour. Donc ici, aucune
+   interprétation : ce lecteur emporte TOUT ce que la page dit d'elle-même, et
+   app.js (sfPaquetLire) choisit, champ par champ. La v=111 s'arrêtait à la
+   première source non vide : sur une vraie annonce, une seule ligne partait,
+   et trois champs sur dix se remplissaient.
+
+   CE QU'IL RAMASSE : l'adresse de la page et son lien canonique, son titre, ses
+   h1, ses balises og:, tous ses blocs JSON-LD, le texte sélectionné, le texte de
+   la page, et l'ADRESSE des photos affichées (jamais les photos : elles ne
+   servent pas encore, mais les ramasser dès maintenant évitera de réinstaller
+   le favori le jour où elles serviront).
+
+   COMMENT ÇA VOYAGE : copié dans le PRESSE-PAPIER, toujours, puis remis
+   directement à l'onglet Stonefolio qu'il vient d'ouvrir (postMessage), quand
+   celui-ci dit qu'il est prêt. Certains portails coupent le lien entre
+   fenêtres : le presse-papier porte alors la même chose, il suffit de coller.
 
    LES RÈGLES (cadre du ticket) :
    · une annonce à la fois, dans la session de l'utilisateur : ce lecteur
      s'exécute sur la page ouverte par l'utilisateur, sur son geste ;
    · RIEN NE PART SUR LE RÉSEAU : pas de fetch, pas de XMLHttpRequest, pas de
-     beacon — le texte ne quitte l'appareil que par le presse-papier du
-     navigateur, pour finir dans la fiche que l'utilisateur collera ;
+     beacon — l'annonce passe d'un onglet à l'autre, sur l'appareil. Elle n'est
+     remise qu'à l'origine EXACTE de Stonefolio, dans l'onglet ouvert ici ;
    · aucune aspiration côté serveur n'existe ni n'est souhaitée (étude du
      14/10, CPI L342-3) : une annonce, un clic, chez l'utilisateur.
 
@@ -37,56 +45,76 @@
 (function () {
   'use strict';
 
+  // À augmenter quand ce que ramasse le favori change : Stonefolio propose alors
+  // de le réinstaller (SF_FAVORI_VERSION, app.js).
+  var VERSION = 2;
   var CIBLE = 'https://thomasguenon123-cloud.github.io/trackimmo/#envoyer-annonce';
-  // La même limite que la lecture côté Stonefolio (sfAnnonceLire) : au-delà,
-  // le texte copié serait coupé de toute façon — autant ne pas l'écrire.
-  var MAX = 20000;
+  var ORIGINE = CIBLE.split('/').slice(0, 3).join('/');
+  // Les limites de la lecture côté Stonefolio : inutile d'emporter plus.
+  var MAX = 20000, MAX_BLOC = 60000, MAX_BLOCS = 20, MAX_PHOTOS = 20;
+  var ATTENTE = 15 * 60 * 1000;
   var COPIE_IMPOSSIBLE = "Le texte de l'annonce n'a pas pu être copié. Sélectionnez-le et copiez-le à la main (Ctrl+C), puis collez-le dans Stonefolio.";
 
-  // 1. La sélection de l'utilisateur d'abord.
-  function texteSelection() {
-    try {
-      return String(window.getSelection ? window.getSelection().toString() : '').trim();
-    } catch (e) { return ''; }
-  }
+  // Une lecture qui échoue n'empêche pas les autres.
+  function essai(lire, defaut) { try { return lire() || defaut; } catch (e) { return defaut; } }
+  function tous(selecteur) { return essai(function () { return Array.prototype.slice.call(document.querySelectorAll(selecteur)); }, []); }
+  function court(v) { return String(v || '').trim().slice(0, 500); }
 
-  // 2. Les données structurées JSON-LD : la description de l'annonce, telle
-  //    que le portail la déclare aux moteurs de recherche. On ne retient que
-  //    les textes utiles (description, nom) ; les prix structurés sont
-  //    ignorés : c'est le lecteur de Stonefolio qui classera les montants.
-  function textesJsonLd() {
-    var morceaux = [];
-    var balises = document.querySelectorAll('script[type="application/ld+json"]');
-    for (var i = 0; i < balises.length; i++) {
-      try { visiterJson(JSON.parse(balises[i].textContent), morceaux); } catch (e) { /* un bloc illisible ne bloque pas les autres */ }
-    }
-    return morceaux.join('\n').trim();
-  }
-
-  function visiterJson(noeud, morceaux) {
-    if (!noeud || typeof noeud !== 'object') return;
-    if (Array.isArray(noeud)) {
-      for (var i = 0; i < noeud.length; i++) visiterJson(noeud[i], morceaux);
-      return;
-    }
-    var description = typeof noeud.description === 'string' ? noeud.description.trim() : '';
-    var nom = typeof noeud.name === 'string' ? noeud.name.trim() : '';
-    if (description.length > 30) morceaux.push(description);
-    if (nom) morceaux.push(nom);
-    for (var cle in noeud) {
-      if (cle === 'description' || cle === 'name') continue;
-      visiterJson(noeud[cle], morceaux);
-    }
-  }
-
-  // 3. Le texte du corps de page, en dernier recours. main/article évitent
-  //    menus et pieds de page quand le portail en propose.
   function texteCorps() {
-    var zone = document.querySelector('main') || document.querySelector('article') || document.body;
-    if (!zone) return '';
-    var texte = '';
-    try { texte = zone.innerText || ''; } catch (e) { /* certains contextes refusent innerText */ }
-    return texte.replace(/\n{3,}/g, '\n\n').trim();
+    // `main` évite menus et pieds de page. Jamais `article` : quand il y en a,
+    // le premier est souvent une annonce voisine (v=112, essai d'import).
+    var zone = document.querySelector('main') || document.body;
+    return String((zone && zone.innerText) || '').replace(/\n{3,}/g, '\n\n').trim().slice(0, MAX);
+  }
+
+  function blocsJsonLd() {
+    return tous('script[type="application/ld+json"]').map(function (b) { return String(b.textContent || ''); })
+      // Un bloc coupé ne se lirait plus : trop long, il reste sur place.
+      .filter(function (t) { return t && t.length <= MAX_BLOC; }).slice(0, MAX_BLOCS);
+  }
+
+  function balisesOg() {
+    var og = {};
+    tous('meta[property^="og:"]').forEach(function (m) {
+      var cle = String(m.getAttribute('property')).slice(3);
+      if (/^(title|description|url)$/.test(cle) && !og[cle]) og[cle] = court(m.content);
+    });
+    return og;
+  }
+
+  // Les photos AFFICHÉES, assez grandes pour ne pas être une icône : leur adresse seulement.
+  function adressesPhotos() {
+    var vues = [];
+    tous('img').forEach(function (i) {
+      var u = i.currentSrc || i.src || '';
+      if (i.naturalWidth >= 300 && /^https?:/.test(u) && u.length <= 1000 && vues.indexOf(u) < 0 && vues.length < MAX_PHOTOS) vues.push(u);
+    });
+    return vues;
+  }
+
+  function ramasser() {
+    return {
+      sf: 'annonce',
+      favori: VERSION,
+      adresse: essai(function () { return String(window.location.href).slice(0, 2000); }, ''),
+      canonique: essai(function () { return String(document.querySelector('link[rel="canonical"]').href).slice(0, 2000); }, ''),
+      titre: essai(function () { return court(document.title); }, ''),
+      h1: tous('h1').map(function (h) { return court(h.innerText || h.textContent); }).filter(Boolean).slice(0, 5),
+      og: essai(balisesOg, {}),
+      jsonld: essai(blocsJsonLd, []),
+      photos: essai(adressesPhotos, []),
+      selection: essai(function () { return window.getSelection().toString().trim().slice(0, MAX); }, ''),
+      texte: essai(texteCorps, '')
+    };
+  }
+
+  /* Ce que porte le presse-papier : une ligne qui dit ce que c'est, les données
+     de la page sur une seule ligne, puis le texte, lisible. sfPaquetDepuisTexte
+     (app.js) relit exactement cette forme. */
+  function enTexte(p) {
+    var donnees = {};
+    for (var cle in p) if (cle !== 'texte') donnees[cle] = p[cle];
+    return 'Annonce pour Stonefolio · favori ' + VERSION + '\n' + JSON.stringify(donnees) + '\n\n' + p.texte;
   }
 
   /* La copie, PENDANT le geste : une zone de texte hors écran et la commande
@@ -122,13 +150,29 @@
     try { window.alert(message); } catch (e) { /* ne jamais lever depuis un favori */ }
   }
 
+  /* La remise directe : Stonefolio dit « prêt », l'annonce part, une seule
+     fois. Rien ne part tant que ce n'est pas lui — la bonne origine ET l'onglet
+     ouvert ici — qui la demande. */
+  function remettreDirectement(paquet) {
+    var onglet = null;
+    function repondre(e) {
+      if (!onglet || e.source !== onglet || e.origin !== ORIGINE || !e.data || e.data.sf !== 'pret') return;
+      arreter();
+      onglet.postMessage(paquet, ORIGINE);
+    }
+    function arreter() { window.removeEventListener('message', repondre); }
+    window.addEventListener('message', repondre);
+    window.setTimeout(arreter, ATTENTE);
+    return { onglet: function (o) { if (o) onglet = o; else arreter(); } };
+  }
+
   // ─── Le chemin, dans l'ordre où il doit se dérouler ───
-  var texte = texteSelection() || textesJsonLd() || texteCorps();
-  if (!texte) {
+  var paquet = ramasser();
+  if (!paquet.selection && !paquet.jsonld.length && !paquet.texte) {
     dire("Rien à lire sur cette page. Sélectionnez le texte de l'annonce, puis relancez « Envoyer à Stonefolio ».");
     return;
   }
-  texte = texte.slice(0, MAX);
+  var texte = enTexte(paquet);
 
   // ⚠️ COPIER, PUIS OUVRIR — voir l'avertissement en tête de fichier.
   var copieEnAttente = null;
@@ -137,7 +181,10 @@
     copieEnAttente = navigator.clipboard.writeText(texte);
     copieEnAttente.catch(function () { dire(COPIE_IMPOSSIBLE); });
   }
-  if (!window.open(CIBLE, '_blank')) {
+  var remise = remettreDirectement(paquet);
+  var stonefolio = window.open(CIBLE, '_blank');
+  remise.onglet(stonefolio);
+  if (!stonefolio) {
     dire(copieEnAttente
       ? "Le navigateur a bloqué la fenêtre Stonefolio. Autorisez les fenêtres surgissantes pour ce site, puis relancez « Envoyer à Stonefolio »."
       : "Le texte de l'annonce est copié, mais le navigateur a bloqué la fenêtre Stonefolio. Autorisez les fenêtres surgissantes pour ce site, ou ouvrez Stonefolio et collez le texte dans « Coller l'annonce ».");

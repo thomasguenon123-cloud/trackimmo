@@ -61,3 +61,5 @@ jobs:
         run: node banc/banc.mjs
       - name: Les mêmes, textes piégés (injections)
         run: node banc/banc.mjs --piege
+      - name: Import d'une annonce, de bout en bout, en fenêtre visible
+        run: node banc/favori.mjs

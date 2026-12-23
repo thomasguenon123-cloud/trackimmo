@@ -3793,7 +3793,7 @@ const SFN_SECTIONS = [
     { k: 'prix_affiche',  id: 'f-prix' },
     { k: 'loyer_en_etat', id: 'f-loyer', aide: 'Hors charges, tel qu’annoncé ou estimé.' },
     { k: 'statut',        id: 'f-statut' },
-    { k: 'detention',     id: 'f-sci-id', aide: 'Obligatoire pour un bien acheté : elle décide de sa déclaration fiscale.' },
+    { k: 'detention',     id: 'f-sci-id', aide: 'Obligatoire pour un bien acheté.' },
   ]},
   { id: 'credit', titre: 'Crédit et charges', champs: [
     { k: 'mensualite_credit',  id: 'f-mensualite' },
@@ -3995,7 +3995,9 @@ function sfAnnonceNature(avant) {
      LOYER : ils ne désignent pas des charges. Sans les ôter, « loyer 650 €
      charges comprises, soit 600 € hors charges » faisait de 600 € des charges
      de copropriété. */
-  const n = tiNormTexte(avant).replace(/\b(charges? comprises?|charges? incluses?|hors charges?|cc|hc)\b/g, ' ');
+  const n = tiNormTexte(avant).replace(/\b(charges? comprises?|charges? incluses?|hors charges?|cc|hc)\b/g, ' ')
+    // « Honoraires à la charge du vendeur » dit qui paie, pas des charges (v=112).
+    .replace(/\ba (?:la|sa) charge\b/g, ' ');
   let nature = null, pos = -1;
   for (const [cle, re] of SF_ANNONCE_MOTS) {
     for (const m of n.matchAll(re)) if (m.index >= pos) { pos = m.index; nature = cle; }
@@ -4006,21 +4008,59 @@ function sfAnnonceNature(avant) {
 function sfAnnoncePeriode(m) {
   if (/^\s*(?:\/|par)\s*mois\b|^\s*mensuel/i.test(m.apres)) return 'mois';
   if (/^\s*(?:\/|par)\s*an\b|^\s*annuel/i.test(m.apres)) return 'an';
-  const n = tiNormTexte(m.avant);
+  /* ⚠️ Le début de `avant` appartient encore au montant PRÉCÉDENT : « Charges :
+     100 € par mois / Taxe foncière : 980 € » faisait une taxe mensuelle, donc
+     11 760 € par an (v=112, trouvé par l'essai d'import). */
+  const n = tiNormTexte(m.avant.replace(/^\s*(?:(?:\/|par)\s*(?:mois|an(?:née)?)\b|mensuel\S*|annuel\S*)/i, ' '));
   if (/\bmensuel(le)?s?\b|\bpar mois\b/.test(n)) return 'mois';
   if (/\bannuel(le)?s?\b|\bpar an\b/.test(n)) return 'an';
   return null;
+}
+
+/* LES ANNONCES VOISINES (v=112). Une page copiée en entier montre aussi des
+   « annonces similaires », avec leurs prix : le plus grand gagnait (415 000 €
+   pour un bien à 299 000 €, page simulée). La lecture s'arrête à leur titre.
+   ⚠️ Le même intitulé figure parfois au MENU, tout en haut : on ne coupe
+   qu'après un prix, ou après un vrai morceau de texte. */
+const SF_ANNONCE_VOISINES = /^(?=.{6,90}$).*(?:\b(?:annonces?|biens?|logements?|maisons?|appartements?)\s+(?:similaires?|comparables?|recommandée?s?|équivalente?s?)|vous\s+(?:aimerez|pourriez\s+aimer)|pourraient\s+vous\s+(?:intéresser|plaire)|\b(?:autres|dernières)\s+(?:annonces|biens)\b|également\s+(?:consulté|vu|aimé))/i;
+function sfAnnonceSansVoisines(texte) {
+  let pos = 0;
+  for (const ligne of texte.split('\n')) {
+    if (SF_ANNONCE_VOISINES.test(ligne.trim())) {
+      const avant = texte.slice(0, pos);
+      if (avant.trim().length >= 400 || sfAnnonceMontants(avant).some(m => m.valeur >= 10000)) return avant;
+    }
+    pos += ligne.length + 1;
+  }
+  return texte;
+}
+
+/* Un montant invraisemblable à côté du prix n'est pas repris : 275 000 € de
+   charges sont une erreur de lecture. Mieux vaut un champ vide. */
+function sfAnnonceVraisemblable(r) {
+  const prix = r.prix_affiche;
+  const borne = (cle, part, sansPrix) => { if (r[cle] != null && r[cle] > (prix ? prix * part : sansPrix)) r[cle] = null; };
+  borne('charges_annuelles', 0.1, 30000);
+  borne('taxe_annuelle', 0.1, 30000);
+  borne('loyer_en_etat', 0.03, 20000);
+  borne('frais_agence', 0.2, 100000);
+  return r;
 }
 
 /* Le texte d'une annonce → ce que la fiche peut en reprendre. Chaque valeur
    absente vaut null : « non trouvé », jamais un zéro. Les charges et la taxe
    sont rendues À L'ANNÉE, comme la fiche les saisit désormais. */
 function sfAnnonceLire(texte) {
-  const t = String(texte || '').slice(0, 20000);
+  return sfAnnonceLireDetail(texte).r;
+}
+
+// Avec les prix possibles : la lecture d'une page entière refuse un prix ambigu.
+function sfAnnonceLireDetail(texte) {
+  const t = sfAnnonceSansVoisines(String(texte || '').slice(0, 20000));
   const r = { prix_affiche: null, surface_m2: null, type_bien: null, ville: null, code_postal: null,
               loyer_en_etat: null, charges_annuelles: null, taxe_annuelle: null, frais_agence: null,
               lien_annonce: null, source: null };
-  if (!t.trim()) return r;
+  if (!t.trim()) return { r, prix: [] };
 
   const prix = [];
   for (const m of sfAnnonceMontants(t)) {
@@ -4034,7 +4074,9 @@ function sfAnnonceLire(texte) {
     else if (nature === 'charges' && r.charges_annuelles == null) r.charges_annuelles = periode === 'mois' ? m.valeur * 12 : m.valeur;
     else if (nature === 'honoraires' && r.frais_agence == null) r.frais_agence = m.valeur;
     else if (nature === 'loyer' && r.loyer_en_etat == null && m.valeur < 20000) r.loyer_en_etat = periode === 'an' ? m.valeur / 12 : m.valeur;
-    else if (nature === 'prix' || (nature === null && m.valeur >= 10000)) prix.push({ v: m.valeur, libelle: nature === 'prix' });
+    else if (nature === 'prix' || (nature === null && m.valeur >= 10000)) {
+      prix.push({ v: m.valeur, libelle: nature === 'prix', horsHonoraires: /hors honoraires|net vendeur/.test(tiNormTexte(m.avant.slice(-40) + ' ' + m.apres)) });
+    }
   }
   const libelles = prix.filter(p => p.libelle && p.v >= 1000);
   const candidats = libelles.length ? libelles : prix.filter(p => p.v >= 10000);
@@ -4048,7 +4090,172 @@ function sfAnnonceLire(texte) {
     r.lien_annonce = lien[0].replace(/[.,;:!?)\]]+$/, '');
     r.source = sfSourceDepuisLien(r.lien_annonce);
   }
-  return r;
+  return { r: sfAnnonceVraisemblable(r), prix: candidats };
+}
+
+/* ─── L'ANNONCE REMISE PAR LE FAVORI (v=112, THO-7) ──────────────────────────
+   Le favori ramasse ce que la page dit d'elle-même (envoyer-a-stonefolio.js) ;
+   ici, on choisit. Par ordre de confiance : les DONNÉES STRUCTURÉES du bien,
+   puis les TITRES et l'adresse de la page, puis son TEXTE. Le texte complète,
+   il ne contredit jamais. Ce qui reste ambigu n'est pas rempli.
+
+   ⚠️ TOUT CE QUI ARRIVE EST HOSTILE : une page quelconque peut ouvrir
+   Stonefolio et lui parler. Types et tailles bornés (sfPaquetValide), rien
+   n'est interprété comme du HTML, rien n'est enregistré avant « Ajouter le
+   bien ». Garde : test/import-favori.test.js. */
+
+// La version du favori que ce code attend (VERSION, envoyer-a-stonefolio.js).
+const SF_FAVORI_VERSION = 2;
+const SF_BALISE_IMPORT = 'Veille';   // arbitrage de Thomas, 23/12 : toujours, venant du favori
+const SF_PAQUET_MARQUE = 'Annonce pour Stonefolio · favori ';
+
+// Ce qui est reçu → un paquet aux types et aux tailles connus, ou null.
+function sfPaquetValide(brut) {
+  if (!brut || typeof brut !== 'object' || brut.sf !== 'annonce') return null;
+  const txt = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
+  const liste = (v, combien, n) => (Array.isArray(v) ? v.slice(0, combien) : []).map(x => txt(x, n)).filter(Boolean);
+  const adresse = txt(brut.adresse, 2000);
+  if (!/^https?:\/\/[^\s/]+/i.test(adresse)) return null;
+  return {
+    favori: Number.isInteger(brut.favori) ? brut.favori : 0,
+    adresse, canonique: txt(brut.canonique, 2000), titre: txt(brut.titre, 500),
+    h1: liste(brut.h1, 5, 500),
+    og: { title: txt(brut.og?.title, 500), description: txt(brut.og?.description, 500), url: txt(brut.og?.url, 2000) },
+    jsonld: liste(brut.jsonld, 20, 60000),
+    selection: txt(brut.selection, 20000), texte: txt(brut.texte, 20000),
+  };
+}
+
+// Le même paquet, collé depuis le presse-papier. Un texte ordinaire rend null.
+function sfPaquetDepuisTexte(texte) {
+  const t = String(texte || '').replace(/\r\n?/g, '\n').trimStart();
+  if (!t.startsWith(SF_PAQUET_MARQUE)) return null;
+  const [, donnees = '', ...reste] = t.split('\n');
+  try { return sfPaquetValide({ ...JSON.parse(donnees), texte: reste.join('\n').trim() }); } catch (e) { return null; }
+}
+
+/* L'adresse de l'annonce, propre : sans ancre, et sans ses paramètres quand le
+   chemin suffit à la désigner. Sinon on garde les paramètres (certaines
+   annonces n'ont que « ?ad=987654 »), moins ceux du suivi publicitaire. */
+function sfPaquetLien(p) {
+  const [base, params = ''] = p.adresse.split('#')[0].split('?');
+  if (/\d{4}/.test(base.replace(/^https?:\/\/[^/]+/i, ''))) return base;
+  const utiles = params.split('&').filter(x => x && !/^(?:utm_|gclid|fbclid|msclkid|at_|xtor)/i.test(x));
+  return base + (utiles.length ? '?' + utiles.join('&') : '');
+}
+
+/* L'en-tête de la page parle-t-il de l'annonce AFFICHÉE ? Un portail qui change
+   de page sans la recharger peut garder les données de l'annonce précédente.
+   Même fin de chemin, ou même identifiant ; pas de lien canonique (ou celui de
+   l'accueil) : rien à redire. */
+function sfPaquetEnteteAJour(p) {
+  const chemin = u => u.split(/[?#]/)[0].replace(/^https?:\/\/[^/]+/i, '').replace(/\/+$/, '').toLowerCase();
+  const dit = chemin(p.canonique || p.og.url), vu = chemin(p.adresse);
+  if (!dit || dit === vu) return true;
+  const fin = c => c.split('/').pop().replace(/\.[a-z]+$/, '');
+  if (fin(dit) === fin(vu)) return true;
+  const ids = c => c.match(/\d{5,}/g) || [];
+  return ids(dit).some(i => ids(vu).includes(i));
+}
+
+// Ce qui, dans les données structurées, ne parle pas du bien : l'agence (elle a
+// son adresse !), les annonces voisines, le fil d'Ariane, les avis.
+const SF_JSONLD_HORS_TYPE = /Agent|Organization|LocalBusiness|Person|Breadcrumb|ItemList|WebSite|SearchAction|Review|Rating|Image|Video|FAQ|Question/i;
+const SF_JSONLD_HORS_CLE = /^(?:seller|offeredBy|provider|author|creator|publisher|brand|agent|broker|sourceOrganization|isSimilarTo|isRelatedTo|itemListElement|breadcrumb|review|aggregateRating|logo|image|photo|amenityFeature)$/i;
+
+function sfJsonLdLire(blocs) {
+  const vus = { noms: [], prix: [], surfaces: [], pieces: [], villes: [], cps: [] };
+  const noter = (cle, v) => { if (v != null && v !== '' && !vus[cle].includes(v)) vus[cle].push(v); };
+  // « 299000 », « 149000.00 », « 45 m² », { value: 114.95 } : un nombre, dans ses bornes.
+  const nombre = (v, min, max) => {
+    const brut = v && typeof v === 'object' ? v.value : v;
+    const n = typeof brut === 'number' ? brut : sfLireNombre(String(brut ?? '').replace(/\s*(?:m²|m2|eur)\s*$/i, ''));
+    return Number.isFinite(n) && n >= min && n <= max ? n : null;
+  };
+  let budget = 3000;   // une page hostile ne fige pas l'écran
+  const visiter = n => {
+    if (!n || typeof n !== 'object' || --budget < 0) return;
+    if (Array.isArray(n)) { n.forEach(visiter); return; }
+    if (SF_JSONLD_HORS_TYPE.test([].concat(n['@type'] || '').join(' '))) return;
+    if (typeof n.name === 'string') noter('noms', n.name.trim().slice(0, 300));
+    if (!n.priceCurrency || n.priceCurrency === 'EUR') noter('prix', nombre(n.price, 1000, 5e7));
+    noter('surfaces', nombre(n.floorSize, 8, 2000));
+    noter('pieces', nombre(n.numberOfRooms, 1, 50));
+    if (typeof n.addressLocality === 'string') noter('villes', sfPaquetVille(n.addressLocality));
+    const cp = String(n.postalCode ?? '').trim();
+    if (SF_CP_VALIDE.test(cp)) noter('cps', cp);
+    for (const [cle, v] of Object.entries(n)) if (!SF_JSONLD_HORS_CLE.test(cle)) visiter(v);
+  };
+  for (const b of blocs) { try { visiter(JSON.parse(b)); } catch (e) { /* un bloc illisible ne bloque pas les autres */ } }
+  return vus;
+}
+
+// « BRON », « Lyon 3ème Arrondissement (69003) » → « Bron », « Lyon ».
+function sfPaquetVille(brut) {
+  let v = String(brut || '').replace(/\(.*$/, '').replace(/\s+\d.*$/, '').replace(/\s+/g, ' ').trim();
+  if (v.length < 2 || v.length > 60 || /[<>"\d]/.test(v)) return null;
+  if (v === v.toUpperCase()) v = v.toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (_, s, l) => s + l.toUpperCase())
+    .replace(/([\s-])(Sur|Sous|De|Du|Des|En|Le|La|Les|Lès|Aux?)(?=[\s-])/g, m => m.toLowerCase());
+  return v;
+}
+
+/* Le titre de l'annonce, sans « Achat », ni prix, ni nom du portail : « Maison 6
+   pièces 115 m², Villeparisis ». On préfère celui qui nomme la ville. Aucun ne
+   décrit le bien : null, et la fiche propose le sien (sfnTitrePropose). */
+function sfPaquetTitre(candidats, ville) {
+  const propres = candidats.map(c => String(c || '').replace(/\s+/g, ' ')
+    .replace(/\s*\|.*$/, '')
+    .replace(/\s+[-–—]\s+(?:Bien.?ici|SeLoger|Le ?bon ?coin|PAP|Logic.?Immo|Jinka)\b.*$/i, '')
+    .replace(/[\s,·:–—-]*\b\d[\d .,]*€.*$/, '')
+    .replace(/\s*\(\d{5}\)/g, '')
+    .replace(/^\s*(?:à vendre|a vendre|en vente|achat|vente|vends?)\b\s*[:–—-]?\s*(?:d['’](?:une?\s+)?)?/i, '')
+    .replace(/^[\s,·:–—-]+|[\s,·:–—-]+$/g, '').slice(0, 120))
+    .filter(c => !/[<>]/.test(c) && /\d\s*(?:m²|m2\b|pi[eè]ce)|\b[TF]\d\b/i.test(c))
+    .map(c => c.charAt(0).toUpperCase() + c.slice(1));
+  const nomme = c => ville && tiNormTexte(c).includes(tiNormTexte(ville));
+  return propres.find(nomme) || propres[0] || null;
+}
+
+// Le paquet du favori → les mêmes clés que sfAnnonceLire, plus le titre et la balise.
+function sfPaquetLire(p) {
+  const aJour = sfPaquetEnteteAJour(p);
+  const lie = sfJsonLdLire(aJour ? p.jsonld : []);
+  const titres = [aJour ? p.og.title : '', ...p.h1, p.titre];
+  const entetes = titres.join('\n');
+  const haut = sfAnnonceLire(entetes);
+  // Un texte sélectionné est ce que l'utilisateur regarde : il remplace la page.
+  const bas = sfAnnonceLireDetail(p.selection.length >= 40 ? p.selection : p.texte);
+
+  // Une seule valeur déclarée : elle gagne. Plusieurs : celle que le titre confirme, sinon aucune.
+  const seule = (valeurs, confirmee) => valeurs.length === 1 ? valeurs[0]
+    : (confirmee != null && valeurs.includes(confirmee) ? confirmee : null);
+  // Un prix lu dans le texte doit être le seul de la page, hors honoraires mis à part.
+  const uniques = l => [...new Set(l.map(x => x.v))];
+  const prixTexte = uniques(bas.prix).length > 1 ? uniques(bas.prix.filter(x => !x.horsHonoraires)) : uniques(bas.prix);
+
+  const r = { ...bas.r };
+  const objet = [p.titre, p.adresse].join(' ');   // une location n'a pas de prix d'achat
+  const location = /\b(?:location|louer)\b/i.test(objet) && !/\b(?:vente|vendre|achat)\b/i.test(objet);
+  r.prix_affiche = location ? null : seule(lie.prix, haut.prix_affiche) ?? haut.prix_affiche ?? (prixTexte.length === 1 ? prixTexte[0] : null);
+  r.surface_m2 = seule(lie.surfaces, haut.surface_m2) ?? haut.surface_m2 ?? bas.r.surface_m2;
+  const pieces = seule(lie.pieces, null);
+  r.type_bien = haut.type_bien ?? (pieces ? sfAnnonceType(`${Math.floor(pieces)} pièces`) : null) ?? bas.r.type_bien;
+  /* La ville et le code postal vont ENSEMBLE : la ville de l'un avec le code de
+     l'autre ferait une adresse fausse. La source la plus sûre donne la paire,
+     les autres ne la complètent que si elles nomment la même ville (ou code). */
+  const lieu = { ville: null, code_postal: null };
+  for (const l of [{ ville: seule(lie.villes, haut.ville), code_postal: seule(lie.cps, haut.code_postal) }, haut, bas.r]) {
+    const memeVille = !lieu.ville || !l.ville || tiNormTexte(l.ville) === tiNormTexte(lieu.ville);
+    const memeCp = !lieu.code_postal || !l.code_postal || l.code_postal === lieu.code_postal;
+    if (!memeVille || !memeCp) continue;
+    lieu.ville ??= l.ville; lieu.code_postal ??= l.code_postal;
+  }
+  Object.assign(r, lieu);
+  r.titre = sfPaquetTitre([...titres, lie.noms.length === 1 ? lie.noms[0] : ''], r.ville);
+  r.lien_annonce = sfPaquetLien(p);
+  r.source = sfSourceDepuisLien(r.lien_annonce);
+  r.balise = SF_BALISE_IMPORT;
+  return sfAnnonceVraisemblable(r);
 }
 
 /* ─── LE CODE POSTAL ET LA VILLE ─────────────────────────────────────────────
@@ -4192,6 +4399,8 @@ function sfnChampAnnuel(id) {
    celle de l'annonce serait alors comptée « déjà renseignée ». La ville
    passe avant le code postal pour la même raison (sfnGeoDepuisCp). */
 const SFN_ANNONCE_CHAMPS = [
+  // Le titre AVANT la ville, le type et la surface : chacun relance sa proposition.
+  { cle: 'titre',             id: 'f-titre',   lab: 'Titre',                  lu: v => v },
   { cle: 'prix_affiche',      id: 'f-prix',    lab: 'Prix',                   lu: v => sfEur(v) },
   { cle: 'surface_m2',        id: 'f-surface', lab: 'Surface',                lu: v => `${sfnFormaterNombre(v)} m²` },
   { cle: 'type_bien',         id: 'f-type',    lab: 'Type',                   lu: v => v },
@@ -4203,13 +4412,18 @@ const SFN_ANNONCE_CHAMPS = [
   { cle: 'frais_agence',      id: 'f-agence',  lab: "Frais d'agence",         lu: v => sfEur(v) },
   { cle: 'source',            id: 'f-source',  lab: 'Source',                 lu: v => v },
   { cle: 'lien_annonce',      id: 'f-lien',    lab: "Lien de l'annonce",      lu: () => 'repris' },
+  { cle: 'balise',            id: 'f-balise',  lab: 'Balise',                 lu: v => v },
 ];
+// Ce qu'une annonce dit d'ordinaire : absent, le bilan le nomme.
+const SFN_ANNONCE_ATTENDUS = ['titre', 'prix_affiche', 'surface_m2', 'type_bien', 'ville', 'code_postal', 'loyer_en_etat', 'charges_annuelles', 'taxe_annuelle'];
 
 // Un champ est vide quand rien n'y est écrit. ⚠️ Un montant illisible
 // (« 12 a ») n'est PAS vide : c'est une saisie, on ne l'écrase pas.
 function sfnChampVide(el) {
   if (!el) return false;
   if (el.tagName === 'SELECT') return !el.value;
+  // Un titre que la fiche a PROPOSÉ (sfnTitreAuto) n'est pas une saisie.
+  if (el.dataset?.auto === '1') return true;
   if (el.classList?.contains('sfn-nombre')) { const n = sfLireNombre(el.value); return n === null || n === 0; }
   return !String(el.value || '').trim();
 }
@@ -4235,10 +4449,14 @@ function sfnAnnonceHtml() {
     </details>`;
 }
 
-function sfnRemplirDepuisAnnonce() {
+// `recu` : l'annonce remise directement par le favori ; sinon, le texte collé.
+function sfnRemplirDepuisAnnonce(recu) {
   const texte = document.getElementById('sfn-annonce-texte')?.value || '';
   const bilan = document.getElementById('sfn-annonce-bilan');
-  const lu = sfAnnonceLire(texte);
+  const paquet = recu || sfPaquetDepuisTexte(texte);
+  const lu = paquet ? sfPaquetLire(paquet) : sfAnnonceLire(texte);
+  // Un ancien favori ne remet que du texte : venu de lui, c'est aussi une veille.
+  if (sfnVientDuFavori && Object.values(lu).some(v => v != null)) lu.balise = SF_BALISE_IMPORT;
   const remplis = [], gardes = [];
   for (const c of SFN_ANNONCE_CHAMPS) {
     const v = lu[c.cle];
@@ -4247,10 +4465,18 @@ function sfnRemplirDepuisAnnonce() {
     if (!el) continue;
     if (!sfnChampVide(el)) { gardes.push(c.lab); continue; }
     const saisie = typeof v === 'number' ? sfnFormaterNombre(v) : String(v);
-    if (sfnPoser(c.id, saisie)) remplis.push([c.lab, c.lu(v)]);
+    if (!sfnPoser(c.id, saisie)) continue;
+    // Le titre de l'annonce n'est plus une proposition de la fiche.
+    if (c.cle === 'titre') el.dataset.auto = '';
+    remplis.push([c.lab, c.lu(v)]);
   }
   sfnTitreAuto();
   sfnMaj();
+  // Une ville sans code postal : le service des communes le propose. (Le code
+  // sans la ville l'a déjà interrogé, à la pose du champ.)
+  if (paquet && lu.ville && !lu.code_postal) sfnGeoDepuisVille();
+  const manquent = paquet ? SFN_ANNONCE_CHAMPS.filter(c => SFN_ANNONCE_ATTENDUS.includes(c.cle) && sfnChampVide(document.getElementById(c.id))).map(c => c.lab) : [];
+  const ancien = (paquet || sfnVientDuFavori) && !(paquet?.favori >= SF_FAVORI_VERSION);
   if (!bilan) return { remplis, gardes };
   if (!remplis.length && !gardes.length) {
     bilan.innerHTML = `<p class="sfn-annonce__t">Rien de reconnu dans ce texte.</p>
@@ -4264,6 +4490,8 @@ function sfnRemplirDepuisAnnonce() {
     ${remplis.length ? `<ul class="sfn-annonce__l">${remplis.map(([l, v]) =>
       `<li><span>${esc(l)}</span><b>${esc(v)}</b></li>`).join('')}</ul>` : ''}
     ${gardes.length ? `<p class="sf-hint">Déjà renseignés, laissés tels quels : ${esc(gardes.join(', '))}.</p>` : ''}
+    ${manquent.length ? `<p class="sf-hint">Absents de l'annonce : ${esc(manquent.join(', '))}.</p>` : ''}
+    ${ancien ? '<p class="sf-hint">Votre favori est une ancienne version, qui lit moins de champs. <a href="envoyer.html" target="_blank" rel="noopener">Réinstaller le favori</a></p>' : ''}
     ${remplis.length ? '<p class="sf-hint">Vérifiez ces valeurs avant d\'enregistrer.</p>' : ''}`;
   return { remplis, gardes };
 }
@@ -4319,9 +4547,10 @@ function sfnFormater(input) {
    Le lecteur du portail (envoyer-a-stonefolio.js, SOURCE UNIQUE, servi par le
    site) copie le texte de l'annonce dans le presse-papier et ouvre
    Stonefolio sur la marque #envoyer-annonce. Ici, on accueille : la nouvelle
-   fiche s'ouvre, le bloc « Coller l'annonce » est ouvert et son champ
-   focalisé ; l'utilisateur colle, appuie sur « Remplir les champs vides »
-   (sfnRemplirDepuisAnnonce), et seuls les champs vides se remplissent.
+   fiche s'ouvre, et l'onglet de l'annonce la remet directement (v=112,
+   sfnAttendreAnnonce) : les champs vides se remplissent sans rien coller. Si le
+   portail coupe le lien entre fenêtres, le bloc « Coller l'annonce » est
+   ouvert, son champ focalisé : coller donne exactement la même fiche.
 
    Garde : test/envoyer-stonefolio.test.js. */
 const SF_ENVOYER_HASH = '#envoyer-annonce';
@@ -4330,6 +4559,7 @@ const SF_ENVOYER_CLE = 'sf-envoyer-annonce';
 // connexion, elle ne saute pas au visage des jours plus tard.
 const SF_ENVOYER_DUREE = 15 * 60 * 1000;
 let sfnCollerDemande = false;   // consommée par renderNouveau
+let sfnVientDuFavori = false;   // la fiche ouverte vient du favori
 
 /* Au démarrage le plus tôt (init) : si le favori vient d'ouvrir Stonefolio,
    la demande se met en réserve horodatée AVANT tout — une connexion Google
@@ -4362,12 +4592,50 @@ function sfEnvoyerConsommer() {
    (sfnRemplirDepuisAnnonce), jamais une saisie de Thomas. */
 function sfnAccueillirColler() {
   sfnCollerDemande = false;
+  sfnVientDuFavori = true;
   const bloc = document.getElementById('sfn-annonce-bloc');
   if (bloc) bloc.open = true;
   const zone = document.getElementById('sfn-annonce-texte');
   if (zone) { zone.focus(); zone.scrollIntoView({ block: 'center' }); }
   // Stonefolio ne voit pas le presse-papier : dire quoi faire, pas « copiée ».
-  showNotif("Collez l'annonce ici, puis « Remplir les champs vides ».");
+  sfnAttendreAnnonce(() => showNotif("Collez l'annonce ici, puis « Remplir les champs vides »."));
+}
+
+/* LA REMISE DIRECTE (v=112). On dit « prêt » à l'onglet qui nous a ouverts, et
+   on prend UNE annonce de lui. ⚠️ Ce message est hostile par principe :
+   · il doit venir de l'onglet qui nous a ouverts, pas d'un autre ;
+   · l'adresse annoncée doit être celle du site qui parle (`origin`, que le
+     navigateur garantit) : personne ne se fait passer pour un portail ;
+   · il remplit des champs vides d'une fiche non enregistrée, rien d'autre.
+   `sansReponse` est appelée si rien n'arrive vite : lien coupé, ancien favori. */
+const SF_REMISE = { appel: 250, silence: 2500, fin: 20000 };
+function sfnAttendreAnnonce(sansReponse) {
+  const onglet = window.opener, jeton = sfnJeton;
+  if (!onglet) { sansReponse(); return; }
+  const debut = Date.now();
+  let dit = false;
+  const finir = () => { clearInterval(minuterie); window.removeEventListener('message', recevoir); };
+  const encoreLa = () => jeton === sfnJeton && currentPage === 'nouveau';
+  const recevoir = e => {
+    if (e.source !== onglet || !e.data || e.data.sf !== 'annonce') return;
+    const paquet = sfPaquetValide(e.data);
+    if (!paquet || paquet.adresse.split('/').slice(0, 3).join('/').toLowerCase() !== e.origin) return;
+    finir();
+    // Entre-temps, l'annonce a pu être collée, ou la page quittée.
+    if (!encoreLa() || document.getElementById('sfn-annonce-bilan')?.innerHTML) return;
+    const { remplis } = sfnRemplirDepuisAnnonce(paquet);
+    showNotif(remplis.length ? "Annonce reçue : vérifiez les champs remplis." : "Annonce reçue, mais rien n'y a été reconnu.");
+  };
+  const appeler = () => {
+    const passe = Date.now() - debut;
+    if (!encoreLa() || passe > SF_REMISE.fin) { finir(); return; }
+    if (passe > SF_REMISE.silence && !dit) { dit = true; sansReponse(); }
+    // « * » : on ne connaît pas l'adresse du portail, et ce mot ne révèle rien.
+    try { onglet.postMessage({ sf: 'pret' }, '*'); } catch (err) { /* onglet fermé */ }
+  };
+  window.addEventListener('message', recevoir);
+  const minuterie = setInterval(appeler, SF_REMISE.appel);
+  appeler();
 }
 
 /* LE RÉSUMÉ D'UN CASHFLOW — une seule rédaction, pour la fiche et ce
@@ -4401,7 +4669,8 @@ function sfnChamp(c, bien) {
   let aide = c.aide ? esc(c.aide) : '';
 
   if (c.k === 'detention') {
-    lab = sfLex('mode-detention', 'Détention');
+    // Une seule aide : le lexique en posait une, l'aide du champ une autre (v=112).
+    aide = `${esc(SF_LEXIQUE['mode-detention'].texte)} ${aide}`;
     saisie = `<select class="sf-input sf-select" id="${c.id}" ${decrit}>
         <option value="">— Non renseignée —</option>
         <option value="propre"${bien?.mode_detention === 'propre' ? ' selected' : ''}>En propre</option>
@@ -4548,6 +4817,7 @@ function sfnSectionHtml(sec, bien) {
 
 async function renderNouveau(el, bien, precedente) {
   const jeton = ++sfnJeton;
+  sfnVientDuFavori = false;
   // Charger les SCI si pas encore fait (pour la liste « Détention »)
   if (!allSCI.length && currentUser) await loadSCIList();
   // ⚠️ Un rendu périmé n'écrit pas : une autre navigation, ou un second rendu
@@ -15427,7 +15697,7 @@ function renderPortails(el) {
         <span class="portail-favicon portail-favicon--initiale" aria-hidden="true">ES</span>
         <div>
           <div class="portail-name">Envoyer à Stonefolio</div>
-          <div class="portail-desc">Le favori qui ouvre une annonce ici, texte déjà copié — installer (une fois).</div>
+          <div class="portail-desc">Le favori qui remplit une nouvelle fiche depuis une annonce — à installer une fois.</div>
         </div>
         <span class="portail-tag">Favori</span>
       </a>

@@ -74,17 +74,6 @@ test('le lecteur existe, se compile, et ne connaît qu\'une adresse : celle de S
   assert.ok(!/sendBeacon|WebSocket/.test(lecteurCode), 'le lecteur ne doit rien émettre vers le réseau');
 });
 
-test('le lecteur lit la sélection, puis les données structurées, puis le corps de page', () => {
-  const iSelection = lecteur.indexOf('getSelection');
-  const iJsonLd = lecteur.indexOf('ld+json');
-  const iCorps = lecteur.indexOf('innerText');
-  assert.ok(iSelection >= 0, 'la sélection de l\'utilisateur doit être lue d\'abord');
-  assert.ok(iJsonLd >= 0, 'les données structurées JSON-LD doivent être lues ensuite');
-  assert.ok(iCorps >= 0, 'le texte du corps de page doit servir en dernier recours');
-  assert.ok(iSelection < iJsonLd && iJsonLd < iCorps,
-    'l\'ordre de lecture doit être : sélection, JSON-LD, corps de page');
-});
-
 /* UN NAVIGATEUR QUI SE CONDUIT COMME UN VRAI SUR LE POINT QUI COMPTE : dès que
    window.open a ouvert le nouvel onglet, la page de l'annonce n'est plus active
    et la copie y est refusée. Mesuré le 23/12 dans Chromium, fenêtre visible : le
@@ -92,16 +81,21 @@ test('le lecteur lit la sélection, puis les données structurées, puis le corp
    nouvel onglet — 0 copie sur 10 dans un montage, 4 sur 5 dans un autre. Sans
    fenêtre (mode headless), le défaut ne se voit pas : 10 sur 10. Ce navigateur
    de test prend le cas défavorable, à chaque fois. */
-function pageAnnonce({ execCopie = true, presse = true, popup = true, copieParLaPage = null, copieEnCapture = null } = {}) {
-  const etat = { active: true, collable: null, ouvertures: [], messages: [], journal: [] };
+function pageAnnonce({ execCopie = true, presse = true, popup = true, copieParLaPage = null, copieEnCapture = null, page = {} } = {}) {
+  const etat = { active: true, collable: null, ouvertures: [], messages: [], journal: [], remis: [], ecoutes: [] };
+  const onglet = { postMessage: (m, o) => etat.remis.push([m, o]) };
+  etat.onglet = onglet;
   // Comme dans un navigateur : la capture d'abord, dans l'ordre de pose.
   const capture = copieEnCapture ? [copieEnCapture] : [], bulle = copieParLaPage ? [copieParLaPage] : [];
   const zone = { style: {}, value: '', setAttribute() {}, select() {} };
   const document = {
-    querySelectorAll: () => [],
-    querySelector: q => (q === 'main' ? { innerText: 'Appartement 45 m² à Lyon, 168 000 €' } : null),
+    title: page.titre || '',
+    querySelectorAll: q => ({ h1: page.h1, img: page.photos, 'script[type="application/ld+json"]': page.jsonld, 'meta[property^="og:"]': page.og }[q] || []),
+    querySelector: q => (q === 'main' ? (page.main === null ? null : { innerText: page.main ?? 'Appartement 45 m² à Lyon, 168 000 €' })
+      : q === 'article' && page.article ? { innerText: page.article }
+      : q === 'link[rel="canonical"]' && page.canonique ? { href: page.canonique } : null),
     createElement: () => zone,
-    body: { appendChild() {}, removeChild() {} },
+    body: { appendChild() {}, removeChild() {}, innerText: page.corps || '' },
     execCommand(cmd) {
       etat.journal.push('execCommand');
       if (cmd !== 'copy' || !etat.active || !execCopie) return false;
@@ -114,11 +108,13 @@ function pageAnnonce({ execCopie = true, presse = true, popup = true, copieParLa
     },
   };
   const window = {
-    getSelection: () => ({ toString: () => '' }),
-    open(url) { etat.journal.push('open'); if (!popup) return null; etat.ouvertures.push(url); etat.active = false; return {}; },
+    location: { href: page.adresse || 'https://www.pap.fr/annonces/r445566778' },
+    setTimeout: () => 0,
+    getSelection: () => ({ toString: () => page.selection || '' }),
+    open(url) { etat.journal.push('open'); if (!popup) return null; etat.ouvertures.push(url); etat.active = false; return onglet; },
     alert: m => etat.messages.push(m),
-    addEventListener: (type, f, enCapture) => { if (type === 'copy') (enCapture ? capture : bulle).push(f); },
-    removeEventListener: (type, f, enCapture) => { const l = enCapture ? capture : bulle, i = l.indexOf(f); if (i >= 0) l.splice(i, 1); },
+    addEventListener: (type, f, enCapture) => { if (type === 'message') etat.ecoutes.push(f); if (type === 'copy') (enCapture ? capture : bulle).push(f); },
+    removeEventListener: (type, f, enCapture) => { const l = type === 'message' ? etat.ecoutes : enCapture ? capture : bulle, i = l.indexOf(f); if (i >= 0) l.splice(i, 1); },
   };
   const navigator = presse ? { clipboard: { writeText(t) {
     etat.journal.push('writeText');
@@ -134,10 +130,17 @@ async function lancer(options) {
   return p;
 }
 const ANNONCE = 'Appartement 45 m² à Lyon, 168 000 €';
+// Ce que porte le presse-papier, relu : la marque, les données, puis le texte.
+function relire(colle) {
+  const [marque, donnees, vide, ...texte] = String(colle).split('\n');
+  assert.match(marque, /^Annonce pour Stonefolio · favori \d+$/, 'le presse-papier ne porte pas l\'annonce : ' + String(colle).slice(0, 60));
+  assert.equal(vide, '');
+  return { ...JSON.parse(donnees), texte: texte.join('\n') };
+}
 
 test('l\'annonce est COPIÉE avant l\'ouverture de Stonefolio, sinon le navigateur refuse la copie', async () => {
   const { etat, capture, bulle } = await lancer();
-  assert.equal(etat.collable, ANNONCE, 'le texte de l\'annonce est bien dans le presse-papier');
+  assert.equal(relire(etat.collable).texte, ANNONCE, 'le texte de l\'annonce est bien dans le presse-papier');
   assert.deepEqual(etat.ouvertures, [ORIGINE + MARQUEUR], 'Stonefolio s\'ouvre une fois, sur sa marque');
   assert.deepEqual(etat.messages, [], 'rien à dire quand tout va bien');
   assert.ok(etat.journal.indexOf('execCommand') < etat.journal.indexOf('open'), 'copier, PUIS ouvrir');
@@ -146,7 +149,7 @@ test('l\'annonce est COPIÉE avant l\'ouverture de Stonefolio, sinon le navigate
 
 test('copie directe refusée : le presse-papier moderne prend le relais, lui aussi avant l\'ouverture', async () => {
   const { etat } = await lancer({ execCopie: false });
-  assert.equal(etat.collable, ANNONCE);
+  assert.equal(relire(etat.collable).texte, ANNONCE);
   assert.equal(etat.ouvertures.length, 1);
   assert.ok(etat.journal.indexOf('writeText') < etat.journal.indexOf('open'), 'demandé pendant le geste, avant d\'ouvrir');
 });
@@ -155,11 +158,11 @@ test('un site qui détourne la copie n\'y change rien', async () => {
   // Certains portails remplacent le texte copié, ou l'interdisent.
   const detourne = e => { e.clipboardData.setData('text/plain', 'Copie interdite'); e.preventDefault(); };
   const { etat } = await lancer({ copieParLaPage: detourne });
-  assert.equal(etat.collable, ANNONCE, 'c\'est l\'annonce qui est copiée, pas le texte du site');
+  assert.equal(relire(etat.collable).texte, ANNONCE, 'c\'est l\'annonce qui est copiée, pas le texte du site');
   // Le cas extrême : un écouteur posé AVANT le nôtre, qui arrête tout. La copie
   // directe se croit réussie ; seul le presse-papier moderne rattrape.
   const bloque = await lancer({ copieEnCapture: e => { detourne(e); e.stopImmediatePropagation(); } });
-  assert.equal(bloque.etat.collable, ANNONCE, 'le relais remplace le texte du site par l\'annonce');
+  assert.equal(relire(bloque.etat.collable).texte, ANNONCE, 'le relais remplace le texte du site par l\'annonce');
 });
 
 test('une copie impossible se dit, et ne promet jamais une annonce copiée', async () => {
@@ -174,15 +177,62 @@ test('une copie impossible se dit, et ne promet jamais une annonce copiée', asy
 
 test('fenêtre bloquée : le texte est copié, et le message le dit', async () => {
   const { etat } = await lancer({ popup: false });
-  assert.equal(etat.collable, ANNONCE);
+  assert.equal(relire(etat.collable).texte, ANNONCE);
   assert.equal(etat.messages.length, 1);
   assert.match(etat.messages[0], /est copié/);
   assert.match(etat.messages[0], /bloqué la fenêtre/);
 });
 
-test('le texte est plafonné à 20 000 caractères, comme la lecture côté Stonefolio', () => {
-  assert.match(lecteurCode, /var MAX = 20000;/);
-  assert.match(lecteurCode, /texte\.slice\(0, MAX\)/);
+/* ─── CE QUE LE FAVORI RAMASSE, ET À QUI IL LE REMET (v=112) ───────────── */
+
+const PAGE = {
+  adresse: 'https://www.bienici.com/annonce/14349560?q=x', canonique: 'https://www.bienici.com/annonce/14349560', titre: 'Maison 6 pièces',
+  h1: [{ innerText: 'Erreur de carte' }, { innerText: 'Maison 6 pièces\n77270 Villeparisis' }],
+  jsonld: [{ textContent: '{"name":"un"}' }, { textContent: '{"name":"deux"}' }, { textContent: 'x'.repeat(60001) }],
+  og: [{ getAttribute: () => 'og:title', content: 'Titre og' }, { getAttribute: () => 'og:image', content: 'https://x/p.jpg' }],
+  photos: [{ naturalWidth: 800, src: 'https://x/1.jpg' }, { naturalWidth: 800, src: 'https://x/1.jpg' }, { naturalWidth: 40, src: 'https://x/logo.png' }, { naturalWidth: 800, src: 'data:x' }],
+};
+
+test('le favori emporte TOUT ce que la page dit d\'elle-même, pas la première source venue', async () => {
+  const { etat } = await lancer({ page: PAGE });
+  const p = relire(etat.collable);
+  assert.deepEqual(p.jsonld, ['{"name":"un"}', '{"name":"deux"}'], 'tous les blocs — la v=111 n\'en gardait que des morceaux ; un bloc trop long ne part pas coupé');
+  assert.deepEqual([p.adresse, p.canonique, p.titre], [PAGE.adresse, PAGE.canonique, PAGE.titre]);
+  assert.equal(p.h1.length, 2);
+  assert.deepEqual(p.og, { title: 'Titre og' });
+  assert.deepEqual(p.photos, ['https://x/1.jpg'], 'l\'adresse des vraies photos, sans doublon ni icône');
+  assert.equal(p.texte, ANNONCE);
+});
+
+test('sans `main`, le texte est celui de la page, jamais celui du premier article', async () => {
+  const { etat } = await lancer({ page: { main: null, article: 'Annonce voisine 415 000 €', corps: 'Le bien, 299 000 €' } });
+  assert.equal(relire(etat.collable).texte, 'Le bien, 299 000 €');
+});
+
+test('les tailles sont bornées, comme la lecture côté Stonefolio', async () => {
+  const { etat } = await lancer({ page: { main: 'x'.repeat(30000), selection: 'y'.repeat(30000), titre: 'z'.repeat(9000) } });
+  const p = relire(etat.collable);
+  assert.deepEqual([p.texte.length, p.selection.length, p.titre.length], [20000, 20000, 500]);
+});
+
+test('l\'annonce n\'est remise qu\'à Stonefolio, dans l\'onglet ouvert ici, une seule fois', async () => {
+  const { etat } = await lancer({ page: PAGE });
+  const SF = 'https://thomasguenon123-cloud.github.io';
+  assert.equal(etat.ecoutes.length, 1, 'témoin : le favori attend la demande');
+  const dire = (source, origin, data) => etat.ecoutes.slice().forEach(f => f({ source, origin, data }));
+  dire(etat.onglet, 'https://pirate.example', { sf: 'pret' });
+  dire({ postMessage() { throw new Error('mauvais onglet'); } }, SF, { sf: 'pret' });
+  dire(etat.onglet, SF, { sf: 'autre' });
+  dire(etat.onglet, SF, null);
+  assert.equal(etat.remis.length, 0, 'une autre origine, un autre onglet ou un autre message n\'obtiennent rien');
+  dire(etat.onglet, SF, { sf: 'pret' });
+  dire(etat.onglet, SF, { sf: 'pret' });
+  assert.equal(etat.remis.length, 1, 'une seule remise');
+  assert.equal(etat.remis[0][1], SF, 'à l\'origine exacte, jamais « * »');
+  assert.equal(etat.ecoutes.length, 0, 'aucun écouteur ne reste');
+  // Le presse-papier porte la même chose que la remise directe : un portail
+  // coupe le lien, et le Raccourci iOS (tranche B) n'aura que lui.
+  assert.deepEqual(relire(etat.collable), JSON.parse(JSON.stringify(etat.remis[0][0])));
 });
 
 /* ─── LA PAGE D'AIDE (envoyer.html) ────────────────────────────────────── */

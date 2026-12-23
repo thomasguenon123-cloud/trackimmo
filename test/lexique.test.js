@@ -50,7 +50,8 @@ test('RÉGRESSION — toute clé employée dans l’écran existe au catalogue',
 test('RÉGRESSION — tout terme défini est employé quelque part', () => {
   /* Un terme défini et jamais posé est du poids mort : personne ne le lira,
      et il finira par décrire un écran qui a changé. */
-  const employees = new Set([...APP_JS.matchAll(/sfLex\('([a-z0-9-]+)'/g)].map(m => m[1]));
+  // Par son ancre (sfLex), ou par son texte repris dans l'aide d'un champ.
+  const employees = new Set([...APP_JS.matchAll(/(?:sfLex\(|SF_LEXIQUE\[)'([a-z0-9-]+)'/g)].map(m => m[1]));
   const inutilisees = CLES.filter(c => !employees.has(c));
   assert.deepEqual(inutilisees, [], `termes définis sans point d’usage : ${inutilisees.join(', ')}`);
 });

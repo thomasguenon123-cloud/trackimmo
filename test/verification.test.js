@@ -61,7 +61,7 @@ test('le workflow « Vérification » tourne sur les branches et les PR, en lect
   assert.deepEqual([...FLUX.matchAll(/^\s*([a-z-]+): (?:read|write)\s*$/gm)].map(m => m[0].trim()), ['contents: read'], 'lecture seule');
   assert.doesNotMatch(FLUX, /secrets\./);
   assert.doesNotMatch(FLUX, /continue-on-error|\|\| true/, 'un échec doit rester un échec');
-  for (const commande of ['node scripts/verifier.mjs --base=origin/main', 'node banc/banc.mjs', 'node banc/banc.mjs --piege']) {
+  for (const commande of ['node scripts/verifier.mjs --base=origin/main', 'node banc/banc.mjs', 'node banc/banc.mjs --piege', 'node banc/favori.mjs']) {
     assert.match(FLUX, new RegExp(`run: ${commande.replace(/[.]/g, '\\.')}$`, 'm'), `absent : ${commande}`);
   }
   assert.match(FLUX, /playwright@\d+\.\d+\.\d+\b/, 'Playwright à une version exacte');

@@ -30,6 +30,7 @@ if (!/^https:\/\//.test(adresse || '')) { console.error("Il faut l'adresse de l'
   const lu = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null));
   const { texte, ...reste } = d;
   console.log(JSON.stringify({ statut: r.status(), coop: h['cross-origin-opener-policy'] || null, csp: h['content-security-policy']?.slice(0, 300) || null, ...reste,
-    luDansLaCopie: lu(charger().sfAnnonceLire(d.copie)), luDansToutLeTexte: lu(charger().sfAnnonceLire(texte)) }, null, 1));
+    longueurCopie: d.copie?.length, copie: String(d.copie).slice(0, 300), luDansLaCopie: lu(((c, p) => p ? c.sfPaquetLire(p) : c.sfAnnonceLire(d.copie))(charger(), charger().sfPaquetDepuisTexte(d.copie))),
+    luDansToutLeTexte: lu(charger().sfAnnonceLire(texte)) }, null, 1));
   await b.close(); process.exit(0);
 })().catch(e => { console.log('ECHEC', String(e).slice(0, 300)); process.exit(1); });
