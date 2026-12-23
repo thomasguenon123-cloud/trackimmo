@@ -4366,7 +4366,8 @@ function sfnAccueillirColler() {
   if (bloc) bloc.open = true;
   const zone = document.getElementById('sfn-annonce-texte');
   if (zone) { zone.focus(); zone.scrollIntoView({ block: 'center' }); }
-  showNotif("Annonce copiée : collez-la ici, puis « Remplir les champs vides ».");
+  // Stonefolio ne voit pas le presse-papier : dire quoi faire, pas « copiée ».
+  showNotif("Collez l'annonce ici, puis « Remplir les champs vides ».");
 }
 
 /* LE RÉSUMÉ D'UN CASHFLOW — une seule rédaction, pour la fiche et ce

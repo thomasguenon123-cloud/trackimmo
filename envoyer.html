@@ -98,7 +98,7 @@
     <p>Le Raccourci iOS (feuille de partage de Safari) arrive dans une prochaine étape — le même lecteur, le même presse-papier.</p>
   </section>
 
-  <p class="note">Retour à l'application&nbsp;: <a class="lien-texte" href="/">Stonefolio</a></p>
+  <p class="note">Retour à l'application&nbsp;: <a class="lien-texte" href="./">Stonefolio</a></p>
 </div>
 
 <script>
@@ -115,8 +115,10 @@
   }
 
   /* Le code du favori est le lecteur servi par le site, à l'identique —
-     aucune copie du code ici : une seule source (envoyer-a-stonefolio.js). */
-  fetch('envoyer-a-stonefolio.js')
+     aucune copie du code ici : une seule source (envoyer-a-stonefolio.js).
+     Redemandé au site à chaque visite : un favori fige le code du jour où on
+     l'installe, il ne doit jamais figer une ancienne version gardée en cache. */
+  fetch('envoyer-a-stonefolio.js', { cache: 'no-cache' })
     .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
     .then(function (texte) {
       code = 'javascript:' + encodeURIComponent(texte.trim());

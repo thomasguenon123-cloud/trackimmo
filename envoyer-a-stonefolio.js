@@ -25,10 +25,14 @@
    · aucune aspiration côté serveur n'existe ni n'est souhaitée (étude du
      14/10, CPI L342-3) : une annonce, un clic, chez l'utilisateur.
 
-   ⚠️ LA FENÊTRE S'OUVRE AVANT TOUTE OPÉRATION ASYNCHRONE : un bloqueur de
-   fenêtres surgissantes ne laisse passer qu'un appel lancé PENDANT le geste
-   qui a déclenché le favori. La copie du presse-papier, elle, est asynchrone
-   — d'où cet ordre, et le test qui le garde (envoyer-stonefolio.test.js).
+   ⚠️ COPIER, PUIS OUVRIR, le tout pendant le geste (v=111). Dès que le nouvel
+   onglet s'ouvre, la page de l'annonce n'est plus active et le navigateur
+   refuse la copie. La v=110, qui ouvrait d'abord, faisait la course avec cet
+   onglet : 0 copie réussie sur 10 dans un montage, 4 sur 5 dans un autre
+   (Chromium, fenêtre visible ; sans fenêtre, l'échec ne se voit jamais).
+   Et un bloqueur de fenêtres ne laisse passer qu'une ouverture
+   lancée PENDANT le geste : ne rien attendre entre les deux. Garde :
+   test/envoyer-stonefolio.test.js.
    ═══════════════════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
@@ -37,6 +41,7 @@
   // La même limite que la lecture côté Stonefolio (sfAnnonceLire) : au-delà,
   // le texte copié serait coupé de toute façon — autant ne pas l'écrire.
   var MAX = 20000;
+  var COPIE_IMPOSSIBLE = "Le texte de l'annonce n'a pas pu être copié. Sélectionnez-le et copiez-le à la main (Ctrl+C), puis collez-le dans Stonefolio.";
 
   // 1. La sélection de l'utilisateur d'abord.
   function texteSelection() {
@@ -84,19 +89,20 @@
     return texte.replace(/\n{3,}/g, '\n\n').trim();
   }
 
-  function copier(texte) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      return navigator.clipboard.writeText(texte).catch(function () {
-        return copierEnSecours(texte) ? Promise.resolve() : Promise.reject(new Error('copie'));
-      });
+  /* La copie, PENDANT le geste : une zone de texte hors écran et la commande
+     de copie du navigateur. Dépréciée mais universelle — et synchrone, ce que
+     l'API moderne n'est pas. L'écouteur, posé en capture, passe avant ceux du
+     portail : un site qui remplace ou interdit le texte copié n'y change rien.
+     Rend vrai seulement si NOTRE texte a été remis au presse-papier. */
+  function copierPendantLeGeste(texte) {
+    var remis = false;
+    function remettre(e) {
+      if (!e.clipboardData) return;
+      e.clipboardData.setData('text/plain', texte);
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      remis = true;
     }
-    return copierEnSecours(texte) ? Promise.resolve() : Promise.reject(new Error('copie'));
-  }
-
-  /* Le recours : une zone de texte hors écran et l'ancienne commande de copie.
-     Dépréciée mais universelle, et elle marche pendant un geste utilisateur
-     là où l'API du presse-papier peut se voir refuser la permission. */
-  function copierEnSecours(texte) {
     var zone = document.createElement('textarea');
     zone.value = texte;
     zone.setAttribute('readonly', '');
@@ -104,10 +110,12 @@
     zone.style.left = '-9999px';
     document.body.appendChild(zone);
     zone.select();
+    window.addEventListener('copy', remettre, true);
     var fait = false;
-    try { fait = document.execCommand('copy'); } catch (e) { /* rien de mieux à tenter */ }
+    try { fait = document.execCommand('copy'); } catch (e) { /* le presse-papier moderne prendra le relais */ }
+    window.removeEventListener('copy', remettre, true);
     document.body.removeChild(zone);
-    return fait;
+    return fait && remis;
   }
 
   function dire(message) {
@@ -122,13 +130,16 @@
   }
   texte = texte.slice(0, MAX);
 
-  // ⚠️ Synchrone, PENDANT le geste : voir l'avertissement en tête de fichier.
-  var fenetre = window.open(CIBLE, '_blank');
-  if (!fenetre) {
-    dire("Le navigateur a bloqué la fenêtre Stonefolio. Autorisez les fenêtres surgissantes pour ce site, puis relancez « Envoyer à Stonefolio ».");
-    return;
+  // ⚠️ COPIER, PUIS OUVRIR — voir l'avertissement en tête de fichier.
+  var copieEnAttente = null;
+  if (!copierPendantLeGeste(texte)) {
+    if (!navigator.clipboard || !navigator.clipboard.writeText) { dire(COPIE_IMPOSSIBLE); return; }
+    copieEnAttente = navigator.clipboard.writeText(texte);
+    copieEnAttente.catch(function () { dire(COPIE_IMPOSSIBLE); });
   }
-  copier(texte).catch(function () {
-    dire("Le texte de l'annonce n'a pas pu être copié automatiquement. Copiez-le à la main, puis collez-le dans Stonefolio.");
-  });
+  if (!window.open(CIBLE, '_blank')) {
+    dire(copieEnAttente
+      ? "Le navigateur a bloqué la fenêtre Stonefolio. Autorisez les fenêtres surgissantes pour ce site, puis relancez « Envoyer à Stonefolio »."
+      : "Le texte de l'annonce est copié, mais le navigateur a bloqué la fenêtre Stonefolio. Autorisez les fenêtres surgissantes pour ce site, ou ouvrez Stonefolio et collez le texte dans « Coller l'annonce ».");
+  }
 })();

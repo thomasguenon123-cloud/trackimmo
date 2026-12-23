@@ -223,7 +223,7 @@ transcription.
   se saisissent À L'ANNÉE (`annuel: true` dans `SFN_SECTIONS`) et se comptent
   par mois. « Coller l'annonce » lit le texte sur l'appareil (rien n'est envoyé)
   et ne remplit que les champs vides. Garde : `saisie-assistee.test.js`.
-- **Le favori « Envoyer à Stonefolio »** (v=110, THO-7 phase 2, tranche A) :
+- **Le favori « Envoyer à Stonefolio »** (v=110, v=111, THO-7 phase 2, tranche A) :
   sur une page d'annonce d'un portail, le favori copie le texte de la page
   (sélection de l'utilisateur, sinon JSON-LD, sinon corps de page) dans le
   presse-papier et ouvre Stonefolio sur `#envoyer-annonce` : la nouvelle
@@ -234,8 +234,13 @@ transcription.
   (CPI L342-3 : pas d'aspiration côté serveur). Une demande mise en réserve
   (`sfEnvoyerReserve`, avant une connexion) vaut un quart d'heure
   (`SF_ENVOYER_DUREE`) et se consomme (`sfEnvoyerConsommer`) : un
-  rafraîchissement ne rouvre pas la fiche. La fenêtre s'ouvre AVANT la copie
-  asynchrone (bloqueur de fenêtres). Tranche B : Raccourci iOS ; tranche C :
+  rafraîchissement ne rouvre pas la fiche. **Copier, PUIS ouvrir**, pendant le
+  geste (v=111) : dès que le nouvel onglet s'ouvre, le navigateur refuse la
+  copie — l'ordre inverse de la v=110 réussissait ou non selon la vitesse de la
+  page. L'accueil dit « Collez l'annonce ici », jamais « Annonce copiée » : il
+  ne peut pas le savoir. Un favori installé FIGE le code du jour : toute
+  correction du lecteur demande à le réinstaller, et le dire à Thomas.
+  Tranche B : Raccourci iOS ; tranche C :
   vérification portail par portail. **Sur la page d'aide, le bouton du favori
   ne se clique pas** (défaut rapporté par Thomas, Bien'ici) : le clic est
   intercepté (preventDefault + message) — le lecteur exécuté sur
@@ -729,6 +734,11 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
   `sfLireNombre()`, jamais par chaîne (deux contrôles s'y sont trompés en v=97).
 - **Un domaine se reconnaît par égalité ou par le suffixe `'.' + domaine`**,
   jamais par `endsWith(domaine)` : « faux-pap.fr » finit par « pap.fr ».
+- **Le mode sans fenêtre (headless) ne perd jamais le focus** : un refus du
+  presse-papier, une fenêtre passée derrière une autre ne s'y voient pas (le
+  favori de la v=110 : 10 copies sur 10 sans fenêtre, 0 sur 10 avec). Ce qui
+  touche au presse-papier ou à une nouvelle fenêtre s'essaie avec
+  `headless: false` sous `xvfb-run -a`, et plusieurs fois.
 - **Banc Playwright** : une capture `fullPage` coupe l'émulation tactile ;
   mesurer les cibles AVANT toute capture, une page neuve par vue. L'émulation
   iPhone (`isMobile: true`) reproduit le dézoom de Safari : mesurer

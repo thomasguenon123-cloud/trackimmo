@@ -85,18 +85,104 @@ test('le lecteur lit la sélection, puis les données structurées, puis le corp
     'l\'ordre de lecture doit être : sélection, JSON-LD, corps de page');
 });
 
-test('le lecteur copie dans le presse-papier, avec un recours, et ouvre Stonefolio', () => {
-  assert.ok(/clipboard\s*&&\s*navigator\.clipboard\.writeText|navigator\.clipboard\.writeText/.test(lecteur),
-    'la copie passe par le presse-papier du navigateur');
-  assert.ok(lecteur.includes("execCommand('copy')"), 'un recours à execCommand garde la copie possible');
-  assert.ok(/window\.open\s*\(/.test(lecteur), 'le lecteur ouvre Stonefolio');
-  assert.ok(lecteur.includes('20000'), 'le texte est plafonné à 20 000 caractères, comme la lecture côté Stonefolio');
-  // La fenêtre s'ouvre AVANT toute opération asynchrone : un bloqueur de
-  // fenêtres ne laisse passer qu'un appel lancé pendant le geste lui-même.
-  const iOpen = lecteur.indexOf('window.open');
-  const iPremierAwaitOuThen = lecteur.search(/\.then\s*\(|\bawait\b/);
-  assert.ok(iOpen >= 0 && (iPremierAwaitOuThen < 0 || iOpen < iPremierAwaitOuThen),
-    'window.open doit être appelé de façon synchrone, avant la copie asynchrone');
+/* UN NAVIGATEUR QUI SE CONDUIT COMME UN VRAI SUR LE POINT QUI COMPTE : dès que
+   window.open a ouvert le nouvel onglet, la page de l'annonce n'est plus active
+   et la copie y est refusée. Mesuré le 23/12 dans Chromium, fenêtre visible : le
+   lecteur de la v=110, qui ouvrait avant de copier, faisait la course avec le
+   nouvel onglet — 0 copie sur 10 dans un montage, 4 sur 5 dans un autre. Sans
+   fenêtre (mode headless), le défaut ne se voit pas : 10 sur 10. Ce navigateur
+   de test prend le cas défavorable, à chaque fois. */
+function pageAnnonce({ execCopie = true, presse = true, popup = true, copieParLaPage = null, copieEnCapture = null } = {}) {
+  const etat = { active: true, collable: null, ouvertures: [], messages: [], journal: [] };
+  // Comme dans un navigateur : la capture d'abord, dans l'ordre de pose.
+  const capture = copieEnCapture ? [copieEnCapture] : [], bulle = copieParLaPage ? [copieParLaPage] : [];
+  const zone = { style: {}, value: '', setAttribute() {}, select() {} };
+  const document = {
+    querySelectorAll: () => [],
+    querySelector: q => (q === 'main' ? { innerText: 'Appartement 45 m² à Lyon, 168 000 €' } : null),
+    createElement: () => zone,
+    body: { appendChild() {}, removeChild() {} },
+    execCommand(cmd) {
+      etat.journal.push('execCommand');
+      if (cmd !== 'copy' || !etat.active || !execCopie) return false;
+      let donnees = null, prevenu = false, arrete = false;
+      const e = { clipboardData: { setData: (t, v) => { donnees = v; } },
+                  preventDefault() { prevenu = true; }, stopImmediatePropagation() { arrete = true; } };
+      for (const f of [...capture, ...bulle]) { f(e); if (arrete) break; }
+      etat.collable = prevenu ? donnees : zone.value;
+      return true;
+    },
+  };
+  const window = {
+    getSelection: () => ({ toString: () => '' }),
+    open(url) { etat.journal.push('open'); if (!popup) return null; etat.ouvertures.push(url); etat.active = false; return {}; },
+    alert: m => etat.messages.push(m),
+    addEventListener: (type, f, enCapture) => { if (type === 'copy') (enCapture ? capture : bulle).push(f); },
+    removeEventListener: (type, f, enCapture) => { const l = enCapture ? capture : bulle, i = l.indexOf(f); if (i >= 0) l.splice(i, 1); },
+  };
+  const navigator = presse ? { clipboard: { writeText(t) {
+    etat.journal.push('writeText');
+    if (!etat.active || presse === 'refuse') return Promise.reject(new Error('Document is not focused'));
+    etat.collable = t; return Promise.resolve();
+  } } } : {};
+  return { etat, capture, bulle, contexte: vm.createContext({ window, document, navigator, Promise, Error, String, JSON }) };
+}
+async function lancer(options) {
+  const p = pageAnnonce(options);
+  vm.runInContext(lecteur, p.contexte, { filename: 'envoyer-a-stonefolio.js' });
+  for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+  return p;
+}
+const ANNONCE = 'Appartement 45 m² à Lyon, 168 000 €';
+
+test('l\'annonce est COPIÉE avant l\'ouverture de Stonefolio, sinon le navigateur refuse la copie', async () => {
+  const { etat, capture, bulle } = await lancer();
+  assert.equal(etat.collable, ANNONCE, 'le texte de l\'annonce est bien dans le presse-papier');
+  assert.deepEqual(etat.ouvertures, [ORIGINE + MARQUEUR], 'Stonefolio s\'ouvre une fois, sur sa marque');
+  assert.deepEqual(etat.messages, [], 'rien à dire quand tout va bien');
+  assert.ok(etat.journal.indexOf('execCommand') < etat.journal.indexOf('open'), 'copier, PUIS ouvrir');
+  assert.equal(capture.length + bulle.length, 0, 'aucun écouteur ne reste sur la page de l\'annonce');
+});
+
+test('copie directe refusée : le presse-papier moderne prend le relais, lui aussi avant l\'ouverture', async () => {
+  const { etat } = await lancer({ execCopie: false });
+  assert.equal(etat.collable, ANNONCE);
+  assert.equal(etat.ouvertures.length, 1);
+  assert.ok(etat.journal.indexOf('writeText') < etat.journal.indexOf('open'), 'demandé pendant le geste, avant d\'ouvrir');
+});
+
+test('un site qui détourne la copie n\'y change rien', async () => {
+  // Certains portails remplacent le texte copié, ou l'interdisent.
+  const detourne = e => { e.clipboardData.setData('text/plain', 'Copie interdite'); e.preventDefault(); };
+  const { etat } = await lancer({ copieParLaPage: detourne });
+  assert.equal(etat.collable, ANNONCE, 'c\'est l\'annonce qui est copiée, pas le texte du site');
+  // Le cas extrême : un écouteur posé AVANT le nôtre, qui arrête tout. La copie
+  // directe se croit réussie ; seul le presse-papier moderne rattrape.
+  const bloque = await lancer({ copieEnCapture: e => { detourne(e); e.stopImmediatePropagation(); } });
+  assert.equal(bloque.etat.collable, ANNONCE, 'le relais remplace le texte du site par l\'annonce');
+});
+
+test('une copie impossible se dit, et ne promet jamais une annonce copiée', async () => {
+  const sansRien = await lancer({ execCopie: false, presse: false });
+  assert.equal(sansRien.etat.messages.length, 1, 'l\'échec se dit');
+  assert.match(sansRien.etat.messages[0], /pas pu être copié/);
+  assert.equal(sansRien.etat.ouvertures.length, 0, 'inutile d\'ouvrir une fiche où il n\'y a rien à coller');
+  const refuse = await lancer({ execCopie: false, presse: 'refuse' });
+  assert.equal(refuse.etat.messages.length, 1, 'un refus différé se dit aussi');
+  assert.match(refuse.etat.messages[0], /pas pu être copié/);
+});
+
+test('fenêtre bloquée : le texte est copié, et le message le dit', async () => {
+  const { etat } = await lancer({ popup: false });
+  assert.equal(etat.collable, ANNONCE);
+  assert.equal(etat.messages.length, 1);
+  assert.match(etat.messages[0], /est copié/);
+  assert.match(etat.messages[0], /bloqué la fenêtre/);
+});
+
+test('le texte est plafonné à 20 000 caractères, comme la lecture côté Stonefolio', () => {
+  assert.match(lecteurCode, /var MAX = 20000;/);
+  assert.match(lecteurCode, /texte\.slice\(0, MAX\)/);
 });
 
 /* ─── LA PAGE D'AIDE (envoyer.html) ────────────────────────────────────── */
@@ -131,15 +217,18 @@ test('sur la page d\'aide, cliquer le bouton du favori n\'exécute pas le lecteu
     };
   }
   const etat = element(); const favori = element(); const bouton = element();
-  const appels = [];
+  const appels = []; const reglages = [];
   const contexte = vm.createContext({
     document: { getElementById: id => ({ etat, favori, 'copier-code': bouton }[id]) },
-    fetch: url => { appels.push(url); return Promise.resolve({ ok: true, text: () => Promise.resolve(lecteur) }); },
+    fetch: (url, options) => { appels.push(url); reglages.push(options && options.cache); return Promise.resolve({ ok: true, text: () => Promise.resolve(lecteur) }); },
     navigator: {},
   });
   vm.runInContext(inline[1], contexte, { filename: 'envoyer.html' });
   for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
   assert.deepEqual(appels, ['envoyer-a-stonefolio.js'], 'le code du favori vient de la source unique');
+  // Le favori fige le code du jour où on l'installe : une copie en cache
+  // réinstallerait l'ancien lecteur juste après une correction.
+  assert.deepEqual(reglages, ['no-cache'], 'le code est redemandé au site, jamais pris tel quel dans le cache');
   assert.ok(/^javascript:/.test(favori.href), 'une fois chargé, le lien porte le code du favori');
   // Le geste fautif : un CLIC sur le bouton, au lieu d'un glisser.
   const empeches = [];
@@ -148,6 +237,16 @@ test('sur la page d\'aide, cliquer le bouton du favori n\'exécute pas le lecteu
   assert.equal(empeches.length, 1, 'le clic est intercepté : l\'exécution du javascript: est annulée (preventDefault)');
   assert.match(etat.textContent, /gliss/i, 'le message dit quoi faire à la place : glisser le favori');
   assert.match(etat.className, /erreur/, 'le message s\'affiche comme une erreur, pas comme une réussite');
+});
+
+test('« Retour à l\'application » reste dans le dossier du site', () => {
+  // Le site vit sous /trackimmo/ : un lien vers « / » mène à la racine de
+  // github.io, où il n'y a rien (v=110).
+  const liens = [...aide.matchAll(/<a\b[^>]*\bhref="([^"]*)"/g)].map(m => m[1]).filter(h => h !== '#');
+  assert.ok(liens.length >= 1, 'témoin : la page porte bien un lien de retour');
+  for (const h of liens) {
+    assert.ok(new URL(h, ORIGINE + 'envoyer.html').href.startsWith(ORIGINE), `ce lien sort du site : ${h}`);
+  }
 });
 
 test('la page d\'aide dit clairement que le bouton se glisse et ne se clique pas', () => {
@@ -241,11 +340,16 @@ test('la nouvelle fiche accueille l\'annonce : bloc ouvert, champ focalisé', ()
         : { innerHTML: '', className: '', classList: { remove() {} } }),
     },
   });
+  const notifs = [];
+  ctx.showNotif = m => notifs.push(m);
   injecter(ctx, { sfnCollerDemande: true });
   lire(ctx, 'sfnAccueillirColler()');
   assert.equal(bloc.open, true, 'le bloc « Coller l\'annonce » est ouvert');
   assert.deepEqual(focus, ['sfn-annonce-texte'], 'le champ du texte prend le focus');
   assert.equal(defilement.length, 1, 'le champ est amené à l\'écran');
+  // Stonefolio ne peut pas savoir si la copie a réussi : il dit quoi faire,
+  // il n'annonce pas « Annonce copiée ».
+  assert.equal(notifs.length, 1); assert.doesNotMatch(notifs[0], /copiée/i); assert.match(notifs[0], /collez/i);
   assert.equal(lire(ctx, 'sfnCollerDemande'), false, 'la demande est consommée : elle ne se représente pas');
   assert.ok(app.includes('id="sfn-annonce-bloc"'), 'le bloc « Coller l\'annonce » porte l\'id attendu');
   const rendu = corps('renderNouveau');
