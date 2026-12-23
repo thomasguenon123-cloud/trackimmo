@@ -1,0 +1,75 @@
+/* LE JEU DE DONNÉES DU BANC — fictif, en `@exemple.fr`, bâti sur
+   test/donnees.js (calqué sur la vraie base) et complété de quoi faire vivre
+   chaque écran : SCI, locataire, loyers, charges, simulations, comptes rendus,
+   échanges, contacts, échéances.
+
+   `piege: true` PIÈGE CHAQUE TEXTE LIBRE : un `"><img src=x onerror=…>` est
+   ajouté à tout champ texte que l'utilisateur saisit (titres, villes, noms,
+   notes…). Rendu sans échappement, il s'exécute et incrémente window.__xss :
+   c'est le balayage qui, le 16/10, a trouvé la ville des cartes du kanban. Les
+   champs qui portent une énumération, un identifiant ou une date ne sont pas
+   piégés (ils casseraient la logique, pas l'affichage). */
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const F = require('../test/donnees.js');
+
+export const PIEGE = '"><img src=x onerror="window.__xss=(window.__xss||0)+1">';
+// Clés jamais piégées : identifiants, énumérations, dates, nombres en texte.
+const STRUCTURE = /(^id$|_id$|^statut$|^status$|^role$|date|^type|categorie|frequence|recurrence|mode_detention|regime|^annee$|^mois$|code_postal|email|^siret$|telephone|url|^source$|^jour)/;
+
+function pieger(v, cle) {
+  if (typeof v === 'string') return STRUCTURE.test(cle) ? v : v + PIEGE;
+  if (Array.isArray(v)) return v.map(x => pieger(x, cle));
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, pieger(x, k)]));
+  return v;
+}
+
+export function jeu({ admin = false, piege = false } = {}) {
+  const u = { user_id: 'u1', is_test: false, created_at: '2026-09-01T10:00:00Z', updated_at: '2026-11-20T10:00:00Z' };
+  const biens = [
+    { ...F.IMMEUBLE, ...u, surface: 120, type_bien: 'Immeuble' },
+    { ...F.T3_LYON, ...u, surface: 68, type_bien: 'T3' },
+    { ...F.T4_PARIS, ...u, mode_detention: 'propre', surface: 95, type_bien: 'T4' },
+    { ...F.EN_PROSPECTION, ...u, surface: 41, type_bien: 'T2', fiscalite: { loyer_meuble: 1250, mobilier: 6000 } },
+    { ...u, id: 'bien-long', statut: '1ère offre - Envoyée', mode_detention: 'propre', type_bien: 'T2', surface: 42,
+      titre: 'T2 lumineux avec balcon, proche du métro Croix-Rousse, idéal premier investissement',
+      ville: 'Lyon', code_postal: '69004', prix_affiche: 160000, frais_notaire: 11200, frais_agence: 5000, travaux: 3800,
+      loyer_en_etat: 700, charges_locataire_etat: 50, charge_copro: 100, assurance_logement: 15, taxe_fonciere: 70,
+      mensualite_credit: 900, duree_credit_ans: 20, notes: 'Visite prévue samedi.' },
+  ];
+  const tables = {
+    biens,
+    sci: [{ id: F.SCI_ID, nom_sci: 'SCI Exemple', siret: '12345678900019', adresse: '1 rue de l’Exemple, 75001 Paris',
+            capital_social: 1000, associes: [{ prenom: 'Alex', nom: 'Exemple', email: 'alex@exemple.fr', parts_pct: 100 }],
+            notes: 'SCI familiale', ...u }],
+    locataires: [{ ...F.LOCATAIRE, ...u, nom: 'Martin', prenom: 'Camille', email: 'camille@exemple.fr', telephone: '0600000000' }],
+    loyers_mensuels: Array.from({ length: 12 }, (_, i) => {
+      const mois = i + 1, paye = [1, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(mois);
+      return { id: `loyer-2026-${mois}`, ...u, bien_id: F.IMMEUBLE.id, locataire_id: F.LOCATAIRE.id, annee: 2026, mois,
+               loyer_du: 830, charges_dues: 490, montant_encaisse: paye ? 830 : null, charges_encaissees: paye ? 490 : null,
+               statut: paye ? 'Payé' : 'En attente', date_encaissement: paye ? `2026-${String(mois).padStart(2, '0')}-05` : null };
+    }),
+    charges_reelles: [{ id: 'charge-1', ...u, bien_id: F.IMMEUBLE.id, date_charge: '2026-04-15', categorie: 'Autre',
+                        libelle: 'Réparation chaudière', montant: 455, frequence: 'Ponctuelle', recuperable_locataire: false, lissable: false }],
+    simulations_credit: [{ id: 'sim-1', ...u, bien_id: 'bien-long', retenue: true, nom_simulation: 'Offre banque A',
+                           montant_emprunte: 170000, taux_interet: 3.45, duree_ans: 25, assurance_mensuelle: 30,
+                           revenus_mensuels: 4200, notes: 'Frais de dossier offerts' }],
+    visites: [{ id: 'vis-1', ...u, bien_id: 'bien-long', date_visite: '2026-11-15', type_visite: 'achat',
+                adresse: '4 rue de l’Exemple, Lyon', note_sur_5: 4, notes: 'Lumineux, copropriété bien tenue',
+                biens: { titre: biens[4].titre, ville: 'Lyon' } }],
+    actions: [{ id: 'act-1', ...u, bien_id: 'bien-long', type_action: 'Appel agence', date_action: '2026-11-18',
+                commentaire: 'Vendeur ouvert à 155 000' }],
+    contacts: [{ id: 'ct-1', ...u, nom: 'Durand', prenom: 'Lou', role: 'Notaire', societe: 'Étude Exemple',
+                 telephone: '0500000000', email: 'lou@exemple.fr', notes: 'Disponible le mardi' }],
+    sci_echeances: [{ id: 'ech-1', ...u, sci_id: F.SCI_ID, titre: 'Assemblée générale annuelle', type_echeance: 'Juridique',
+                      date_echeance: '2026-12-20', rappel_j_avant: 15, recurrence: 'Annuelle', est_faite: false, notes: 'Convoquer les associés' }],
+    sci_documents: [], sci_contacts: [], bilans_comptables: [], dossiers_bancaires: [], bank_presets: [],
+    profiles: [{ id: 'u1', user_id: 'u1', email: 'banc@exemple.fr', prenom: 'Banc', nom: 'Essai', role: admin ? 'admin' : 'user', status: 'active' },
+               { id: 'u2', user_id: 'u2', email: 'attente@exemple.fr', prenom: 'Sam', nom: 'Attente', role: 'user', status: 'pending' }],
+  };
+  return {
+    profil: { id: 'u1', status: 'active', role: admin ? 'admin' : 'user', prenom: 'Banc', nom: 'Essai' },
+    prefs: { notaire_pct: 7, duree_credit_ans: 20, assurance_mois: 33, seuil_rentabilite: 5, tmi: 30 },
+    tables: piege ? pieger(tables, '') : tables,
+  };
+}

@@ -1,0 +1,148 @@
+#!/usr/bin/env node
+/* LE BANC D'ESSAI — rend chaque écran de l'application dans un vrai Chromium,
+   à trois largeurs (ordinateur, iPad, iPhone), avec un faux Supabase et des
+   données fictives, et refuse :
+   · une ERREUR de script (pageerror : ReferenceError d'un écran qu'aucun test
+     ne rend — deux en v=100, vues seulement au banc) ;
+   · un refus de la politique de sécurité (CSP) : un nouvel hôte appelé sans
+     être déclaré casse EN SILENCE en production ;
+   · un écran VIDE (témoin positif : un rendu vide ferait passer le reste) ;
+   · un DÉBORDEMENT horizontal (Safari sur iPhone dézoome toute l'application
+     pour un seul élément trop large) — mesuré en neutralisant le filet
+     `overflow-x:clip`, sinon il masque ce qu'on cherche ;
+   · une INJECTION : avec --piege, chaque texte libre porte un
+     `"><img onerror=…>` ; s'il s'exécute, window.__xss le compte.
+   Aucun réseau : tout ce qui ne vient pas du serveur local est coupé.
+
+   Usage : node banc/banc.mjs [--piege] [--vues=bureau,ipad,iphone]
+           [--ecrans=accueil,fiche-…] [--json=chemin]
+   Code de sortie : 0 si tout passe, 1 sinon. Demande Playwright (installé dans
+   les sessions cloud ; en CI : npm i --no-save playwright@<version épinglée>). */
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import { demarrer } from './serveur.mjs';
+import { jeu } from './donnees.mjs';
+
+const require = createRequire(import.meta.url);
+const { chromium, devices } = require('playwright');
+
+const args = Object.fromEntries(process.argv.slice(2).map(a => {
+  const [k, v] = a.replace(/^--/, '').split('=');
+  return [k, v ?? true];
+}));
+
+const VUES = {
+  bureau: { viewport: { width: 1280, height: 900 } },
+  ipad: { viewport: { width: 820, height: 1180 }, hasTouch: true },
+  iphone: { ...devices['iPhone 13'] },
+};
+
+// Chaque écran : comment y aller (évalué dans la page), et s'il demande un administrateur.
+const fiche = (id, onglet) => ({ nom: `fiche-${id}-${onglet}`, aller: `sfOuvrirFiche('${id}', '${onglet}')` });
+const ECRANS = [
+  { nom: 'accueil', aller: `navigate('accueil')` },
+  { nom: 'biens', aller: `navigate('biens')` },
+  ...['tableau', 'grille', 'kanban'].map(v => ({ nom: `biens-prospection-${v}`, aller: `navigate('biens'); sfSetOnglet('prospect'); setView('${v}')` })),
+  ...['tableau', 'grille'].map(v => ({ nom: `biens-detenus-${v}`, aller: `navigate('biens'); sfSetOnglet('detenus'); setView('${v}')` })),
+  ...['bien', 'finances', 'visites', 'nego', 'locatif', 'sci'].map(o => fiche('bien-immeuble', o)),
+  ...['bien', 'finances', 'visites', 'nego'].map(o => fiche('bien-long', o)),
+  fiche('bien-t4', 'finances'),
+  { nom: 'suivi-performance', aller: `mfTab = 'performance'; navigate('module-financier')` },
+  { nom: 'suivi-mensuel', aller: `mfTab = 'suivi'; navigate('module-financier')` },
+  { nom: 'locataires', aller: `navigate('locataires')` },
+  ...['sci', 'annuaire', 'echeances', 'bilans'].map(t => ({ nom: `administration-${t}`, aller: `adminTab = '${t}'; navigate('administration')` })),
+  { nom: 'simulations', aller: `navigate('simulateur')` },
+  { nom: 'simulation-lecture', aller: `sfsOuvrir({ id: 'sim-1', mode: 'lecture' })` },
+  { nom: 'comptes-rendus', aller: `navigate('visites')` },
+  { nom: 'compte-rendu-lecture', aller: `sfcOuvrir({ id: 'vis-1', mode: 'lecture' })` },
+  { nom: 'portails', aller: `navigate('portails')` },
+  { nom: 'marche', aller: `navigate('marche-recherche')` },
+  { nom: 'parametres', aller: `navigate('parametres')` },
+  { nom: 'utilisateurs', aller: `navigate('admin')`, admin: true },
+  { nom: 'nouveau-bien', aller: `navigate('nouveau')` },
+];
+
+async function ouvrir(navigateur, base, vue, { admin, piege }) {
+  const ctx = await navigateur.newContext({ ...VUES[vue], colorScheme: 'dark' });
+  const page = await ctx.newPage();
+  const journal = { erreurs: [], csp: [] };
+  page.on('pageerror', e => journal.erreurs.push(String(e.message || e).slice(0, 300)));
+  page.on('console', m => {
+    if (m.type() === 'error' && /Content Security Policy/i.test(m.text())) journal.csp.push(m.text().slice(0, 300));
+  });
+  await page.route(u => !u.href.startsWith(base + '/'), r => r.abort());
+  await page.addInitScript(d => { window.__BANC = d; }, jeu({ admin, piege }));
+  await page.goto(base + '/index.html');
+  await page.waitForFunction(() => typeof currentUser !== 'undefined' && currentUser && allBiens.length > 0, null, { timeout: 20000 });
+  return { ctx, page, journal };
+}
+
+async function mesurer(page) {
+  return page.evaluate(() => {
+    const st = document.createElement('style');
+    st.textContent = 'html,body{overflow-x:visible!important}';
+    document.head.appendChild(st);
+    const debord = document.documentElement.scrollWidth - window.innerWidth;
+    let fautif = '';
+    if (debord > 1) {
+      for (const e of document.querySelectorAll('body *')) {
+        const r = e.getBoundingClientRect();
+        if (r.width && r.right > window.innerWidth + 1 && getComputedStyle(e).position !== 'fixed') {
+          fautif = `${e.tagName.toLowerCase()}.${String(e.className).split(' ').slice(0, 2).join('.')}`; break;
+        }
+      }
+    }
+    st.remove();
+    const contenu = (document.getElementById('content')?.innerText || '').trim().length;
+    return { debord, fautif, contenu, xss: (window.__xss || 0) + document.querySelectorAll('img[src="x"]').length };
+  });
+}
+
+async function main() {
+  const vues = String(args.vues || 'bureau,ipad,iphone').split(',');
+  const filtre = args.ecrans ? String(args.ecrans).split(',') : null;
+  const piege = !!args.piege;
+  const serveur = await demarrer();
+  const navigateur = await chromium.launch();
+  const echecs = [], bilan = [];
+  try {
+    for (const vue of vues) {
+      for (const admin of [false, true]) {
+        const ecrans = ECRANS.filter(e => !!e.admin === admin && (!filtre || filtre.includes(e.nom)));
+        if (!ecrans.length) continue;
+        const { ctx, page, journal } = await ouvrir(navigateur, serveur.url, vue, { admin, piege });
+        for (const ecran of ecrans) {
+          const avant = { erreurs: journal.erreurs.length, csp: journal.csp.length };
+          let echec = null;
+          try {
+            await page.evaluate(code => (0, eval)(code), ecran.aller);
+            await page.waitForFunction(() => (document.getElementById('content')?.innerText || '').trim().length > 30, null, { timeout: 8000 }).catch(() => {});
+            await page.waitForTimeout(400);
+          } catch (e) { echec = `navigation impossible : ${String(e.message).split('\n')[0]}`; }
+          const m = await mesurer(page);
+          const probl = [];
+          if (echec) probl.push(echec);
+          journal.erreurs.slice(avant.erreurs).forEach(e => probl.push(`erreur de script : ${e}`));
+          journal.csp.slice(avant.csp).forEach(e => probl.push(`refus CSP : ${e}`));
+          if (m.contenu <= 30) probl.push('écran vide');
+          if (m.debord > 1) probl.push(`débordement horizontal de ${m.debord} px (${m.fautif})`);
+          if (m.xss) probl.push(`injection exécutée (${m.xss})`);
+          bilan.push({ vue, ecran: ecran.nom, ...m, ok: !probl.length });
+          probl.forEach(p => echecs.push(`[${vue}] ${ecran.nom} : ${p}`));
+          // Une injection compte une fois : on remet le compteur à zéro.
+          await page.evaluate(() => { window.__xss = 0; document.querySelectorAll('img[src="x"]').forEach(i => i.remove()); });
+        }
+        await ctx.close();
+      }
+    }
+  } finally {
+    await navigateur.close();
+    await serveur.arreter();
+  }
+  if (args.json) fs.writeFileSync(String(args.json), JSON.stringify({ piege, bilan, echecs }, null, 2));
+  const ok = bilan.filter(b => b.ok).length;
+  console.log(`Banc${piege ? ' (textes piégés)' : ''} : ${ok}/${bilan.length} écrans sans défaut, ${vues.length} largeur(s).`);
+  if (echecs.length) { console.log(echecs.map(e => '  ✗ ' + e).join('\n')); process.exit(1); }
+}
+
+main().catch(e => { console.error('Banc interrompu :', e); process.exit(2); });
