@@ -53,6 +53,8 @@ async function essayer(nom) {
       if (u.origin === portail && u.pathname.startsWith('/photos/')) {
         return r.fulfill({ contentType: 'image/png', headers: cas.photos === 'lisibles' ? { 'access-control-allow-origin': '*' } : {}, body: PNG });
       }
+      // Le service des communes (geo.api.gouv.fr) : muet, sauf si le cas donne sa réponse.
+      if (cas.communes && u.hostname === 'geo.api.gouv.fr') return r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(cas.communes) });
       if (u.href === cas.url) return r.fulfill({ contentType: 'text/html; charset=utf-8', headers: cas.entetes || {}, body: cas.html });
       return r.abort();
     });
@@ -93,7 +95,8 @@ async function essayer(nom) {
     for (const [id, v] of Object.entries(cas.attendu)) {
       if (plat(vu.champs[id] ?? '') !== v) defauts.push(`${id} : « ${plat(vu.champs[id] ?? '')} » au lieu de « ${v} »`);
     }
-    const tout = plat(Object.values(vu.champs).join('\n') + '\n' + vu.bilan);
+    // `sansBilan` : le bilan dit ce que l'annonce portait, le champ ce qu'on en garde.
+    const tout = plat(Object.values(vu.champs).join('\n') + (cas.sansBilan ? '' : '\n' + vu.bilan));
     for (const i of cas.interdits) if (tout.includes(i)) defauts.push(`« ${i} » est entré dans la fiche`);
     if (cas.bilan && !cas.bilan.test(vu.bilan)) defauts.push(`le bilan ne dit pas ${cas.bilan}`);
     if (vu.xss) defauts.push('injection exécutée');

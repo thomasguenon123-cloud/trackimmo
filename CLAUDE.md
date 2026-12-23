@@ -250,12 +250,16 @@ transcription.
   vaut un quart d'heure et se consomme. Sur la page d'aide, le bouton du favori
   ne se clique pas, il se glisse. Pas encore : les photos (leur hébergeur refuse
   la lecture à Bien'ici ; décision de Thomas attendue), la tranche B (Raccourci
-  iOS). **Portail par portail** (v=113, tranche C) : les libellés RÉELS des
-  portails relevés par la recherche web, leurs pages non lues (réseau de la
-  session) sauf Bien'ici. Frais de notaire, total du projet et mensualité ne sont
-  jamais le prix ; le quartier collé devant la ville s'enlève quand le code
-  postal, l'adresse de la page ou le service des communes le confirme ; une page
-  de résultats ne remplit rien et le dit. Le geste réel, sur la vraie barre des
+  iOS). **Portail par portail** (v=113, tranche C) : Bien'ici lu sur
+  deux vraies pages entières ; des autres, seuls les titres, les adresses et des
+  libellés réels, par la recherche web. Frais de notaire, total du projet et
+  mensualité ne sont jamais le prix ; entre plusieurs montants, le prix au m²
+  affiché désigne le bon. La ville du bien est la PREMIÈRE nommée (l'agence donne
+  la sienne plus bas, parfois trois fois) ; son quartier s'enlève quand le code
+  postal, l'adresse de la page ou le service des communes le confirme. Une page de
+  résultats ne remplit rien et le dit. Le lien gardé ne porte ni jeton ni adresse
+  de l'utilisateur (alertes Jinka). Ce que le favori copie peut contenir son nom,
+  s'il est connecté au portail : ne jamais le recopier hors de la conversation. Le geste réel, sur la vraie barre des
   favoris : `banc/essais/barre-favoris.cjs`. Gardes : `envoyer-stonefolio.test.js`,
   `import-favori.test.js`, et l'essai de bout en bout `banc/favori.mjs`.
 - **Simulations de crédit** (v=99) : liste, lecture et saisie en PAGES
@@ -517,7 +521,7 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 | Lire le texte d'une annonce collée | `sfAnnonceLire()` |
 | Arrivée du favori « Envoyer à Stonefolio » | réserve : `sfEnvoyerReserve()` · consommation : `sfEnvoyerConsommer()` · accueil : `sfnAccueillirColler()` — lecteur : `envoyer-a-stonefolio.js` |
 | Lire l'annonce remise par le favori | `sfPaquetLire()` · reçue : `sfPaquetValide()` · collée : `sfPaquetDepuisTexte()` · données structurées : `sfJsonLdLire()` · attendre la remise : `sfnAttendreAnnonce()` |
-| Ville lue avec son quartier · page de résultats | `sfAnnonceSansQuartier()`, puis `sfnGeoVerifierVille()` · `sfPaquetEstListe()` |
+| Ville du bien dans un texte · son quartier ôté · page de résultats · lien gardé | `sfAnnonceLieu()` · `sfAnnonceSansQuartier()`, puis `sfnGeoVerifierVille()` · `sfPaquetEstListe()` · `sfPaquetLien()` |
 | Séparer le bien des annonces voisines · écarter un montant invraisemblable | `sfAnnonceSansVoisines()` · `sfAnnonceVraisemblable()` |
 | Source d'une annonce d'après son lien | `sfSourceDepuisLien()` (`SF_SOURCES_DOMAINES` ⊂ `TI_BIENS.SOURCES`) |
 | Montant saisi à l'année, compté par mois | `sfnChampAnnuel()`, appliqué dans `getFormData()` |
@@ -762,6 +766,13 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 - **Dans un motif, `\s` traverse les lignes** : « Lagny-sur-Marne 77400 » suivi, à
   la ligne, de « Frais de notaire » donnait la ville « Frais » (v=113). Sur le
   texte d'une page, écrire l'espace attendue, pas `\s`.
+- **Un nombre à cinq chiffres dans une adresse d'annonce est un code postal**, pas
+  un identifiant : deux annonces de la même ville passaient pour la même, avec le
+  prix de la précédente (v=112, corrigé en v=113). Six chiffres au moins, ou un
+  segment en lettres et chiffres.
+- **L'intitulé des annonces voisines change d'un portail à l'autre** (« Ces
+  annonces peuvent vous intéresser » sur Leboncoin) : non reconnu, leurs prix
+  rendent celui du bien ambigu, donc vide. L'ajouter à `SF_ANNONCE_VOISINES`.
 - **En émulation iPhone, `innerWidth` grandit avec ce qui dépasse** : l'écart
   mesuré vaut toujours 0. Mesurer sur la largeur de l'appareil (banc du 05/12,
   aveugle à un débordement de 900 px jusqu'au 23/12).

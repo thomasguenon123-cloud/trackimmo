@@ -3868,11 +3868,14 @@ const SF_SOURCES_DOMAINES = [
    non par `new URL()` : un lien mal formé ne doit rien lever. Un domaine qui
    CONTIENT celui d'un portail (« seloger.com.exemple.fr », « faux-pap.fr »)
    n'est pas ce portail. */
+function sfHoteEst(hote, domaine) {
+  const h = hote.toLowerCase().replace(/\.$/, '');
+  return h === domaine || h.endsWith('.' + domaine);
+}
 function sfSourceDepuisLien(lien) {
   const m = /^\s*https?:\/\/([^/?#:\s]+)/i.exec(String(lien || ''));
   if (!m) return null;
-  const hote = m[1].toLowerCase().replace(/\.$/, '');
-  const t = SF_SOURCES_DOMAINES.find(([d]) => hote === d || hote.endsWith('.' + d));
+  const t = SF_SOURCES_DOMAINES.find(([d]) => sfHoteEst(m[1], d));
   return t && TI_BIENS.SOURCES.includes(t[1]) ? t[1] : null;
 }
 
@@ -3911,7 +3914,7 @@ function sfAnnonceVille(brut) {
   return v.length >= 2 ? v : null;
 }
 
-// Tous les couples ville + code postal d'un texte, le motif le plus sûr d'abord.
+// Tous les couples ville + code postal d'un texte, dans l'ordre où ils y figurent.
 function sfAnnonceLieux(texte) {
   const L = SF_ANNONCE_LETTRES, M = SF_ANNONCE_MAJ;
   const connecteurs = '(?:sur|sous|de|du|des|en|le|la|les|lès|aux?)';
@@ -3921,44 +3924,57 @@ function sfAnnonceLieux(texte) {
      (v=113, libellés de Leboncoin). */
   const esp = '[ \\t\u00a0\u202f]+';
   const motifs = [
-    // « Lyon 4ème (69004) », « Lyon 6E (69006) », « Saint-Étienne (42000) »
-    new RegExp(`([${M}][${L} ]{0,40}?)\\s*(?:\\d{1,2}\\s*(?:er|ER|ème|ÈME|eme|EME|e|E)(?![${L}])\\s*(?:[Aa]rr(?:ondissement|\\.)?\\s*)?)?\\(\\s*(\\d{5})\\s*\\)`, 'g'),
+    // « Lyon 4ème (69004) », « Saint-Étienne (42000) »
+    new RegExp(`([${M}][${L} ]{0,40}?)\\s*(?:\\d{1,2}\\s*(?:er|e|ème|eme)\\b\\s*)?\\(\\s*(\\d{5})\\s*\\)`, 'g'),
     // « 69004 Lyon »
     new RegExp(`(?:^|[\\s,–—])(\\d{5})${esp}(${nom})`, 'gm'),
     // « Lyon 69007 » — mais pas « Prix 95000 € » : un nombre suivi de l'euro est un montant
     new RegExp(`(${nom})${esp}(\\d{5})\\b(?![\\s\\u00a0\\u202f]*(?:€|euros?))`, 'g'),
   ];
-  const lieux = [];
+  // Un code postal ne se lit qu'une fois : « Agence Exemple 75017 Paris » nomme Paris.
+  const lieux = new Map();
   for (let i = 0; i < motifs.length; i++) {
     for (const m of texte.matchAll(motifs[i])) {
       const [ville, cp] = i === 1 ? [m[2], m[1]] : [m[1], m[2]];
       const v = sfAnnonceVille(ville);
-      if (v && SF_CP_VALIDE.test(cp)) lieux.push({ ville: v, code_postal: cp });
+      const pos = m.index + m[0].lastIndexOf(cp);
+      if (v && SF_CP_VALIDE.test(cp) && !lieux.has(pos)) lieux.set(pos, { ville: v, code_postal: cp, pos });
     }
   }
-  return lieux;
+  return [...lieux.values(), ...sfAnnonceArrondissements(texte)].sort((x, y) => x.pos - y.pos);
 }
 
+/* La ville du BIEN est la première que l'annonce nomme : une agence donne aussi
+   son adresse, plus bas, et « Lagny-sur-Marne 77400 » perdait contre « Paris
+   (75008) », mieux écrit (v=113). */
 function sfAnnonceLieu(texte) {
   const lieux = sfAnnonceLieux(texte);
-  if (!lieux.length) return sfAnnonceArrondissement(texte) || { ville: null, code_postal: null };
-  const { ville, code_postal } = lieux[0];
-  return { ville: sfAnnonceSansQuartier(ville, code_postal, lieux.map(l => l.ville)), code_postal };
+  if (!lieux.length) return { ville: null, code_postal: null };
+  const l = lieux.find(x => sfCpPlusPrecis(x.code_postal, lieux[0].code_postal)) || lieux[0];
+  return { ville: sfAnnonceSansQuartier(l.ville, l.code_postal, lieux.filter(x => x.code_postal === l.code_postal).map(x => x.ville)), code_postal: l.code_postal };
 }
 
-// Paris, Lyon et Marseille : le code postal d'un arrondissement, et l'inverse.
+// Paris, Lyon et Marseille : l'arrondissement donne le code postal, et l'inverse.
 const SF_ARRONDISSEMENTS = { Paris: ['750', 20], Lyon: ['6900', 9], Marseille: ['130', 16] };
-const sfCpArrondissement = (ville, n) => {
-  const [debut, combien] = SF_ARRONDISSEMENTS[ville];
-  return n >= 1 && n <= combien ? debut + String(n).padStart(5 - debut.length, '0') : null;
-};
-// « Paris 10E », « Lyon 7ème » sans code postal : l'arrondissement le donne.
-function sfAnnonceArrondissement(texte) {
-  const m = /\b(Paris|Lyon|Marseille)[ \u00a0\u202f]+(\d{1,2})[ \u00a0\u202f]*(?:er|[eè]me|e)(?![a-zà-ÿ])/i.exec(texte);
-  if (!m) return null;
-  const ville = m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase();
-  const code_postal = sfCpArrondissement(ville, parseInt(m[2], 10));
-  return code_postal ? { ville, code_postal } : null;
+function sfVilleArrondissement(cp) {
+  return Object.keys(SF_ARRONDISSEMENTS).find(v => {
+    const [debut, combien] = SF_ARRONDISSEMENTS[v], n = Number(cp.slice(debut.length));
+    return cp.startsWith(debut) && n >= 1 && n <= combien;
+  });
+}
+// « Lyon (69000) » désigne toute la ville : un arrondissement, dit ailleurs, est plus précis.
+const sfCpPlusPrecis = (cp, que) => !!sfVilleArrondissement(cp) && que === cp.slice(0, 2) + '000';
+
+/* « Paris 10E », « Lyon 7ème » sans code postal. Pas « Lyon 3ème étage », ni
+   « proche Paris 19e », « à 5 min de Paris 19e » : le bien est ailleurs. */
+function sfAnnonceArrondissements(texte) {
+  const re = /\b(Paris|Lyon|Marseille)[ \u00a0\u202f]+(\d{1,2})[ \u00a0\u202f]*(?:er|[eè]me|e)(?![a-zà-ÿ]|[ \u00a0\u202f]*[ée]tage)/gi;
+  const VOISIN = /\b(?:proche|pres|limites?|limitrophe|portes?|minutes?|mn|min|metro|acces|direction|vers|entre)(?: [a-z0-9]+){0,2}$/;
+  return [...texte.matchAll(re)].map(m => {
+    const ville = m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase(), [debut] = SF_ARRONDISSEMENTS[ville];
+    const cp = debut + String(parseInt(m[2], 10)).padStart(5 - debut.length, '0');
+    return { ville, code_postal: cp, pos: m.index, voisin: VOISIN.test(tiNormTexte(texte.slice(Math.max(0, m.index - 30), m.index))) };
+  }).filter(l => !l.voisin && sfVilleArrondissement(l.code_postal) === l.ville);
 }
 
 /* LE QUARTIER DEVANT LA VILLE (v=113) : SeLoger et Logic-Immo titrent « Mairie
@@ -3977,27 +3993,29 @@ function sfFinDeVille(ville, fin) {
   return null;
 }
 function sfAnnonceSansQuartier(ville, cp, autres) {
-  const grande = Object.keys(SF_ARRONDISSEMENTS).find(g =>
-    Array.from({ length: SF_ARRONDISSEMENTS[g][1] }, (_, i) => sfCpArrondissement(g, i + 1)).includes(cp));
-  for (const a of [grande, ...[...autres].sort((x, y) => y.length - x.length)]) {
+  for (const a of [sfVilleArrondissement(cp), ...[...autres].sort((x, y) => y.length - x.length)]) {
     const v = a && sfFinDeVille(ville, a);
     if (v) return v;
   }
   return ville;
 }
 
+// Le PREMIER type que l'annonce dit : « 4 pièces… un studio indépendant peut se
+// créer » n'est pas un studio (v=113).
 function sfAnnonceType(texte) {
   const t = String(texte || '');
   const vers = n => n >= 4 ? 'T4+' : 'T' + n;
-  let type = null;
-  if (/\bstudios?\b/i.test(t)) type = 'Studio';
-  else if (/\bimmeuble\s+(?:de\s+rapport|entier)\b|\bvente\s+(?:d['’]un\s+)?immeuble\b/i.test(t)) type = 'Immeuble';
-  else {
-    const m = /\b(\d{1,2})\s*pi[eè]ces?\b/i.exec(t) || /\b[TF]\s?(\d)\b/.exec(t) || /\btype\s+(\d)\b/i.exec(t);
-    const n = m ? parseInt(m[1], 10) : 0;
-    if (n >= 1 && n <= 20) type = vers(n);
-    else if (/^\s*(?:vente\s+(?:d['’]une?\s+)?)?(?:parking|garage|box|place\s+de\s+(?:parking|stationnement))\b/im.test(t)) type = 'Parking';
-  }
+  const trouves = [];
+  const noter = (re, type) => { const m = re.exec(t); if (m && type(m)) trouves.push([m.index, type(m)]); };
+  const pieces = m => { const n = parseInt(m[1], 10); return n >= 1 && n <= 20 ? vers(n) : null; };
+  noter(/\bstudios?\b/i, () => 'Studio');
+  noter(/\bimmeuble\s+(?:de\s+rapport|entier)\b|\bvente\s+(?:d['’]un\s+)?immeuble\b/i, () => 'Immeuble');
+  noter(/\b(\d{1,2})\s*pi[eè]ces?\b/i, pieces);
+  noter(/\b[TF]\s?(\d)\b/, pieces);
+  noter(/\btype\s+(\d)\b/i, pieces);
+  // Un garage est souvent l'annexe d'un logement : lui seul, et en tête de ligne.
+  if (!trouves.length) noter(/^\s*(?:vente\s+(?:d['’]une?\s+)?)?(?:parking|garage|box|place\s+de\s+(?:parking|stationnement))\b/im, () => 'Parking');
+  const type = trouves.sort((a, b) => a[0] - b[0])[0]?.[1];
   return type && TI_BIENS.TYPES.includes(type) ? type : null;
 }
 
@@ -4024,7 +4042,9 @@ function sfAnnonceSurface(texte) {
 }
 
 // Les montants en euros, chacun avec ce qui le précède et ce qui le suit.
-function sfAnnonceMontants(texte) {
+function sfAnnonceMontants(brut) {
+  // « 198 000 €3 000 €/m² », collés sur la page : deux montants, pas un seul (v=113).
+  const texte = brut.replace(/€(?=\d)/g, '€ ');
   const re = /(^|[^\d.,])(\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+)(?:,(\d{1,2}))?[ \u00a0\u202f]*(?:€|euros?\b|eur\b)/gi;
   const liste = [];
   let fin = 0;
@@ -4051,7 +4071,16 @@ const SF_ANNONCE_MOTS = [
   ['notaire', /\bfrais (?:de |d )?(?:notaire|acquisition)\b/g],
   ['projet', /\b(?:total|cout|budget|montant)(?: total)?(?: d[ue])?(?: votre| l)? ?(?:projet|acquisition|operation|financement)\b|\bcout total\b|\b(?:apport|mensualites?|emprunt(?:er|e)?|montant du pret|capacite d achat)\b/g],
 ];
+// Ce qui présente le bien : sa surface, ses pièces, son code postal.
+const SF_ANNONCE_BIEN = /^[\s\S]*(?:\d\s*(?:m²|m2\b|pi[eè]ces?\b)|\b\d{5}\b)/i;
 function sfAnnonceNature(avant) {
+  /* « Simuler mes mensualités » au menu, PUIS le bien et son prix : passé la
+     présentation du bien, un mot de crédit ne dit plus rien du montant (v=113). */
+  const credit = n => n === 'notaire' || n === 'projet';
+  const nature = sfAnnonceMotProche(avant);
+  return credit(nature) && !credit(sfAnnonceMotProche(avant.replace(SF_ANNONCE_BIEN, ' '))) ? null : nature;
+}
+function sfAnnonceMotProche(avant) {
   /* ⚠️ « Charges comprises », « hors charges », « CC », « HC » qualifient un
      LOYER : ils ne désignent pas des charges. Sans les ôter, « loyer 650 €
      charges comprises, soit 600 € hors charges » faisait de 600 € des charges
@@ -4082,10 +4111,20 @@ function sfAnnoncePeriode(m) {
 
 /* LES ANNONCES VOISINES (v=112). Une page copiée en entier montre aussi des
    « annonces similaires », avec leurs prix : le plus grand gagnait (415 000 €
-   pour un bien à 299 000 €, page simulée). La lecture s'arrête à leur titre.
+   pour un bien à 312 000 €, page simulée). La lecture s'arrête à leur titre.
    ⚠️ Le même intitulé figure parfois au MENU, tout en haut : on ne coupe
-   qu'après un prix, ou après un vrai morceau de texte. */
-const SF_ANNONCE_VOISINES = /^(?=.{6,90}$).*(?:\b(?:annonces?|biens?|logements?|maisons?|appartements?)\s+(?:similaires?|comparables?|recommandée?s?|équivalente?s?)|vous\s+(?:aimerez|pourriez\s+aimer)|pourraient\s+vous\s+(?:intéresser|plaire)|\b(?:autres|dernières)\s+(?:annonces|biens)\b|également\s+(?:consulté|vu|aimé))/i;
+   qu'après un prix, ou après un vrai morceau de texte. « Voir les autres
+   annonces de l'agence » est un lien, pas un intitulé. */
+const SF_ANNONCE_VOISINES = new RegExp('^(?=.{6,90}$)(?!(?:re)?voir\\s(?!aussi)).*(?:' + [
+  '\\b(?:annonces?|biens?|logements?|maisons?|appartements?)\\s+(?:similaires?|comparables?|recommandée?s?|équivalente?s?)',
+  // Leboncoin : « Ces annonces peuvent vous intéresser » ; SeLoger : « Plus d'annonces à proximité » (v=113).
+  '(?:peuvent|pourraient|susceptibles\\s+de)\\s+(?:aussi\\s+|également\\s+)?vous\\s+(?:intéresser|plaire)',
+  '\\b(?:annonces|biens|logements)\\s+(?:supplémentaires\\s+)?(?:à\\s+proximité|dans\\s+le\\s+même\\s+(?:quartier|secteur))',
+  'vous\\s+(?:aimerez|pourriez\\s+(?:aussi\\s+|également\\s+)?aimer)',
+  '\\b(?:autres|dernières)\\s+(?:annonces|biens)\\b',
+  'également\\s+(?:consulté|vu|aimé)',
+  '^(?:à\\s+)?voir\\s+aussi\\b',
+].join('|') + ')', 'i');
 function sfAnnonceSansVoisines(texte) {
   let pos = 0;
   for (const ligne of texte.split('\n')) {
@@ -4118,17 +4157,18 @@ function sfAnnonceLire(texte) {
 }
 
 // Avec les prix possibles : la lecture d'une page entière refuse un prix ambigu.
-function sfAnnonceLireDetail(texte) {
+// `surface` : celle du titre ou des données de la page, quand on la connaît.
+function sfAnnonceLireDetail(texte, surface) {
   const t = sfAnnonceSansVoisines(String(texte || '').slice(0, 20000));
   const r = { prix_affiche: null, surface_m2: null, type_bien: null, ville: null, code_postal: null,
               loyer_en_etat: null, charges_annuelles: null, taxe_annuelle: null, frais_agence: null,
               lien_annonce: null, source: null };
   if (!t.trim()) return { r, prix: [] };
 
-  const prix = [], notaire = [];
+  const prix = [], notaire = [], auM2 = [];
   for (const m of sfAnnonceMontants(t)) {
     // Un prix au mètre carré n'est ni un prix ni une charge.
-    if (/^\s*(?:\/|par|le)\s*m(?:²|2|\b)/i.test(m.apres) || /\b(prix|€)\s*(?:au|du|par)?\s*m(?:²|2)\s*:?\s*$/i.test(m.avant)) continue;
+    if (/^\s*(?:\/|par|le)\s*m(?:²|2|\b)/i.test(m.apres) || /\b(prix|€)\s*(?:au|du|par)?\s*m(?:²|2)\s*:?\s*$/i.test(m.avant)) { auM2.push(m.valeur); continue; }
     const nature = sfAnnonceNature(m.avant);
     const periode = sfAnnoncePeriode(m);
     if (nature === 'taxe' && r.taxe_annuelle == null) r.taxe_annuelle = periode === 'mois' ? m.valeur * 12 : m.valeur;
@@ -4151,10 +4191,15 @@ function sfAnnonceLireDetail(texte) {
   // Un total « prix + frais de notaire » se reconnaît à son compte, même sans intitulé.
   const seuls = prix.filter(p => !prix.some(q => notaire.some(n => Math.abs(q.v + n - p.v) <= 1)));
   const libelles = seuls.filter(p => p.libelle && p.v >= 1000);
-  const candidats = libelles.length ? libelles : seuls.filter(p => p.v >= 10000);
+  /* Le prix au m², affiché à côté du prix, dit lequel est le bon : un prêt
+     « jusqu'à 30 000 euros », le prix d'un garage n'ont pas ce rapport à la
+     surface (v=113). Le premier de la page qui s'accorde, à l'arrondi près. */
+  r.surface_m2 = sfAnnonceSurface(t);
+  const m2 = surface || r.surface_m2;
+  const confirme = m2 && seuls.find(p => p.v >= 10000 && !p.horsHonoraires && auM2.some(u => Math.abs(p.v / m2 / u - 1) < 0.015));
+  const candidats = confirme ? [confirme] : libelles.length ? libelles : seuls.filter(p => p.v >= 10000);
   if (candidats.length) r.prix_affiche = Math.max(...candidats.map(p => p.v));
 
-  r.surface_m2 = sfAnnonceSurface(t);
   r.type_bien = sfAnnonceType(t);
   Object.assign(r, sfAnnonceLieu(t));
   const lien = /https?:\/\/[^\s<>"'`]+/i.exec(t);
@@ -4208,11 +4253,20 @@ function sfPaquetDepuisTexte(texte) {
 
 /* L'adresse de l'annonce, propre : sans ancre, et sans ses paramètres quand le
    chemin suffit à la désigner. Sinon on garde les paramètres (certaines
-   annonces n'ont que « ?ad=987654 »), moins ceux du suivi publicitaire. */
+   annonces n'ont que « ?ad=987654 »), moins ceux du suivi publicitaire et ceux
+   qui appartiennent à l'utilisateur : un lien d'alerte porte son jeton, parfois
+   son adresse, et ce lien reste sur la fiche (v=113). */
+const SF_LIEN_DESIGNE = /^(?:id|ad|ref|reference|annonce|id_?(?:annonce|bien|ad))$/i;
+const SF_LIEN_PERSONNEL = /token|jeton|session|^sid$|auth|secret|sign|mail|user|utilisateur|login|compte|account|pass|jwt|uid$/i;
+function sfPaquetParamPersonnel(x) {
+  const [nom, valeur = ''] = x.split('=');
+  if (SF_LIEN_DESIGNE.test(nom)) return false;
+  return SF_LIEN_PERSONNEL.test(nom) || /@|%40/i.test(valeur) || /^(?=.*\d)(?=.*[a-z])[\w-]{24,}$/i.test(valeur);
+}
 function sfPaquetLien(p) {
   const [base, params = ''] = p.adresse.split('#')[0].split('?');
   if (/\d{4}/.test(base.replace(/^https?:\/\/[^/]+/i, ''))) return base;
-  const utiles = params.split('&').filter(x => x && !/^(?:utm_|gclid|fbclid|msclkid|at_|xtor)/i.test(x));
+  const utiles = params.split('&').filter(x => x && !/^(?:utm_|gclid|fbclid|msclkid|at_|xtor)/i.test(x) && !sfPaquetParamPersonnel(x));
   return base + (utiles.length ? '?' + utiles.join('&') : '');
 }
 
@@ -4226,7 +4280,10 @@ function sfPaquetEnteteAJour(p) {
   if (!dit || dit === vu) return true;
   const fin = c => c.split('/').pop().replace(/\.[a-z]+$/, '');
   if (fin(dit) === fin(vu)) return true;
-  const ids = c => c.match(/\d{5,}/g) || [];
+  /* L'identifiant de l'annonce : six chiffres et plus, ou un segment en lettres et
+     chiffres. ⚠️ Cinq chiffres sont un CODE POSTAL : deux annonces de la même ville
+     passaient pour la même, et le prix de la précédente avec (v=113). */
+  const ids = c => [...(c.match(/\d{6,}/g) || []), ...c.split(/[/.]/).filter(x => /^(?=.*\d)(?=.*[a-z])[a-z\d]{8,}$/.test(x))];
   if (ids(dit).some(i => ids(vu).includes(i))) return true;
   /* Deux adresses pour la même annonce (identifiants en lettres, site du même
      groupe) : le titre qui voyage avec les données est celui de l'onglet (v=113). */
@@ -4238,8 +4295,16 @@ function sfPaquetEnteteAJour(p) {
    liste, ou sur une annonce ouverte par-dessus elle, remplissait la fiche avec
    le premier bien venu. Les formes relevées sur les titres des portails. */
 const SF_TITRE_LISTE = /\b\d[\d\s.]*\d\s(?:annonces|biens|résultats)\b|\btoutes les annonces\b|^\s*(?:\d[\d\s.]*\d\s)?(?:achat\s|vente\s)?(?:appartements|maisons|immobiliers)\s(?!.*\bde\s+rapport\b)|\b(?:properties|apartments|houses)\b.*\bfor sale\b|^\s*ventes\s+(?:immobilières|appartements|maisons)\b|\s-\spage\s\d+\s*$/i;
+// Leurs adresses, quand le titre ne le dit pas (« Achat appartement Lyon 1er »).
+const SF_CHEMINS_LISTE = [
+  ['seloger.com', /^\/(?:recherche|immobilier)\//i], ['bienici.com', /^\/(?:recherche|immobilier)\//i],
+  ['leboncoin.fr', /^\/(?:recherche|c|cl|ck)(?:\/|$)/i], ['pap.fr', /^\/annonce\//i],
+  ['meilleursagents.com', /^\/annonces\/achat\/(?!\d+\/?$)/i],
+];
 function sfPaquetEstListe(p) {
-  return p.selection.length < 40 && SF_TITRE_LISTE.test(p.titre);
+  if (p.selection.length >= 40) return false;
+  const [, hote = '', chemin = ''] = /^https?:\/\/([^/?#:]+)[^/?#]*([^?#]*)/i.exec(p.adresse) || [];
+  return SF_TITRE_LISTE.test(p.titre) || SF_CHEMINS_LISTE.some(([d, re]) => sfHoteEst(hote, d) && re.test(chemin));
 }
 
 // Ce qui, dans les données structurées, ne parle pas du bien : l'agence (elle a
@@ -4250,7 +4315,7 @@ const SF_JSONLD_HORS_CLE = /^(?:seller|offeredBy|provider|author|creator|publish
 function sfJsonLdLire(blocs) {
   const vus = { noms: [], prix: [], surfaces: [], pieces: [], villes: [], cps: [] };
   const noter = (cle, v) => { if (v != null && v !== '' && !vus[cle].includes(v)) vus[cle].push(v); };
-  // « 299000 », « 149000.00 », « 45 m² », { value: 114.95 } : un nombre, dans ses bornes.
+  // « 312000 », « 149000.00 », « 45 m² », { value: 118.4 } : un nombre, dans ses bornes.
   const nombre = (v, min, max) => {
     const brut = v && typeof v === 'object' ? v.value : v;
     const n = typeof brut === 'number' ? brut : sfLireNombre(String(brut ?? '').replace(/\s*(?:m²|m2|eur)\s*$/i, ''));
@@ -4284,7 +4349,7 @@ function sfPaquetVille(brut) {
 }
 
 /* Le titre de l'annonce, sans « Achat », ni prix, ni nom du portail : « Maison 6
-   pièces 115 m², Villeparisis ». On préfère celui qui nomme la ville. Aucun ne
+   pièces 118 m², Chelles ». On préfère celui qui nomme la ville. Aucun ne
    décrit le bien : null, et la fiche propose le sien (sfnTitrePropose). */
 function sfPaquetTitre(candidats, ville) {
   const propres = candidats.map(c => String(c || '').replace(/\s+/g, ' ')
@@ -4312,12 +4377,13 @@ function sfPaquetLire(p) {
   const titres = [aJour ? p.og.title : '', ...p.h1, p.titre];
   const entetes = titres.join('\n');
   const haut = sfAnnonceLire(entetes);
-  // Un texte sélectionné est ce que l'utilisateur regarde : il remplace la page.
-  const bas = sfAnnonceLireDetail(p.selection.length >= 40 ? p.selection : p.texte);
-
   // Une seule valeur déclarée : elle gagne. Plusieurs : celle que le titre confirme, sinon aucune.
   const seule = (valeurs, confirmee) => valeurs.length === 1 ? valeurs[0]
     : (confirmee != null && valeurs.includes(confirmee) ? confirmee : null);
+  const surface = seule(lie.surfaces, haut.surface_m2) ?? haut.surface_m2;
+  // Un texte sélectionné est ce que l'utilisateur regarde : il remplace la page.
+  const bas = sfAnnonceLireDetail(p.selection.length >= 40 ? p.selection : p.texte, surface);
+
   // Un prix lu dans le texte doit être le seul de la page, hors honoraires mis à part.
   const uniques = l => [...new Set(l.map(x => x.v))];
   const prixTexte = uniques(bas.prix).length > 1 ? uniques(bas.prix.filter(x => !x.horsHonoraires)) : uniques(bas.prix);
@@ -4326,7 +4392,7 @@ function sfPaquetLire(p) {
   const objet = [p.titre, p.adresse].join(' ');   // une location n'a pas de prix d'achat
   const location = /\b(?:location|louer)\b/i.test(objet) && !/\b(?:vente|vendre|achat)\b/i.test(objet);
   r.prix_affiche = location ? null : seule(lie.prix, haut.prix_affiche) ?? haut.prix_affiche ?? (prixTexte.length === 1 ? prixTexte[0] : null);
-  r.surface_m2 = seule(lie.surfaces, haut.surface_m2) ?? haut.surface_m2 ?? bas.r.surface_m2;
+  r.surface_m2 = surface ?? bas.r.surface_m2;
   const pieces = seule(lie.pieces, null);
   r.type_bien = haut.type_bien ?? (pieces ? sfAnnonceType(`${Math.floor(pieces)} pièces`) : null) ?? bas.r.type_bien;
   /* La ville et le code postal vont ENSEMBLE : la ville de l'un avec le code de
@@ -4335,8 +4401,10 @@ function sfPaquetLire(p) {
   const lieu = { ville: null, code_postal: null };
   for (const l of [{ ville: seule(lie.villes, haut.ville), code_postal: seule(lie.cps, haut.code_postal) }, haut, bas.r]) {
     const memeVille = !lieu.ville || !l.ville || tiNormTexte(l.ville) === tiNormTexte(lieu.ville);
-    const memeCp = !lieu.code_postal || !l.code_postal || l.code_postal === lieu.code_postal;
+    const precis = lieu.code_postal && l.code_postal && sfCpPlusPrecis(l.code_postal, lieu.code_postal);
+    const memeCp = !lieu.code_postal || !l.code_postal || l.code_postal === lieu.code_postal || precis;
     if (!memeVille || !memeCp) continue;
+    if (precis) lieu.code_postal = l.code_postal;
     lieu.ville ??= l.ville; lieu.code_postal ??= l.code_postal;
   }
   // La même ville, dite sans son quartier par le texte ou par l'adresse de la page.

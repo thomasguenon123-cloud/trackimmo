@@ -8,30 +8,32 @@
 export const PIEGE = '"><img src=x onerror="window.__xss=(window.__xss||0)+1">';
 
 const HOTE = 'https://www.bienici.com';
-const CHEMIN = '/annonce/vente/villeparisis/maison/6pieces/agence-exemple-14349560';
+const CHEMIN = '/annonce/vente/chelles/maison/6pieces/agence-exemple-10000001';
 
 /* Des annonces voisines, sous le bien : un autre prix, plus élevé, une autre
    ville, et « à la charge du vendeur », qui n'est pas une charge. */
 const SIMILAIRES = `<section><h2>Annonces similaires</h2>
   <article><p>Maison 7 pièces 160 m²</p><p>Meaux (77100)</p><p>415 000 €</p><p>Honoraires à la charge du vendeur</p><p>275 000 €</p></article>
   <article><p>Maison 4 pièces 80 m²</p><p>Claye-Souilly (77410)</p><p>Charges de copropriété : 4 800 €/an</p><p>Taxe foncière : 2 900 €</p></article></section>`;
+// Le même bloc, sous l'intitulé que lui donne chaque portail.
+const voisines = intitule => SIMILAIRES.replace('Annonces similaires', intitule);
 const PHOTOS = [1, 2, 3].map(i => `<img src="/photos/${i}.png" width="400" height="300" alt="">`).join('')
   + '<img src="/photos/logo.png" width="40" height="40" alt="">';
 
 // Deux blocs JSON-LD : le premier n'a qu'un nom, le second la ville et le code postal.
 const DEUX_BLOCS = [
-  { '@context': 'http://schema.org', '@type': 'Product', name: 'Achat maison 6 pièces 115 m², Villeparisis - 299 000 €',
-    offers: { '@type': 'Offer', priceSpecification: { '@type': 'PriceSpecification', priceCurrency: 'EUR', valueAddedTaxIncluded: true, price: 299000 } } },
-  { '@context': 'http://schema.org', '@type': 'Accommodation', address: { '@type': 'PostalAddress', addressLocality: 'Villeparisis', postalCode: '77270' },
-    numberOfRooms: 6, floorSize: { '@type': 'QuantitativeValue', value: 114.95, unitCode: 'MTK' } },
+  { '@context': 'http://schema.org', '@type': 'Product', name: 'Achat maison 6 pièces 118 m², Chelles - 312 000 €',
+    offers: { '@type': 'Offer', priceSpecification: { '@type': 'PriceSpecification', priceCurrency: 'EUR', valueAddedTaxIncluded: true, price: 312000 } } },
+  { '@context': 'http://schema.org', '@type': 'Accommodation', address: { '@type': 'PostalAddress', addressLocality: 'Chelles', postalCode: '77500' },
+    numberOfRooms: 6, floorSize: { '@type': 'QuantitativeValue', value: 118.4, unitCode: 'MTK' } },
 ];
 const CORPS = `<nav><a>Acheter</a> <a>Annonces similaires</a> <a>Se connecter</a></nav>
   <h1>La clé API n'est pas valide.</h1>
-  <h1>Achat maison 6 pièces 115 m²<br>77270 Villeparisis (Normandie - Niémen)</h1>
-  <p>299 000 €</p><p>2 601 €/m²</p>${PHOTOS}
+  <h1>Achat maison 6 pièces 118 m²<br>77500 Chelles (Quartier Exemple)</h1>
+  <p>312 000 €</p><p>2 635 €/m²</p>${PHOTOS}
   <h2>Descriptif</h2><p>Maison familiale, séjour de 32 m², jardin de 210 m². Garage.</p>
   <p>Honoraires à la charge du vendeur.</p>
-  <p>Charges de copropriété : 919 € par an</p>`;
+  <p>Charges de copropriété : 940 € par an</p>`;
 
 const page = ({ titre, tete = '', jsonld = [], corps }) => `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${titre}</title>
   ${tete}${jsonld.map(b => `<script type="application/ld+json">${typeof b === 'string' ? b : JSON.stringify(b)}</script>`).join('')}</head>
@@ -39,9 +41,9 @@ const page = ({ titre, tete = '', jsonld = [], corps }) => `<!doctype html><html
 const tete = (chemin, titre) => `<link rel="canonical" href="${HOTE}${chemin}"><meta property="og:title" content="${titre}">
   <meta property="og:url" content="${HOTE}${chemin}"><meta property="og:image" content="${HOTE}/photos/1.png">`;
 
-const TITRE = 'Achat maison 6 pièces 115 m², Villeparisis - 299 000 €';
-const COMPLET = { 'f-titre': 'Maison 6 pièces 115 m², Villeparisis', 'f-ville': 'Villeparisis', 'f-cp': '77270', 'f-type': 'T4+',
-  'f-surface': '114,95', 'f-prix': '299 000', 'f-copro': '919', 'f-source': "Bien'ici", 'f-lien': HOTE + CHEMIN, 'f-balise': 'Veille' };
+const TITRE = 'Achat maison 6 pièces 118 m², Chelles - 312 000 €';
+const COMPLET = { 'f-titre': 'Maison 6 pièces 118 m², Chelles', 'f-ville': 'Chelles', 'f-cp': '77500', 'f-type': 'T4+',
+  'f-surface': '118,4', 'f-prix': '312 000', 'f-copro': '940', 'f-source': "Bien'ici", 'f-lien': HOTE + CHEMIN, 'f-balise': 'Veille' };
 const INTERDITS = ['415 000', '275 000', '4 800', '2 900', 'Meaux', '77100', 'clé API'];
 const VRAIE = page({ titre: TITRE, tete: tete(CHEMIN, TITRE), jsonld: DEUX_BLOCS, corps: CORPS + SIMILAIRES });
 
@@ -88,7 +90,7 @@ export const CAS = {
   'seloger-titre': { url: 'https://www.seloger.com/annonce/26ZZ00EXEMPL', photos: 'refusees', voie: 'direct',
     html: page({ titre: 'Appartement à vendre T2/F2 47.25 m² 189000 € Les Tilleuls - Gare Pantin (93500)', corps: `<h1>Appartement à vendre</h1>
       <p>189 000 €</p><p>4 000 €/m²</p><p>À partir de 1 030 €/mois</p><p>2 pièces</p><p>1 chambre</p><p>47,25 m²</p><p>Les Tilleuls - Gare, Pantin (93500)</p>
-      <h2>Prix</h2><p>Prix du bien</p><p>189 000 €</p><p>Frais de notaire estimés (8%)</p><p>15 120 €</p><p>Total du projet</p><p>204 120 €</p>${SIMILAIRES}` }),
+      <h2>Prix</h2><p>Prix du bien</p><p>189 000 €</p><p>Frais de notaire estimés (8%)</p><p>15 120 €</p><p>Total du projet</p><p>204 120 €</p>${voisines("Plus d'annonces à proximité")}` }),
     attendu: { 'f-titre': 'Appartement T2/F2 47,25 m²', 'f-ville': 'Pantin', 'f-cp': '93500', 'f-type': 'T2', 'f-surface': '47,25', 'f-prix': '189 000',
       'f-source': 'SeLoger', 'f-lien': 'https://www.seloger.com/annonce/26ZZ00EXEMPL', 'f-balise': 'Veille' }, interdits: ['204 120', '15 120', 'Tilleuls', '415 000', 'Meaux'] },
   // SeLoger encore : un titre qui ne dit rien, tout est dans le texte ; honoraires à l'acquéreur.
@@ -96,14 +98,15 @@ export const CAS = {
     html: page({ titre: 'Petites annonces immobilières', corps: `<h1>Appartement à vendre</h1><p>490 000 €</p><p>4 pièces</p><p>1 chambre</p><p>78,25 m²</p>
       <p>Les Moulins, Clichy (92110)</p><p>Prix hors honoraires : 470 000 €</p><p>Honoraires : 20 000 €</p><p>Frais de notaire estimés (8%)</p><p>39 200 €</p><p>Coût total</p><p>529 200 €</p>` }),
     attendu: { 'f-ville': 'Clichy', 'f-cp': '92110', 'f-type': 'T4+', 'f-surface': '78,25', 'f-prix': '490 000', 'f-agence': '20 000', 'f-source': 'SeLoger' }, interdits: ['529 200', '39 200', '470 000'] },
-  // Leboncoin : le code postal APRÈS la ville et « Frais » à la ligne suivante ;
-  // le prix n'est que dans le texte.
+  // Leboncoin : le code postal APRÈS la ville et « Frais » à la ligne suivante ; le
+  // prix n'est que dans le texte, à côté de celui du garage ; un agent d'une autre ville signe la description ;
+  // les voisines s'annoncent par « Ces annonces peuvent vous intéresser ».
   'leboncoin': { url: 'https://www.leboncoin.fr/ad/ventes_immobilieres/1000000001', photos: 'lisibles', voie: 'direct',
     html: page({ titre: 'Appartement 4 pièces 88 m² - Ventes immobilières', corps: `<main><h1>Appartement 4 pièces 88 m²</h1><p>246 400 €</p><p>2 800 € par mètres carrés</p>
       <p>Lagny-sur-Marne 77400</p><p>Frais de notaire estimés</p><p>19 712 €</p><p>Montant total du projet</p><p>266 112 €</p><h2>Charges futures du bien</h2>
-      <p>Taxe foncière</p><p>1 650 € par an</p><p>Charges annuelles de copropriété</p><p>2 400 € par an</p></main>` }),
+      <p>Taxe foncière</p><p>1 650 € par an</p><p>Charges annuelles de copropriété</p><p>2 400 € par an</p><p>Un studio indépendant peut se créer. Prix du garage en sus : 15 000 €. Agent Exemple, Paris (75008)</p>${voisines('Ces annonces peuvent vous intéresser')}</main>` }),
     attendu: { 'f-titre': 'Appartement 4 pièces 88 m²', 'f-ville': 'Lagny-sur-Marne', 'f-cp': '77400', 'f-type': 'T4+', 'f-surface': '88', 'f-prix': '246 400',
-      'f-copro': '2 400', 'f-taxe': '1 650', 'f-source': 'LeBonCoin' }, interdits: ['266 112', '19 712', 'Frais'] },
+      'f-copro': '2 400', 'f-taxe': '1 650', 'f-source': 'LeBonCoin' }, interdits: ['266 112', '19 712', '15 000', 'Frais', '415 000', 'Paris', '75008', 'Studio'] },
   // PAP : l'arrondissement en capitale, le point des milliers, « Prix + Frais de notaire ».
   'pap-arrondissement': { url: 'https://www.pap.fr/annonces/appartement-lyon-6e-69006-r100000001', photos: 'lisibles', voie: 'direct',
     html: page({ titre: 'Vente appartement 3 pièces 58 m² Lyon 6E (69006) - 58 m² - 265.000 €', corps: `<h1>Vente appartement 3 pièces 58 m² Lyon 6E (69006)</h1><p>265.000 €</p>
@@ -116,10 +119,17 @@ export const CAS = {
       <p>Frais de notaire estimés (8%) 13 720 €</p><p>Mensualité estimée à 930 €/mois</p><p>Charges de copropriété prévisionnelles 2024 : 2 760 euros par an.</p>` }),
     attendu: { 'f-titre': 'Appartement 3 pièces 58 m²', 'f-ville': "Saint-Cyr-l'École", 'f-cp': '78210', 'f-type': 'T3', 'f-surface': '58', 'f-prix': '171 500',
       'f-copro': '2 760', 'f-source': 'Logic-Immo' }, interdits: ['Jean Exemple', '13 720', '930'] },
-  // Jinka : « 1 pièce 27 m² » — la pièce n'est pas une annexe.
-  'jinka': { url: 'https://www.jinka.fr/ad/00000000-aaaa-bbbb-cccc-0123456789ab', photos: 'refusees', voie: 'direct',
+  // Rien sur la page ne dit où finit le quartier : le service des communes tranche.
+  'quartier-inconnu': { url: 'https://www.seloger.com/annonce/26ZZ03EXEMPL', photos: 'refusees', voie: 'direct', communes: [{ nom: 'Besançon', codesPostaux: ['25000'] }],
+    html: page({ titre: 'Appartement à vendre T4/F4 79 m² 172000 € Les Vignes - Nord Besançon (25000)', corps: '<h1>Appartement à vendre</h1><p>172 000 €</p><p>4 pièces</p><p>79 m²</p>' }),
+    attendu: { 'f-titre': 'Appartement T4/F4 79 m²', 'f-ville': 'Besançon', 'f-cp': '25000', 'f-type': 'T4+', 'f-surface': '79', 'f-prix': '172 000', 'f-source': 'SeLoger' },
+    interdits: ['Vignes', 'Nord', 'à vendre'], sansBilan: true },
+  // Jinka, depuis une alerte : l'adresse porte le jeton de l'utilisateur, il ne va pas
+  // sur la fiche. « 1 pièce 24 m² » : la pièce n'est pas une annexe.
+  'jinka': { url: 'https://www.jinka.fr/alert_result?token=9f8e7d6c5b4a39281706f5e4d3c2b1a0&ad=98765432&utm_source=mail', photos: 'refusees', voie: 'direct',
     html: page({ titre: 'Appartement 1 pièce 24 m² à vendre - Bron (69500) - 94 800 €', corps: '<h1>Appartement 1 pièce 24 m² à vendre</h1><p>94 800 €</p><p>3 950 €/m²</p>' }),
-    attendu: { 'f-titre': 'Appartement 1 pièce 24 m² - Bron', 'f-ville': 'Bron', 'f-cp': '69500', 'f-type': 'T1', 'f-surface': '24', 'f-prix': '94 800', 'f-source': 'Jinka' }, interdits: ['3 950', '€/m²', 'à vendre'] },
+    attendu: { 'f-titre': 'Appartement 1 pièce 24 m² - Bron', 'f-ville': 'Bron', 'f-cp': '69500', 'f-type': 'T1', 'f-surface': '24', 'f-prix': '94 800', 'f-source': 'Jinka',
+      'f-lien': 'https://www.jinka.fr/alert_result?ad=98765432' }, interdits: ['9f8e7d6c', '3 950', '€/m²', 'à vendre'] },
   // Le favori cliqué sur une page de RÉSULTATS : aucun bien n'est « le bien ».
   'page-de-resultats': { url: 'https://www.seloger.com/immobilier/achat/immo-lyon-3eme-69/bien-appartement/type-3-pieces/', photos: 'refusees', voie: 'direct',
     html: page({ titre: '412 annonces appartements 3 pièces ou T3 à vendre Lyon 3ème arrondissement 69003 à partir de 121 000€, Seloger.com', corps: `<h1>Appartements 3 pièces à vendre Lyon 3ème</h1>
@@ -127,5 +137,5 @@ export const CAS = {
     attendu: { 'f-prix': '', 'f-surface': '', 'f-ville': '', 'f-titre': '', 'f-type': '' }, interdits: ['121 000', '275 000', '69003'], bilan: /plusieurs annonces/i },
   // Le favori de la v=111, encore dans la barre : une seule ligne collée. Rien d'inventé, et on propose de le réinstaller.
   'favori-ancien': { url: HOTE + CHEMIN, html: VRAIE, photos: 'lisibles', voie: 'colle', ancien: TITRE,
-    attendu: { 'f-type': 'T4+', 'f-surface': '115', 'f-prix': '299 000', 'f-balise': 'Veille' }, interdits: INTERDITS, bilan: /favori/i },
+    attendu: { 'f-type': 'T4+', 'f-surface': '118', 'f-prix': '312 000', 'f-balise': 'Veille' }, interdits: INTERDITS, bilan: /favori/i },
 };

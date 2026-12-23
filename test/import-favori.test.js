@@ -15,40 +15,40 @@ const path = require('node:path');
 const { charger, injecter, lire } = require('./charger-app');
 
 const lireFichier = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
-const ADRESSE = 'https://www.bienici.com/annonce/vente/villeparisis/maison/agence-14349560';
-const BIEN = { '@type': 'Accommodation', address: { addressLocality: 'Villeparisis', postalCode: '77270' }, numberOfRooms: 6, floorSize: { value: 114.95 } };
-const NOM = { '@type': 'Product', name: 'Achat maison 6 pièces 115 m², Villeparisis - 299 000 €' };
+const ADRESSE = 'https://www.bienici.com/annonce/vente/chelles/maison/agence-10000001';
+const BIEN = { '@type': 'Accommodation', address: { addressLocality: 'Chelles', postalCode: '77500' }, numberOfRooms: 6, floorSize: { value: 118.4 } };
+const NOM = { '@type': 'Product', name: 'Achat maison 6 pièces 118 m², Chelles - 312 000 €' };
 const paquet = (o = {}) => ({ sf: 'annonce', favori: 2, adresse: ADRESSE + '?q=recherche#photos', canonique: ADRESSE, titre: NOM.name, h1: ['La clé API n\'est pas valide.'],
-  og: {}, photos: [], selection: '', texte: '299 000 €\nCharges de copropriété : 919 € par an', ...o, jsonld: (o.jsonld || [NOM, BIEN]).map(b => typeof b === 'string' ? b : JSON.stringify(b)) });
+  og: {}, photos: [], selection: '', texte: '312 000 €\nCharges de copropriété : 940 € par an', ...o, jsonld: (o.jsonld || [NOM, BIEN]).map(b => typeof b === 'string' ? b : JSON.stringify(b)) });
 const app = () => { const c = charger(); c.showNotif = () => {}; return c; };
 const lu = (o, ctx = app()) => JSON.parse(JSON.stringify(ctx.sfPaquetLire(ctx.sfPaquetValide(paquet(o)))));
 const VOISINES = '\nAnnonces similaires\nMaison 7 pièces 160 m²\nMeaux (77100)\n415 000 €\nCharges de copropriété : 4 800 €/an';
 
 test('la vraie annonce de Thomas : dix champs, plus trois', () => {
-  assert.deepEqual(lu(), { prix_affiche: 299000, surface_m2: 114.95, type_bien: 'T4+', ville: 'Villeparisis', code_postal: '77270',
-    loyer_en_etat: null, charges_annuelles: 919, taxe_annuelle: null, frais_agence: null, lien_annonce: ADRESSE, source: "Bien'ici",
-    titre: 'Maison 6 pièces 115 m², Villeparisis', balise: 'Veille' });
+  assert.deepEqual(lu(), { prix_affiche: 312000, surface_m2: 118.4, type_bien: 'T4+', ville: 'Chelles', code_postal: '77500',
+    loyer_en_etat: null, charges_annuelles: 940, taxe_annuelle: null, frais_agence: null, lien_annonce: ADRESSE, source: "Bien'ici",
+    titre: 'Maison 6 pièces 118 m², Chelles', balise: 'Veille' });
 });
 
 test('une annonce voisine n\'entre jamais dans la fiche', () => {
   const r = lu({ texte: paquet().texte + VOISINES });
-  assert.deepEqual([r.prix_affiche, r.charges_annuelles, r.ville], [299000, 919, 'Villeparisis']);
+  assert.deepEqual([r.prix_affiche, r.charges_annuelles, r.ville], [312000, 940, 'Chelles']);
   // Même sans données structurées ni titre utile : le texte s'arrête à leur intitulé…
-  const nu = { jsonld: [], titre: 'Bien\'ici', texte: 'Acheter  Annonces similaires  Aide\nMaison 6 pièces 115 m²\nVilleparisis (77270)\n299 000 €' };
-  assert.equal(lu({ ...nu, texte: nu.texte + VOISINES }).prix_affiche, 299000);
-  assert.equal(lu({ ...nu, texte: nu.texte + VOISINES }).ville, 'Villeparisis');
+  const nu = { jsonld: [], titre: 'Bien\'ici', texte: 'Acheter  Annonces similaires  Aide\nMaison 6 pièces 118 m²\nChelles (77500)\n312 000 €' };
+  assert.equal(lu({ ...nu, texte: nu.texte + VOISINES }).prix_affiche, 312000);
+  assert.equal(lu({ ...nu, texte: nu.texte + VOISINES }).ville, 'Chelles');
   // … et sans intitulé pour les séparer, deux prix ne se départagent pas : vide.
   assert.equal(lu({ ...nu, texte: nu.texte + VOISINES.replace('Annonces similaires', '') }).prix_affiche, null, 'un prix ambigu ne se devine pas');
   // Prix hors honoraires et prix affiché : un seul bien, un seul prix.
-  assert.equal(lu({ ...nu, texte: nu.texte + '\nSoit 285 000 € hors honoraires' }).prix_affiche, 299000);
+  assert.equal(lu({ ...nu, texte: nu.texte + '\nSoit 285 000 € hors honoraires' }).prix_affiche, 312000);
 });
 
 test('coller toute la page à la main : même barrière', () => {
   const ctx = app();
-  const r = ctx.sfAnnonceLire('Annonces similaires\nMaison 6 pièces 115 m² Villeparisis (77270)\n299 000 €\nHonoraires à la charge du vendeur\n275 000 €' + VOISINES);
-  assert.equal(r.prix_affiche, 299000);
+  const r = ctx.sfAnnonceLire('Annonces similaires\nMaison 6 pièces 118 m² Chelles (77500)\n312 000 €\nHonoraires à la charge du vendeur\n275 000 €' + VOISINES);
+  assert.equal(r.prix_affiche, 312000);
   assert.equal(r.charges_annuelles, null, '« à la charge du vendeur » n\'est pas une charge de copropriété');
-  assert.equal(ctx.sfAnnonceLire('Prix 299 000 €. Honoraires à la charge du vendeur : 9 000 €').charges_annuelles, null);
+  assert.equal(ctx.sfAnnonceLire('Prix 312 000 €. Honoraires à la charge du vendeur : 9 000 €').charges_annuelles, null);
   // Prix non dit, long descriptif : le prix des voisines n'est pas le sien.
   assert.equal(ctx.sfAnnonceLire('Prix sur demande. ' + 'Belle maison familiale au calme. '.repeat(15) + VOISINES).prix_affiche, null);
   assert.equal(ctx.sfAnnonceLire('Prix 100 000 €. Charges : 60 000 €').charges_annuelles, null, 'un montant invraisemblable n\'est pas repris');
@@ -59,19 +59,19 @@ test('l\'adresse de l\'agence et les annonces déclarées à côté ne sont pas 
   const agence = { '@type': 'RealEstateAgent', name: 'Agence', address: { addressLocality: 'Paris', postalCode: '75008' } };
   const liste = { '@type': 'ItemList', itemListElement: [{ '@type': 'Product', name: 'Villa', offers: { price: 990000 } }] };
   const r = lu({ jsonld: [agence, liste, { ...BIEN, offers: { price: '301000.00', priceCurrency: 'EUR', seller: agence } }], titre: 'x' });
-  assert.deepEqual([r.ville, r.code_postal, r.prix_affiche], ['Villeparisis', '77270', 301000]);
+  assert.deepEqual([r.ville, r.code_postal, r.prix_affiche], ['Chelles', '77500', 301000]);
   // Un vendeur sans type déclaré reste un vendeur.
-  assert.equal(lu({ jsonld: [{ ...BIEN, seller: { address: { addressLocality: 'Paris', postalCode: '75008' } } }], titre: 'x', texte: '' }).ville, 'Villeparisis');
+  assert.equal(lu({ jsonld: [{ ...BIEN, seller: { address: { addressLocality: 'Paris', postalCode: '75008' } } }], titre: 'x', texte: '' }).ville, 'Chelles');
   // Deux biens déclarés sans que le titre tranche : ni l'un ni l'autre.
   const deux = lu({ jsonld: [{ '@type': 'Product', offers: { price: 200000 } }, { '@type': 'Product', offers: { price: 400000 } }], titre: 'x', texte: '' });
   assert.equal(deux.prix_affiche, null);
   // Le titre tranche.
-  assert.equal(lu({ jsonld: [{ offers: { price: 299000 } }, { offers: { price: 400000 } }] }).prix_affiche, 299000);
+  assert.equal(lu({ jsonld: [{ offers: { price: 312000 } }, { offers: { price: 400000 } }] }).prix_affiche, 312000);
 });
 
 test('ville et code postal vont ensemble : jamais la ville de l\'un avec le code de l\'autre', () => {
-  const r = lu({ jsonld: [{ address: { addressLocality: 'VILLEPARISIS' } }], titre: 'Maison 6 pièces', texte: 'Meaux (77100)' });
-  assert.deepEqual([r.ville, r.code_postal], ['Villeparisis', null]);
+  const r = lu({ jsonld: [{ address: { addressLocality: 'CHELLES' } }], titre: 'Maison 6 pièces', texte: 'Meaux (77100)' });
+  assert.deepEqual([r.ville, r.code_postal], ['Chelles', null]);
   const ctx = app();
   for (const [brut, net] of [['BRON', 'Bron'], ['Lyon 3ème Arrondissement (69003)', 'Lyon'], ['AIX-EN-PROVENCE', 'Aix-en-Provence'], ['<img>', null], ['x', null]]) {
   assert.equal(ctx.sfPaquetVille(brut), net, brut);
@@ -83,7 +83,7 @@ test('les données d\'une annonce quittée sans recharger la page ne servent pas
   assert.notEqual(r.ville, 'Meaux');
   assert.equal(r.lien_annonce, ADRESSE, 'le lien est celui de la page ouverte');
   // Un autre intitulé, le même identifiant : c'est la même annonce.
-  assert.equal(lu({ canonique: 'https://www.bienici.com/a/14349560' }).ville, 'Villeparisis');
+  assert.equal(lu({ canonique: 'https://www.bienici.com/a/10000001' }).ville, 'Chelles');
 });
 
 test('le lien est propre, sans perdre ce qui désigne l\'annonce', () => {
@@ -167,7 +167,7 @@ test('l\'annonce remise remplit la fiche seule, une fois', () => {
   a.ctx.sfnAccueillirColler();
   assert.deepEqual(a.envois.map(([m]) => m.sf), ['pret'], 'Stonefolio se dit prêt');
   a.dire(paquet());
-  assert.equal(a.els['f-ville'].value, 'Villeparisis');
+  assert.equal(a.els['f-ville'].value, 'Chelles');
   assert.equal(a.els['f-balise'].value, 'Veille');
   assert.match(a.notifs.join(), /Annonce reçue/);
   assert.equal(a.ecoutes.length, 0, 'aucun écouteur ne reste'); assert.equal(a.tic(), null);
@@ -181,7 +181,7 @@ test('un message d\'un autre onglet, ou qui se fait passer pour un portail, ne r
   a.dire({ sf: 'autre' }); a.dire(null);
   assert.equal(a.els['f-ville']?.value || '', '');
   a.dire(paquet());
-  assert.equal(a.els['f-ville'].value, 'Villeparisis', 'témoin : le vrai message passe encore');
+  assert.equal(a.els['f-ville'].value, 'Chelles', 'témoin : le vrai message passe encore');
 });
 
 test('rien n\'arrive : on dit de coller, puis on cesse d\'attendre ; page quittée : rien ne s\'écrit', () => {
@@ -205,7 +205,7 @@ test('une saisie se garde, un titre seulement proposé se remplace, l\'ancien fa
   Object.assign(a.ctx.document.getElementById('f-titre'), { value: 'T4+ Meaux', dataset: { auto: '1' } });
   a.dire(paquet());
   assert.equal(a.els['f-ville'].value, 'Meaux', 'la saisie gagne toujours');
-  assert.equal(a.els['f-titre'].value, 'Maison 6 pièces 115 m², Villeparisis');
+  assert.equal(a.els['f-titre'].value, 'Maison 6 pièces 118 m², Chelles');
   assert.match(a.els['sfn-annonce-bilan'].innerHTML, /Absents de l'annonce : Loyer/);
   assert.doesNotMatch(a.els['sfn-annonce-bilan'].innerHTML, /ancienne version/);
   const b = accueil();
@@ -221,7 +221,7 @@ test('coller une annonce à la main, sans favori, ne pose pas de balise', () => 
   a.ctx.document.getElementById('sfn-annonce-texte').value = NOM.name;
   a.ctx.sfnRemplirDepuisAnnonce();
   assert.equal(a.els['f-balise']?.value || '', '');
-  assert.equal(a.els['f-prix'].value.replace(/\D/g, ''), '299000', 'témoin');
+  assert.equal(a.els['f-prix'].value.replace(/\D/g, ''), '312000', 'témoin');
 });
 
 test('« Détention » ne porte qu\'un seul « ? »', () => {
@@ -248,7 +248,7 @@ test('les frais de notaire, le total du projet et la mensualité ne sont pas le 
   // Honoraires à l'acquéreur : le prix affiché, et les honoraires à leur place.
   const hono = lu({ jsonld: [], titre: 'x', h1: [], texte: '490 000 €\nPrix hors honoraires : 470 000 €\nHonoraires : 20 000 €' });
   assert.deepEqual([hono.prix_affiche, hono.frais_agence], [490000, 20000]);
-  for (const texte of ['285 000 € hors honoraires\n299 000 €', '299 000 €\n285 000 € net vendeur']) assert.equal(lu({ jsonld: [], titre: 'x', h1: [], texte }).prix_affiche, 299000, texte);
+  for (const texte of ['285 000 € hors honoraires\n312 000 €', '312 000 €\n285 000 € net vendeur']) assert.equal(lu({ jsonld: [], titre: 'x', h1: [], texte }).prix_affiche, 312000, texte);
 });
 
 test('un compte de pièces devant la surface ne la rattache pas à une pièce', () => {
@@ -316,7 +316,7 @@ test('une page de résultats ne remplit rien, et le dit', () => {
 
 test('deux adresses pour la même annonce : le titre de l\'onglet confirme ses données', () => {
   const c = 'https://www.exemple.fr/detail/26ABCDEF';
-  assert.equal(lu({ canonique: c, og: { title: NOM.name }, texte: '', titre: NOM.name + ' - Portail' }).code_postal, '77270');
+  assert.equal(lu({ canonique: c, og: { title: NOM.name }, texte: '', titre: NOM.name + ' - Portail' }).code_postal, '77500');
   assert.equal(lu({ canonique: c, og: { title: 'Achat maison 4 pièces 80 m², Meaux' }, texte: '' }).code_postal, null, 'les données d\'une autre annonce restent écartées');
 });
 
@@ -325,4 +325,92 @@ test('le titre garde le bien, sans « à vendre », rubrique ni surface répét�
   assert.equal(t('Appartement 3 pièces 51 m² - Ventes immobilières'), 'Appartement 3 pièces 51 m²');
   assert.equal(t('Vente appartement 3 pièces 58 m² Lyon 6E (69006) - 58 m² - 265.000 €'), 'Appartement 3 pièces 58 m² Lyon 6E');
   assert.equal(t('Appartement à vendre T2/F2 47.25 m² 189000 € Bron (69500)'), 'Appartement T2/F2 47,25 m²');
+});
+
+test('deux annonces de la même ville ne passent pas pour la même', () => {
+  // Une page qui change d'annonce sans se recharger garde les données de la
+  // précédente ; le code postal, commun aux deux adresses, les faisait accepter.
+  const ajour = (adresse, canonique) => { const c = app(); return c.sfPaquetEnteteAJour(c.sfPaquetValide(paquet({ adresse, canonique, titre: 'x', og: {} }))); };
+  const L = 'https://www.logic-immo.com/detail-annonce/vente/yvelines-78/ville-78210/', P = 'https://www.pap.fr/annonces/appartement-lyon-6e-69006-';
+  assert.equal(ajour(L + '26BBBBBBBBB2', L + '26AAAAAAAAA1'), false);
+  assert.equal(ajour(P + 'r100000002', P + 'r100000001'), false);
+  // La même annonce, sous une autre adresse : l'identifiant est en chiffres, ou en lettres et chiffres.
+  assert.equal(ajour(L + '26AAAAAAAAA1', 'https://www.seloger.com/annonce/26AAAAAAAAA1'), true);
+  assert.equal(ajour('https://www.seloger.com/annonce/26AAAAAAAAA1/photos', 'https://www.seloger.com/annonce/26AAAAAAAAA1'), true);
+  assert.equal(ajour(P + 'r100000001/photos', P + 'r100000001'), true);
+});
+
+test('le lien gardé sur la fiche ne porte ni jeton ni adresse de l\'utilisateur', () => {
+  const lien = adresse => lu({ adresse, canonique: '' }).lien_annonce;
+  assert.equal(lien('https://www.jinka.fr/alert_result?token=9f8e7d6c5b4a39281706f5e4d3c2b1a0&ad=98765432&utm_source=mail'), 'https://www.jinka.fr/alert_result?ad=98765432');
+  assert.equal(lien('https://www.exemple.fr/annonce/AB?m=alerte&email=moi%40exemple.fr'), 'https://www.exemple.fr/annonce/AB?m=alerte');
+  assert.equal(lien('https://www.exemple.fr/bien?ref=AB12&session_id=xyz&dest=moi@exemple.fr'), 'https://www.exemple.fr/bien?ref=AB12');
+  assert.equal(lien('https://www.exemple.fr/bien?id=7&h=9f8e7d6c5b4a39281706f5e4d3c2b1a0'), 'https://www.exemple.fr/bien?id=7', 'une longue suite opaque');
+  // Ce qui désigne l'annonce reste, même long.
+  assert.equal(lien('https://www.exemple.fr/bien?ad=0f485a47-3bd3-4e28-ad6d-b1243df4e4ea'), 'https://www.exemple.fr/bien?ad=0f485a47-3bd3-4e28-ad6d-b1243df4e4ea');
+  assert.equal(lien('https://www.agence-exemple.fr/index.php?view=bien&id=33'), 'https://www.agence-exemple.fr/index.php?view=bien&id=33');
+});
+
+test('les annonces voisines, sous l\'intitulé de chaque portail', () => {
+  const ctx = app(), coupe = t => !ctx.sfAnnonceSansVoisines('Appartement 300 000 €\n' + t + '\nMaison 500 000 €').includes('500 000');
+  for (const t of ['Annonces similaires', 'Ces annonces peuvent vous intéresser', 'Ces biens pourraient vous intéresser', 'Plus d\'annonces à proximité', '29 biens supplémentaires à proximité',
+    'Vous pourriez aussi aimer', 'Annonces susceptibles de vous intéresser', 'Autres annonces de l\'agence', 'À voir aussi']) assert.equal(coupe(t), true, t);
+  // Un lien vers l'agence, une phrase du descriptif : la suite parle encore du bien.
+  for (const t of ['Voir toutes les autres annonces de cette agence', 'Voir plus d\'annonces', 'Tous commerces et écoles à proximité', 'Appartement à proximité du tramway', 'Découvrez aussi la terrasse de 20 m²'])
+    assert.equal(coupe(t), false, t);
+});
+
+test('un mot de crédit au menu n\'efface pas le prix du bien', () => {
+  const prix = t => app().sfAnnonceLireDetail(t).r.prix_affiche;
+  assert.equal(prix('Simuler mes mensualités\nAppartement 4 pièces 88 m²\n246 400 €'), 246400);
+  assert.equal(prix('Calculer mon apport\nLagny-sur-Marne 77400\n246 400 €'), 246400);
+  // Le même mot, juste devant son montant, dit toujours ce qu'il est.
+  assert.equal(prix('246 400 €\nApport recommandé (20%)\n49 280 €\nMensualité estimée : 1 180 €'), 246400);
+});
+
+test('la ville du bien, pas celle de l\'agence ni un étage', () => {
+  const l = t => { const r = app().sfAnnonceLieu(t); return [r.ville, r.code_postal]; };
+  assert.deepEqual(l('Lagny-sur-Marne 77400\nAgent Exemple, Paris (75008)'), ['Lagny-sur-Marne', '77400'], 'la première nommée');
+  assert.deepEqual(l('Agence Exemple 75017 Paris'), ['Paris', '75017'], 'un code postal ne se lit qu\'une fois');
+  // Le fil d'Ariane va du général au précis ; les données du portail s'arrêtent parfois à la ville.
+  assert.deepEqual(l('Rhône > Lyon (69000) > Lyon 6e (69006)'), ['Lyon', '69006']);
+  assert.deepEqual(l('Lyon (69000)\nVilleurbanne (69100)'), ['Lyon', '69000'], 'une autre commune ne précise rien');
+  const r = lu({ jsonld: [{ address: { addressLocality: 'Paris', postalCode: '75000' } }], h1: [], texte: '', titre: 'Appartement à vendre T2/F2 47.25 m² 390000 € Les Tilleuls Paris (75015)' });
+  assert.deepEqual([r.ville, r.code_postal], ['Paris', '75015']);
+  assert.deepEqual(l('Paris 19ème arrondissement\nAgence Exemple, 75017 Paris'), ['Paris', '75019']);
+  assert.deepEqual(l('Appartement T3 Lyon 3ème étage'), [null, null], 'un étage n\'est pas un arrondissement');
+  for (const t of ['Appartement 2 pièces 40 m² proche Paris 19e', 'T2 aux portes de Paris 19e', 'Maison à 5 min de Lyon 9e']) assert.deepEqual(l(t), [null, null], t);
+});
+
+test('le type est celui que l\'annonce dit d\'abord', () => {
+  const t = x => app().sfAnnonceType(x);
+  assert.equal(t('Appartement 4 pièces 88 m²\nUn studio indépendant peut se créer.'), 'T4+');
+  assert.equal(t('Vente studio 19 m²\nProche des appartements 3 pièces'), 'Studio');
+});
+
+test('plusieurs montants possibles : le prix au m² affiché dit lequel est le prix', () => {
+  // La forme d'une vraie page (Bien'ici, 23/12) : le prix collé à son prix au m²,
+  // un prêt dans le descriptif, l'adresse de l'agence trois fois. Valeurs inventées.
+  const page = 'Achat appartement 3 pièces 66 m²\n93500 Pantin\n198 000 €3 000 €/m²\nPrêt jusqu\'à 30 000 euros à 1 %\n- Taxe Foncière 2025 : 1 310 euros\n'
+    + '- Charges de copropriété 2026 : 1980,24 euros soit 165 euros/mois\n12 RUE EXEMPLE - 75008 PARIS\n12 RUE EXEMPLE - 75008 PARIS\n12 RUE EXEMPLE - 75008 PARIS';
+  const r = lu({ jsonld: [], titre: 'Petites annonces', h1: [], texte: page });
+  assert.deepEqual([r.prix_affiche, r.ville, r.code_postal, r.surface_m2, r.type_bien, r.charges_annuelles, r.taxe_annuelle], [198000, 'Pantin', '93500', 66, 'T3', 1980.24, 1310]);
+  // Un prix mieux libellé, celui du garage, ne passe pas devant.
+  assert.equal(lu({ jsonld: [], titre: 'Appartement 88 m²', h1: [], texte: '246 400 €\n2 800 € par mètres carrés\nPrix du garage en sus : 15 000 €' }).prix_affiche, 246400);
+  // La surface peut venir du titre seul ; l'arrondi du m² ne gêne pas.
+  assert.equal(lu({ jsonld: [], titre: 'Appartement 45 m²', h1: [], texte: '30 000 €\n189 000 €\n4 156 €/m²' }).prix_affiche, 189000);
+  // Rien ne le confirme : deux prix ne se départagent toujours pas.
+  assert.equal(lu({ jsonld: [], titre: 'Appartement 45 m²', h1: [], texte: '30 000 €\n189 000 €' }).prix_affiche, null);
+  assert.equal(lu({ jsonld: [], titre: 'Appartement 45 m²', h1: [], texte: '30 000 €\n189 000 €\nDans le quartier : 5 200 €/m²' }).prix_affiche, null);
+});
+
+test('une page de résultats se reconnaît aussi à son adresse', () => {
+  const ctx = app(), liste = (adresse, titre = 'Achat appartement Lyon 1er (69)') => ctx.sfPaquetEstListe(ctx.sfPaquetValide(paquet({ adresse, titre })));
+  for (const a of ['https://www.bienici.com/recherche/achat/lyon-69000/appartement', 'https://www.seloger.com/immobilier/achat/immo-lyon-69/', 'https://www.leboncoin.fr/c/ventes_immobilieres/rooms:3-3',
+    'https://www.leboncoin.fr/recherche?category=9', 'https://www.pap.fr/annonce/vente-appartements-lyon-69-g43590', 'https://www.meilleursagents.com/annonces/achat/paris-75000/appartement/'])
+    assert.equal(liste(a), true, a);
+  // Les annonces des mêmes portails, et un site d'agence qui range les siennes sous « /immobilier/ ».
+  for (const a of [ADRESSE + '?q=%2Frecherche%2Fachat', 'https://www.seloger.com/annonce/26ZZ00EXEMPL', 'https://www.leboncoin.fr/ad/ventes_immobilieres/1000000001',
+    'https://www.pap.fr/annonces/appartement-lyon-6e-69006-r100000001', 'https://www.meilleursagents.com/annonces/achat/1000000001/', 'https://www.agence-exemple.fr/immobilier/vente/appartement-33',
+    'https://www.faux-pap.fr/annonce/x']) assert.equal(liste(a), false, a);
 });

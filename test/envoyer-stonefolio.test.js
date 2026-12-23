@@ -186,8 +186,8 @@ test('fenêtre bloquée : le texte est copié, et le message le dit', async () =
 /* ─── CE QUE LE FAVORI RAMASSE, ET À QUI IL LE REMET (v=112) ───────────── */
 
 const PAGE = {
-  adresse: 'https://www.bienici.com/annonce/14349560?q=x', canonique: 'https://www.bienici.com/annonce/14349560', titre: 'Maison 6 pièces',
-  h1: [{ innerText: 'Erreur de carte' }, { innerText: 'Maison 6 pièces\n77270 Villeparisis' }],
+  adresse: 'https://www.bienici.com/annonce/10000001?q=x', canonique: 'https://www.bienici.com/annonce/10000001', titre: 'Maison 6 pièces',
+  h1: [{ innerText: 'Erreur de carte' }, { innerText: 'Maison 6 pièces\n77500 Chelles' }],
   jsonld: [{ textContent: '{"name":"un"}' }, { textContent: '{"name":"deux"}' }, { textContent: 'x'.repeat(60001) }],
   og: [{ getAttribute: () => 'og:title', content: 'Titre og' }, { getAttribute: () => 'og:image', content: 'https://x/p.jpg' }],
   photos: [{ naturalWidth: 800, src: 'https://x/1.jpg' }, { naturalWidth: 800, src: 'https://x/1.jpg' }, { naturalWidth: 40, src: 'https://x/logo.png' }, { naturalWidth: 800, src: 'data:x' }],
@@ -205,8 +205,8 @@ test('le favori emporte TOUT ce que la page dit d\'elle-même, pas la première 
 });
 
 test('sans `main`, le texte est celui de la page, jamais celui du premier article', async () => {
-  const { etat } = await lancer({ page: { main: null, article: 'Annonce voisine 415 000 €', corps: 'Le bien, 299 000 €' } });
-  assert.equal(relire(etat.collable).texte, 'Le bien, 299 000 €');
+  const { etat } = await lancer({ page: { main: null, article: 'Annonce voisine 415 000 €', corps: 'Le bien, 312 000 €' } });
+  assert.equal(relire(etat.collable).texte, 'Le bien, 312 000 €');
 });
 
 test('les tailles sont bornées, comme la lecture côté Stonefolio', async () => {

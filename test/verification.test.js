@@ -48,7 +48,7 @@ test('les fausses annonces gardent leurs pièges', async () => {
   }
   const { html } = CAS['deux-blocs'];
   assert.equal((html.match(/application\/ld\+json/g) || []).length, 2, 'la vraie page a deux blocs de données');
-  assert.ok(html.indexOf('Annonces similaires') < html.indexOf('299 000 €</p>'), '« Annonces similaires » figure aussi au menu, avant le prix');
+  assert.ok(html.indexOf('Annonces similaires') < html.indexOf('312 000 €</p>'), '« Annonces similaires » figure aussi au menu, avant le prix');
   assert.ok(cas.some(c => c.photos === 'refusees') && cas.some(c => c.photos === 'lisibles'), 'photos lisibles et refusées');
   assert.ok(cas.some(c => c.entetes?.['cross-origin-opener-policy']), 'un portail qui coupe le lien entre fenêtres');
   assert.ok(cas.some(c => c.html.includes('onerror')), 'une annonce qui tente une injection');
