@@ -8,7 +8,13 @@ const RACINE = path.resolve(__dirname, '../..'), adresse = process.argv[2];
 if (!/^https:\/\//.test(adresse || '')) { console.error("Il faut l'adresse de l'annonce."); process.exit(2); }
 (async () => {
   const b = await chromium.launch({ headless: false });
-  const p = await (await b.newContext({ locale: 'fr-FR', viewport: { width: 1400, height: 950 } })).newPage();
+  const contexte = await b.newContext({ locale: 'fr-FR', viewport: { width: 1400, height: 950 } });
+  // Les services tiers que le réseau de la session refuse : sans réponse, la
+  // page de Bien'ici rend son écran d'erreur (23/12). On leur répond « rien ».
+  // ⚠️ Pas la carte (mapici) : sans elle, la même erreur.
+  await contexte.route(u => /googletagmanager|google\.com|gvt1|watcher|analytics|privacy-center|account\./.test(u.hostname),
+    r => r.fulfill({ status: 200, contentType: 'text/javascript', body: '' }));
+  const p = await contexte.newPage();
   const r = await p.goto(adresse, { waitUntil: 'domcontentloaded', timeout: 30000 });
   await p.waitForFunction(() => document.body.innerText.length > 1500, null, { timeout: 22000 }).catch(() => console.log('(rendu incomplet)'));
   await p.waitForTimeout(2500);
