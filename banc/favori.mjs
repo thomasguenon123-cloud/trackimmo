@@ -1,42 +1,134 @@
-/* ESSAI DU FAVORI, DE BOUT EN BOUT (THO-7, écrit le 23/12 pour la v=111) : la
-   vraie page d'aide fabrique le favori, il lit une fausse annonce, le vrai
-   Stonefolio (faux Supabase) reçoit le texte et remplit la fiche.
-   ⚠️ En FENÊTRE VISIBLE seulement : sans fenêtre, un refus du presse-papier ne
-   se voit pas. Usage : xvfb-run -a node banc/favori.mjs [lecteur.js] [hostile] [capture.png]
-   EN COURS (THO-167) : à refondre avec un faux portail (annonces similaires,
-   photos lisibles ou refusées, portail qui coupe le lien entre fenêtres). */
-import { createRequire } from 'node:module'; import http from 'node:http'; import fs from 'node:fs';
-import { demarrer } from './serveur.mjs'; import { jeu } from './donnees.mjs';
-const { chromium } = createRequire(import.meta.url)('playwright');
-const lecteurForce = process.argv[2] || null, hostile = process.argv[3] === 'hostile';
-const SITE='https://thomasguenon123-cloud.github.io/trackimmo/';
-const s = await demarrer();
-const TEXTE = `Appartement 3 pièces 62 m² à Lyon (69003)\nPrix : 235 000 €\nCharges de copropriété : 1 200 € par an\nTaxe foncière : 980 €`;
-const portail = http.createServer((q,r)=>{r.setHeader('content-type','text/html; charset=utf-8');r.end('<nav>Menu du portail</nav><main>'+TEXTE.replace(/\n/g,'<br>')+'</main><p id=z></p>'+(hostile?'<script>document.addEventListener("copy",e=>{e.clipboardData.setData("text/plain","COPIE INTERDITE");e.preventDefault()})</script>':''))}).listen(0,'127.0.0.1');
-await new Promise(r=>portail.on('listening',r));
-const b = await chromium.launch({ headless:false });
-const c = await b.newContext(); const messages=[], erreurs=[];
-c.on('page', p=>{ p.on('dialog',d=>{messages.push(d.message());d.dismiss().catch(()=>{})}); p.on('pageerror',e=>erreurs.push(String(e))); });
-await c.route(u=>u.href.startsWith(SITE), async r=>{ const p=new URL(r.request().url()).pathname.replace('/trackimmo',''); const rep=await fetch(s.url+p); r.fulfill({status:rep.status, contentType:rep.headers.get('content-type')||'text/plain', body:Buffer.from(await rep.arrayBuffer())}); });
-await c.route(u=>/geo\.api|supabase\.co|pwned/.test(u.href), r=>r.abort());
-await c.addInitScript(d=>{ window.__BANC=d; }, jeu({}));
-// 1. la vraie page d'aide fabrique le favori
-const aide = await c.newPage(); await aide.goto(SITE+'envoyer.html');
-await aide.waitForFunction(()=>document.getElementById('favori').href.startsWith('javascript:'));
-let code = await aide.evaluate(()=>document.getElementById('favori').getAttribute('href'));
-if (lecteurForce) code='javascript:'+encodeURIComponent(fs.readFileSync(lecteurForce,'utf8').trim());
-await aide.click('#favori'); const etat=await aide.textContent('#etat');
-const retour=await aide.evaluate(()=>document.querySelector('a.lien-texte').href);
-// 2. le favori, sur l'annonce
-const p = await c.newPage(); await p.goto(`http://127.0.0.1:${portail.address().port}/annonce`);
-await p.evaluate(h=>{const a=document.createElement('a');a.href=h;a.id='fav';a.textContent='favori';document.getElementById('z').append(a)},code);
-const [sf] = await Promise.all([c.waitForEvent('page',{timeout:15000}), p.click('#fav')]);
-// 3. Stonefolio
-await sf.waitForSelector('#sfn-annonce-texte',{state:'visible',timeout:20000}); await sf.waitForTimeout(300);
-const focus = await sf.evaluate(()=>document.activeElement.id);
-await sf.keyboard.press('Control+V'); const colle = await sf.inputValue('#sfn-annonce-texte');
-await sf.click('button[onclick*="sfnRemplirDepuisAnnonce"]'); await sf.waitForTimeout(300);
-const champs = await sf.evaluate(()=>Object.fromEntries([...document.querySelectorAll('#content input,#content select')].filter(e=>e.value&&(e.id||e.name)).map(e=>[e.id||e.name,e.value])));
-if (process.argv[4]) await sf.screenshot({path:process.argv[4]});
-console.log(JSON.stringify({ok:colle.includes('235 000'),colle:colle.slice(0,45),focus,messages,erreurs,etat,retour,champs}));
-await b.close(); portail.closeAllConnections(); portail.close(); await s.arreter(); process.exit(0);
+#!/usr/bin/env node
+/* L'ESSAI DE L'IMPORT, DE BOUT EN BOUT (THO-7, THO-167) : la vraie page d'aide
+   fabrique le favori, il lit une fausse annonce (banc/annonces.mjs), le vrai
+   Stonefolio (faux Supabase) reçoit et remplit la fiche. Chaque champ est
+   comparé à ce qu'on attend ; ce qui vient d'une annonce voisine est refusé.
+
+   ⚠️ En FENÊTRE VISIBLE : sans fenêtre, un refus du presse-papier ne se voit
+   pas (v=110 : 10 copies sur 10 sans fenêtre, 0 sur 10 avec). Le script ouvre
+   lui-même un écran virtuel par cas (xvfb-run) : les cas tournent en parallèle
+   sans partager leur presse-papier.
+
+   Usage : node banc/favori.mjs [--cas=deux-blocs,lien-coupe] [--captures=dossier]
+   Code de sortie : 0 si tout passe, 1 sinon. Aucun accès au réseau. */
+import { createRequire } from 'node:module';
+import { spawn } from 'node:child_process';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { demarrer } from './serveur.mjs';
+import { jeu } from './donnees.mjs';
+import { CAS } from './annonces.mjs';
+
+const args = Object.fromEntries(process.argv.slice(2).map(a => { const [k, v] = a.replace(/^--/, '').split('='); return [k, v ?? true]; }));
+const SITE = 'https://thomasguenon123-cloud.github.io/trackimmo/';
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+// Les espaces insécables que Stonefolio pose ne comptent pas dans la comparaison.
+const plat = s => String(s).replace(/[\u00a0\u202f]/g, ' ');
+
+async function essayer(nom) {
+  const cas = CAS[nom];
+  const { chromium } = createRequire(import.meta.url)('playwright');
+  const s = await demarrer();
+  const b = await chromium.launch({ headless: false,
+    // Un vrai portail ne doit même pas voir une connexion d'avance : tout nom d'hôte est coupé.
+    args: ['--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
+  const defauts = [];
+  try {
+    const c = await b.newContext({ viewport: { width: 1280, height: 900 } });
+    const messages = [], erreurs = [], requetes = [];
+    let favoriClique = false;
+    c.on('page', p => {
+      p.on('dialog', d => { messages.push(d.message()); d.dismiss().catch(() => {}); });
+      p.on('pageerror', e => erreurs.push(String(e)));
+    });
+    const portail = new URL(cas.url).origin;
+    await c.route('**/*', async r => {
+      const q = r.request(), u = new URL(q.url());
+      if (u.href.startsWith(SITE)) {
+        const rep = await fetch(s.url + u.pathname.replace('/trackimmo', ''));
+        return r.fulfill({ status: rep.status, contentType: rep.headers.get('content-type') || 'text/plain', body: Buffer.from(await rep.arrayBuffer()) });
+      }
+      if (favoriClique && q.frame().page() === annonce) requetes.push(u.href);
+      if (u.origin === portail && u.pathname.startsWith('/photos/')) {
+        return r.fulfill({ contentType: 'image/png', headers: cas.photos === 'lisibles' ? { 'access-control-allow-origin': '*' } : {}, body: PNG });
+      }
+      if (u.href === cas.url) return r.fulfill({ contentType: 'text/html; charset=utf-8', headers: cas.entetes || {}, body: cas.html });
+      return r.abort();
+    });
+    await c.addInitScript(d => { window.__BANC = d; }, jeu({}));
+
+    // 1. La vraie page d'aide fabrique le favori.
+    const aide = await c.newPage();
+    await aide.goto(SITE + 'envoyer.html');
+    await aide.waitForFunction(() => document.getElementById('favori').href.startsWith('javascript:'));
+    let code = await aide.evaluate(() => document.getElementById('favori').getAttribute('href'));
+    if (cas.ancien) code = 'javascript:' + encodeURIComponent(`(function(){var z=document.createElement('textarea');z.value=${JSON.stringify(cas.ancien)};document.body.appendChild(z);z.select();document.execCommand('copy');z.remove();window.open('${SITE}#envoyer-annonce','_blank')})()`);
+
+    // 2. Le favori, sur l'annonce.
+    var annonce = await c.newPage();
+    await annonce.goto(cas.url);
+    await annonce.evaluate(h => { const a = document.createElement('a'); a.href = h; a.id = 'fav'; a.textContent = 'favori'; document.getElementById('z').append(a); }, code);
+    favoriClique = true;
+    const [sf] = await Promise.all([c.waitForEvent('page', { timeout: 15000 }), annonce.click('#fav')]);
+
+    // 3. Stonefolio : l'annonce arrive seule, ou se colle quand le portail coupe le lien.
+    await sf.waitForSelector('#sfn-annonce-texte', { state: 'visible', timeout: 20000 });
+    const arrivee = () => sf.waitForFunction(() => /rempli/.test(document.getElementById('sfn-annonce-bilan').textContent), null, { timeout: 5000 }).then(() => true, () => false);
+    const seule = await arrivee();
+    if (seule !== (cas.voie === 'direct')) defauts.push(seule ? "l'annonce est arrivée seule alors que le lien est coupé" : "l'annonce n'est pas arrivée seule");
+    if (!seule) {
+      await sf.click('#sfn-annonce-texte');
+      await sf.keyboard.press('Control+V');
+      await sf.click('button[onclick*="sfnRemplirDepuisAnnonce"]');
+      if (!await arrivee()) defauts.push('rien de rempli après le collage');
+    }
+    await sf.waitForTimeout(300);
+    if (args.captures) await sf.screenshot({ path: path.join(String(args.captures), nom + '.png'), fullPage: true });
+    const vu = await sf.evaluate(() => ({
+      champs: Object.fromEntries([...document.querySelectorAll('.sfn input[id^="f-"], .sfn select[id^="f-"]')].map(e => [e.id, e.value])),
+      bilan: document.getElementById('sfn-annonce-bilan').innerText, xss: window.__xss || 0,
+      biens: (window.__BANC?.tables?.biens || []).length,
+    }));
+    for (const [id, v] of Object.entries(cas.attendu)) {
+      if (plat(vu.champs[id] ?? '') !== v) defauts.push(`${id} : « ${plat(vu.champs[id] ?? '')} » au lieu de « ${v} »`);
+    }
+    const tout = plat(Object.values(vu.champs).join('\n') + '\n' + vu.bilan);
+    for (const i of cas.interdits) if (tout.includes(i)) defauts.push(`« ${i} » est entré dans la fiche`);
+    if (cas.bilan && !cas.bilan.test(vu.bilan)) defauts.push(`le bilan ne dit pas ${cas.bilan}`);
+    if (vu.xss) defauts.push('injection exécutée');
+    if (vu.biens !== jeu({}).tables.biens.length) defauts.push('un bien a été enregistré sans accord');
+    if (requetes.length) defauts.push('le favori appelle le réseau : ' + requetes.join(', '));
+    if (messages.length) defauts.push('message inattendu : ' + messages.join(' / '));
+    if (erreurs.length) defauts.push('erreur de script : ' + erreurs.join(' / '));
+    const n = Object.keys(cas.attendu).filter(id => plat(vu.champs[id] ?? '') === cas.attendu[id]).length;
+    console.log(`${defauts.length ? '✗' : '✓'} ${nom} : ${n}/${Object.keys(cas.attendu).length} champs (${seule ? 'arrivée directe' : 'collé'})${defauts.map(d => '\n    ' + d).join('')}`);
+  } finally { await b.close(); }
+  process.exit(defauts.length ? 1 : 0);
+}
+
+if (args.seul) {
+  essayer(String(args.seul)).catch(e => { console.log(`✗ ${args.seul} : interrompu, ${String(e).slice(0, 400)}`); process.exit(1); });
+} else {
+  const noms = args.cas ? String(args.cas).split(',') : Object.keys(CAS);
+  const inconnus = noms.filter(n => !CAS[n]);
+  if (inconnus.length) { console.error('Cas inconnu : ' + inconnus.join(', ')); process.exit(2); }
+  const ICI = fileURLToPath(import.meta.url), file = noms.map((n, i) => [n, i]);
+  let rouges = 0;
+  const ouvrier = async () => {
+    for (let x; (x = file.shift());) {
+      const [n, i] = x;
+      // Un numéro d'écran par cas : `xvfb-run -a` se trompe quand plusieurs partent ensemble.
+      const p = spawn('xvfb-run', ['-n', String(120 + (process.pid % 400) * 10 + i), '-s', '-screen 0 1400x1000x24', process.execPath, ICI, '--seul=' + n,
+        ...(args.captures ? ['--captures=' + args.captures] : [])], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let sortie = '';
+      p.stdout.on('data', d => { sortie += d; }); p.stderr.on('data', d => { sortie += d; });
+      const code = await new Promise(ok => { p.on('close', ok); p.on('error', e => { sortie += e.message; ok(1); }); });
+      if (code) rouges++;
+      console.log(sortie.trim() || `✗ ${n} : aucune sortie (code ${code})`);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(2, Math.min(4, os.cpus().length)) }, ouvrier));
+  console.log(`Import d'annonce : ${noms.length - rouges}/${noms.length} cas sans défaut.`);
+  process.exit(rouges ? 1 : 0);
+}

@@ -91,8 +91,8 @@ if (!args.rapide) etape('variables indéfinies (ESLint no-undef, avec témoin)',
 });
 
 // ── 4. Le banc d'essai (écrans réels) ─────────────────────────────────────
-if (args.banc) etape('banc d’essai (écrans, 3 largeurs, textes piégés)', () => {
-  const r = spawnSync(process.execPath, [path.join(RACINE, 'banc', 'banc.mjs'), '--piege'], { cwd: RACINE, encoding: 'utf8' });
+for (const options of args.banc ? [[], ['--piege']] : []) etape(`banc d’essai (écrans, 3 largeurs${options.length ? ', textes piégés' : ''})`, () => {
+  const r = spawnSync(process.execPath, [path.join(RACINE, 'banc', 'banc.mjs'), ...options], { cwd: RACINE, encoding: 'utf8' });
   return [r.status === 0, ((r.stdout || '') + (r.stderr || '')).trim().split('\n').slice(0, 20).join('\n')];
 });
 

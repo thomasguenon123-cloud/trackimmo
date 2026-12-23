@@ -1,0 +1,63 @@
+# VÉRIFICATION — sur chaque branche et chaque PR, quelle que soit l'IA ou la
+# personne qui l'écrit (THO-167). `main` est vérifiée par « Publication ».
+#
+# Deux jobs en parallèle :
+#   · tests      : npm test, version ?v=, variables indéfinies (scripts/verifier.mjs) ;
+#   · navigateur : chaque écran dans un vrai Chromium, à trois largeurs, textes
+#     piégés (banc/banc.mjs) ; l'import d'une annonce de bout en bout, en
+#     fenêtre visible, sur de fausses annonces (banc/favori.mjs).
+#
+# Lecture seule : ce workflow ne publie rien, n'écrit rien, ne connaît aucun
+# secret. Actions épinglées par empreinte, Playwright à une version exacte :
+# voir « Publication » pour les monter. Garde : test/verification.test.js.
+name: Vérification
+
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verification-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # L'historique complet : la version ?v= se compare à celle de main.
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Tests, version, variables indéfinies
+        run: node scripts/verifier.mjs --base=origin/main
+
+  navigateur:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Chromium
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: Chaque écran, trois largeurs
+        run: node banc/banc.mjs
+      - name: Les mêmes, textes piégés (injections)
+        run: node banc/banc.mjs --piege

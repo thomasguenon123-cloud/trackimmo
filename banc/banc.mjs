@@ -9,11 +9,12 @@
    · un écran VIDE (témoin positif : un rendu vide ferait passer le reste) ;
    · un DÉBORDEMENT horizontal (Safari sur iPhone dézoome toute l'application
      pour un seul élément trop large) — mesuré en neutralisant le filet
-     `overflow-x:clip`, sinon il masque ce qu'on cherche ;
+     `overflow-x:clip`, sinon il masque ce qu'on cherche (sans --piege) ;
    · une INJECTION : avec --piege, chaque texte libre porte un
      `"><img onerror=…>` ; s'il s'exécute, window.__xss le compte.
    Aucun réseau : tout ce qui ne vient pas du serveur local est coupé.
 
+   Les deux passages se complètent : sans --piege, puis avec.
    Usage : node banc/banc.mjs [--piege] [--vues=bureau,ipad,iphone]
            [--ecrans=accueil,fiche-…] [--json=chemin]
    Code de sortie : 0 si tout passe, 1 sinon. Demande Playwright (installé dans
@@ -77,17 +78,20 @@ async function ouvrir(navigateur, base, vue, { admin, piege }) {
   return { ctx, page, journal };
 }
 
-async function mesurer(page) {
-  return page.evaluate(() => {
+/* ⚠️ La largeur est celle de l'APPAREIL, jamais `window.innerWidth` : en
+   émulation iPhone, la fenêtre s'élargit avec ce qui dépasse (c'est le dézoom
+   de Safari), et l'écart valait toujours 0. Trouvé par mutation le 23/12. */
+async function mesurer(page, largeur) {
+  return page.evaluate(largeur => {
     const st = document.createElement('style');
     st.textContent = 'html,body{overflow-x:visible!important}';
     document.head.appendChild(st);
-    const debord = document.documentElement.scrollWidth - window.innerWidth;
+    const debord = document.documentElement.scrollWidth - largeur;
     let fautif = '';
     if (debord > 1) {
       for (const e of document.querySelectorAll('body *')) {
         const r = e.getBoundingClientRect();
-        if (r.width && r.right > window.innerWidth + 1 && getComputedStyle(e).position !== 'fixed') {
+        if (r.width && r.right > largeur + 1 && getComputedStyle(e).position !== 'fixed') {
           fautif = `${e.tagName.toLowerCase()}.${String(e.className).split(' ').slice(0, 2).join('.')}`; break;
         }
       }
@@ -95,7 +99,7 @@ async function mesurer(page) {
     st.remove();
     const contenu = (document.getElementById('content')?.innerText || '').trim().length;
     return { debord, fautif, contenu, xss: (window.__xss || 0) + document.querySelectorAll('img[src="x"]').length };
-  });
+  }, largeur);
 }
 
 async function main() {
@@ -106,7 +110,8 @@ async function main() {
   const navigateur = await chromium.launch();
   const echecs = [], bilan = [];
   try {
-    for (const vue of vues) {
+    // Les largeurs tournent en parallèle, chacune dans son contexte.
+    await Promise.all(vues.map(async vue => {
       for (const admin of [false, true]) {
         const ecrans = ECRANS.filter(e => !!e.admin === admin && (!filtre || filtre.includes(e.nom)));
         if (!ecrans.length) continue;
@@ -119,13 +124,14 @@ async function main() {
             await page.waitForFunction(() => (document.getElementById('content')?.innerText || '').trim().length > 30, null, { timeout: 8000 }).catch(() => {});
             await page.waitForTimeout(400);
           } catch (e) { echec = `navigation impossible : ${String(e.message).split('\n')[0]}`; }
-          const m = await mesurer(page);
+          const m = await mesurer(page, VUES[vue].viewport.width);
           const probl = [];
           if (echec) probl.push(echec);
           journal.erreurs.slice(avant.erreurs).forEach(e => probl.push(`erreur de script : ${e}`));
           journal.csp.slice(avant.csp).forEach(e => probl.push(`refus CSP : ${e}`));
           if (m.contenu <= 30) probl.push('écran vide');
-          if (m.debord > 1) probl.push(`débordement horizontal de ${m.debord} px (${m.fautif})`);
+          // Un texte piégé fait 60 caractères d'un seul tenant : la mise en page se juge sans lui.
+          if (!piege && m.debord > 1) probl.push(`débordement horizontal de ${m.debord} px (${m.fautif})`);
           if (m.xss) probl.push(`injection exécutée (${m.xss})`);
           bilan.push({ vue, ecran: ecran.nom, ...m, ok: !probl.length });
           probl.forEach(p => echecs.push(`[${vue}] ${ecran.nom} : ${p}`));
@@ -134,7 +140,7 @@ async function main() {
         }
         await ctx.close();
       }
-    }
+    }));
   } finally {
     await navigateur.close();
     await serveur.arreter();
