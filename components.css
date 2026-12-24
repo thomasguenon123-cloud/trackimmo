@@ -1154,10 +1154,6 @@ html.sf-attente-app .auth-btn-google{pointer-events:none;opacity:.6;cursor:progr
 }
 @keyframes sf-squelette-pulse{50%{opacity:.55}}
 
-/* v=103 — Portails : pastille aux initiales du site (plus d'icône demandée à Google). */
-.portail-favicon--initiale{display:inline-flex;align-items:center;justify-content:center;
-  font:700 15px/1 var(--sf-font-display,inherit);color:var(--sf-text-2);letter-spacing:.02em;flex-shrink:0}
-
 /* ═══ v=103 — BANDEAU À PLAT ═══════════════════════════════════════════════
    Les pages du quotidien sont des liens directs (.sf-nav__lien), dessinés
    comme les boutons de menu. La page courante porte le vert de MARQUE, comme

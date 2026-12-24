@@ -9,8 +9,8 @@
    ce que le navigateur charge part désormais en ligne.
 
    CE QUE FAIT CE SCRIPT.
-   · copie ce que le site charge : index.html, 404.html, les icônes, fonts/,
-     vendor/ (tel quel : ses empreintes doivent rester exactes) ;
+   · copie ce que le site charge : index.html, 404.html, les icônes, logos/,
+     fonts/, vendor/ (tel quel : ses empreintes doivent rester exactes) ;
    · minifie app.js (espaces, commentaires, syntaxe — JAMAIS les noms : les
      `onclick` du HTML appellent les fonctions par leur nom) et les feuilles ;
    · retire les commentaires HTML d'index.html et de 404.html ;
@@ -28,7 +28,7 @@ const RACINE = process.env.RACINE || path.resolve(path.dirname(fileURLToPath(imp
 const SORTIE = process.env.SORTIE || path.join(RACINE, '_site');
 const ESBUILD = ['--yes', 'esbuild@0.24.0'];
 const FICHIERS = ['index.html', '404.html', 'envoyer.html', 'envoyer-a-stonefolio.js', 'favicon.svg', 'favicon-32.png', 'apple-touch-icon.png'];
-const DOSSIERS = ['vendor', 'fonts'];
+const DOSSIERS = ['vendor', 'fonts', 'logos'];
 const FEUILLES = ['tokens.css', 'components.css', 'styles.css', 'financier.css', 'tactile.css'];
 
 const src = f => path.join(RACINE, f);

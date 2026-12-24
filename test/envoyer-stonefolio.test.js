@@ -1,4 +1,4 @@
-/* LE FAVORI « Envoyer à Stonefolio » — THO-7, phase 2, tranche A.
+/* LE FAVORI « Importer une annonce dans Stonefolio » — THO-7, phase 2, tranche A.
 
    Le chemin voulu : sur une page d'annonce d'un portail, le favori (ou plus
    tard le Raccourci iOS) lit la page, copie son texte dans le presse-papier et
@@ -299,7 +299,7 @@ test('la page d\'aide installe le favori depuis la source unique, sans en porter
 
 /* Le défaut rapporté par Thomas (annonce Bien'ici, Belcaire) : le lien de la
    page d'aide avait été posé en favori comme une page ordinaire, puis le
-   bouton « Envoyer à Stonefolio » de la page d'aide avait été CLIQUÉ. Sans
+   bouton « Importer une annonce dans Stonefolio » de la page d'aide avait été CLIQUÉ. Sans
    garde, le clic exécutait le lecteur dans le contexte de la page d'aide : il
    lisait cette page, en copiait le texte, et Stonefolio s'ouvrait sur une
    fiche sans annonce. Sur la page d'aide, le bouton ne se clique pas : il se
@@ -458,7 +458,9 @@ test('la nouvelle fiche accueille l\'annonce : bloc ouvert, champ focalisé', ()
 });
 
 test('la page Portails mène à la page d\'aide du favori', () => {
-  assert.ok(corps('renderPortails').includes('envoyer.html'), 'un lien « Envoyer à Stonefolio » existe sur la page Portails');
+  const el = {};
+  charger().renderPortails(el);
+  assert.match(el.innerHTML, /<a [^>]*href="envoyer\.html"/, 'le favori a sa carte sur la page Portails');
 });
 
 /* ─── LA PUBLICATION ───────────────────────────────────────────────────── */

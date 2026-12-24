@@ -8,7 +8,7 @@
      du favori vient du site lui-même (envoyer-a-stonefolio.js), et les
      Favoris ne passent jamais par le réseau. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'self'; form-action 'self'">
-<title>Envoyer à Stonefolio — installer le favori</title>
+<title>Importer une annonce dans Stonefolio — installer le favori</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -67,15 +67,15 @@
 </head>
 <body>
 <div class="page">
-  <div class="badge">Import d'annonce · phase 2</div>
-  <h1>Envoyer à Stonefolio</h1>
+  <div class="badge">Favori</div>
+  <h1>Importer une annonce dans Stonefolio</h1>
   <p class="sous">Sur une page d'annonce, un clic : Stonefolio s'ouvre sur une nouvelle fiche, déjà remplie avec ce que dit l'annonce. À vous de vérifier, puis d'ajouter le bien.</p>
 
   <section>
     <h2>Installer le favori (sur ordinateur)</h2>
     <p>Glissez ce bouton vers la <strong>barre des favoris</strong> de votre navigateur&nbsp;: il ne se clique <strong>pas</strong> sur cette page, il se dépose dans la barre.</p>
     <div class="favori-zone">
-      <a class="favori" id="favori" href="#" draggable="true">⇢ Envoyer à Stonefolio</a>
+      <a class="favori" id="favori" href="#" draggable="true">Importer une annonce dans Stonefolio</a>
       <button type="button" class="btn" id="copier-code" disabled>Copier le code du favori</button>
     </div>
     <p class="etat" id="etat" role="status" aria-live="polite">Chargement du code…</p>
@@ -87,7 +87,7 @@
     <h2>Comment ça marche</h2>
     <ol>
       <li>Ouvrez l'annonce d'un bien sur un portail (SeLoger, Leboncoin, PAP, Logic-Immo, Bien'ici…). <strong>Depuis Jinka, ouvrez d'abord l'annonce d'origine</strong> — le favori lit une page d'annonce, pas une liste.</li>
-      <li>Restez sur la page de l'annonce et cliquez le favori <strong>Envoyer à Stonefolio</strong> dans la barre des favoris du navigateur — pas sur la page d'aide, qui n'a aucune annonce à lire. Stonefolio s'ouvre sur une nouvelle fiche et remplit seul les champs vides&nbsp;: titre, ville, code postal, prix, surface, lien, source… Les photos du bien suivent&nbsp;: retirez celles dont vous ne voulez pas. Ce qui manque dans l'annonce est indiqué, rien n'est enregistré sans vous.</li>
+      <li>Restez sur la page de l'annonce et cliquez le favori <strong>Importer une annonce dans Stonefolio</strong> dans la barre des favoris du navigateur — pas sur la page d'aide, qui n'a aucune annonce à lire. Stonefolio s'ouvre sur une nouvelle fiche et remplit seul les champs vides&nbsp;: titre, ville, code postal, prix, surface, lien, source… Les photos du bien suivent&nbsp;: retirez celles dont vous ne voulez pas. Ce qui manque dans l'annonce est indiqué, rien n'est enregistré sans vous.</li>
       <li>Rien ne se remplit&nbsp;? Certains portails coupent le lien entre deux onglets. L'annonce est aussi dans votre presse-papier&nbsp;: collez-la dans le bloc <strong>« Coller l'annonce »</strong>, puis <strong>« Remplir les champs vides »</strong>. Le résultat est le même.</li>
     </ol>
     <p class="note">Une annonce à la fois, dans votre session&nbsp;: elle est lue sur votre appareil et passe d'un onglet à l'autre, ou par votre presse-papier. Seules les photos du bien passent par le serveur de Stonefolio, une à une, parce que les portails n'en permettent pas la lecture directe. Il n'en garde aucune copie.</p>

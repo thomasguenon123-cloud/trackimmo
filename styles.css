@@ -1150,21 +1150,32 @@ html, body{ overflow-x:clip; }
 .notif.show{transform:translateY(0);opacity:1;}
 .notif.error{border-color:var(--negative);color:var(--negative);}
 
-/* ════ PORTAILS ════ */
-.portails-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;}
+/* ════ PORTAILS ════
+   v=116 : les distances de la charte ; le favori d'import est une carte de la
+   grille, plus un bandeau sur toute la largeur. */
+.portails-sec{margin-top:var(--sf-rythme-section);}
+.page-title + .portails-sec{margin-top:var(--sf-rythme-bloc);}
+.portails-sec .section-title{display:flex;align-items:center;gap:8px;margin-bottom:var(--sf-rythme-titre);}
+.portails-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:var(--sf-rythme-bloc);}
 
 .portail-card{
   background:var(--c-card);border:1px solid var(--c-border);border-radius:var(--r);
-  padding:22px;box-shadow:var(--c-shadow);
+  padding:var(--sf-pad-carte);box-shadow:var(--c-shadow);
   display:flex;flex-direction:column;align-items:flex-start;gap:12px;
   transition:border-color 0.15s,box-shadow 0.15s,transform 0.15s;cursor:pointer;
   text-decoration:none;
 }
 .portail-card:hover{border-color:var(--accent);box-shadow:var(--c-shadow-lg);transform:translateY(-2px);}
-.portail-favicon{width:40px;height:40px;border-radius:10px;object-fit:contain;background:var(--sf-surface-2);padding:4px;border:1px solid var(--c-border);}
+/* Le filet garde son contour à un logo sombre posé sur la carte sombre. */
+.portail-logo{width:44px;height:44px;border-radius:10px;object-fit:cover;flex-shrink:0;
+  outline:1px solid var(--c-border);outline-offset:-1px;}
+.portail-logo--fond{background:#fff;padding:5px;}
+.portail-logo--initiales{display:inline-flex;align-items:center;justify-content:center;background:var(--sf-surface-2);
+  font:700 15px/1 var(--sf-font-display,inherit);color:var(--sf-text-2);letter-spacing:.02em;}
 .portail-name{font-size:15px;font-weight:700;color:var(--c-text);}
-.portail-desc{font-size:12px;color:var(--c-dim);line-height:1.5;}
+.portail-desc{font-size:12px;color:var(--c-dim);line-height:1.5;margin-top:4px;}
 .portail-tag{font-size:10px;font-weight:600;padding:2px 8px;border-radius:4px;margin-top:auto;}
+.portail-tag.favori{background:var(--sf-surface-2);color:var(--sf-text-2);}
 .portail-tag.general{background:rgba(23,160,107,0.1);color:var(--accent);}
 .portail-tag.aggr{background:rgba(22,163,74,0.1);color:var(--positive-c);}
 .portail-tag.luxe{background:rgba(217,119,6,0.1);color:var(--warning);}

@@ -1672,7 +1672,7 @@ async function adminEnableUser(profileId) {
 async function init() {
   // v=103 : app.js est là, ses boutons répondent (voir index.html, sf-attente-app).
   document.documentElement.classList.remove('sf-attente-app');
-  // Le favori « Envoyer à Stonefolio » (THO-7) : la demande se met en réserve
+  // Le favori « Importer une annonce dans Stonefolio » (THO-7) : la demande se met en réserve
   // AVANT tout — une connexion Google repart par une redirection qui perd le hash.
   sfEnvoyerReserve();
   checkRecoveryHash();
@@ -1733,7 +1733,7 @@ async function loadAndStart(chargement) {
     await Promise.all([loadLocataires(), loadMfFinancialData()]);
   }
   // Routage hash au démarrage : #parametres ou #parametres/section.
-  // Arrivée depuis le favori « Envoyer à Stonefolio » (THO-7) : la marque
+  // Arrivée depuis le favori « Importer une annonce dans Stonefolio » (THO-7) : la marque
   // (ou une réserve posée avant une connexion) ouvre la nouvelle fiche, dont
   // renderNouveau ouvrira le bloc « Coller l'annonce ».
   const envoyerAnnonce = sfEnvoyerConsommer();
@@ -3824,7 +3824,7 @@ const SFN_SECTIONS = [
     { k: 'prix_affiche',  id: 'f-prix' },
     { k: 'loyer_en_etat', id: 'f-loyer', aide: 'Hors charges, tel qu’annoncé ou estimé.' },
     { k: 'statut',        id: 'f-statut' },
-    { k: 'detention',     id: 'f-sci-id', aide: 'Obligatoire pour un bien acheté.' },
+    { k: 'detention',     id: 'f-sci-id', lab: 'Détention', aide: 'Obligatoire pour un bien acheté.' },
   ]},
   { id: 'credit', titre: 'Crédit et charges', champs: [
     { k: 'mensualite_credit',  id: 'f-mensualite' },
@@ -5099,7 +5099,7 @@ function sfnChamp(c, bien) {
   const errId = c.id + '-err';
   const decrit = `aria-describedby="${[aideId, errId].filter(Boolean).join(' ')}"`;
   const requis = c.k === 'titre' || c.k === 'type_bien';
-  let lab = esc(def.lab || c.k), lu = '', saisie = '';
+  let lab = esc(def.lab || c.lab || c.k), lu = '', saisie = '';
   // L'aide du champ, derrière le « ? » de son libellé (v=100) : du HTML échappé.
   let aide = c.aide ? esc(c.aide) : '';
 
@@ -5351,7 +5351,7 @@ async function renderNouveau(el, bien, precedente) {
     nouveauPrefill = null;
     document.getElementById('f-titre')?.focus();
   }
-  // Arrivée depuis le favori « Envoyer à Stonefolio » (THO-7, v=110) : le
+  // Arrivée depuis le favori « Importer une annonce dans Stonefolio » (THO-7, v=110) : le
   // bloc « Coller l'annonce » s'ouvre et son champ prend le focus.
   if (!bien && sfnCollerDemande) sfnAccueillirColler();
   // Les vignettes se dessinent ICI, par les mêmes fonctions qu'après un ajout :
@@ -8340,7 +8340,7 @@ async function bkdocGenerate(){
 
 let visitPhotos = [], visitRating = 0;
 
-const PAGE_LABELS = {accueil:'Tableau de bord',biens:'Mes biens',nouveau:'Ajouter un bien','bien-detail':'Fiche bien',simulateur:'Simulations',simulation:'Simulation',visites:'Comptes rendus','compte-rendu':'Compte rendu',portails:'Portails immo',administration:'Administration','module-financier':'Suivi financier','admin-users':'Gestion utilisateurs','marche-recherche':'Recherche par ville',parametres:'Paramètres'};
+const PAGE_LABELS = {accueil:'Accueil',biens:'Mes biens',nouveau:'Ajouter un bien','bien-detail':'Fiche bien',simulateur:'Simulations',simulation:'Simulation',visites:'Comptes rendus','compte-rendu':'Compte rendu',portails:'Portails immobiliers',administration:'Administration','module-financier':'Suivi financier','admin-users':'Gestion utilisateurs','marche-recherche':'Recherche par ville',parametres:'Paramètres'};
 // PAGE_SECTIONS supprime avec le fil d'Ariane du bandeau : il ne servait qu'a
 // le remplir. SF_MENU_PAGES porte desormais le rattachement page -> section,
 // pour surligner le bon menu.
@@ -16113,72 +16113,68 @@ async function purgeAllAdminData() {
 // ── PORTAILS ──
 /* v=103 : les icônes des sites étaient demandées à Google (s2/favicons) — neuf
    requêtes vers un tiers, qui recevait l'adresse IP du visiteur, ce que la
-   v=102 a voulu supprimer partout. Une pastille aux initiales les remplace. */
+   v=102 a voulu supprimer partout.
+   v=116 (THO-173) : chaque carte porte le logo de sa plateforme, servi par le
+   site lui-même (logos/, provenance dans son LISEZMOI). Sans logo, ses initiales ;
+   `fond` : un logo transparent, à poser sur une tuile blanche.
+   Le favori d'import est une carte comme les autres, à la suite des portails. */
+const SF_PORTAILS = [
+  {
+    label: 'Recherche & annonces', ic: 'loupe',
+    desc: 'Les principaux portails pour trouver des biens à acheter ou à investir, et le favori qui importe leurs annonces.',
+    items: [
+      { name: 'SeLoger', url: 'https://www.seloger.com', logo: 'logos/seloger.png', fond: true, desc: "Le plus grand portail d'annonces immobilières en France.", tag: 'general' },
+      { name: 'Leboncoin', url: 'https://www.leboncoin.fr/recherche?category=9', logo: 'logos/leboncoin.png', desc: 'Fort volume de particuliers. Bon rapport qualité/prix.', tag: 'part' },
+      { name: 'PAP', url: 'https://www.pap.fr', logo: 'logos/pap.png', desc: "Particulier à Particulier. Zéro frais d'agence.", tag: 'part' },
+      { name: 'Logic-Immo', url: 'https://www.logic-immo.com', logo: 'logos/logic-immo.png', desc: "Généraliste avec beaucoup d'offres d'agences.", tag: 'general' },
+      { name: 'Importer une annonce dans Stonefolio', interne: 'envoyer.html', logo: 'favicon.svg', desc: "Un favori à installer une fois : il remplit une nouvelle fiche depuis l'annonce ouverte.", tag: 'favori' },
+    ]
+  },
+  {
+    label: 'Agrégateurs & alertes', ic: 'eclair',
+    desc: 'Outils qui regroupent plusieurs sources et envoient des alertes',
+    items: [
+      { name: "Bien'ici", url: 'https://www.bienici.com', logo: 'logos/bienici.png', desc: 'Multi-sources avec carte interactive et filtres puissants.', tag: 'aggr' },
+      { name: 'Jinka', url: 'https://www.jinka.fr', logo: 'logos/jinka.png', fond: true, desc: 'Alertes en temps réel sur toutes les plateformes.', tag: 'aggr' },
+    ]
+  },
+  {
+    label: 'Outils & estimation', ic: 'wrench',
+    desc: "Pour évaluer, simuler et affiner votre stratégie d'investissement",
+    items: [
+      { name: 'MeilleurTaux', url: 'https://www.meilleurtaux.com/credit-immobilier/simulation-de-pret-immobilier/calcul-des-mensualites.html', logo: 'logos/meilleurtaux.png', desc: 'Simulateur de mensualités et comparateur de crédits.', tag: 'general' },
+      { name: 'Meilleurs Agents', url: 'https://www.meilleursagents.com', logo: 'logos/meilleursagents.png', fond: true, desc: 'Estimation de valeur de marché par adresse.', tag: 'general' },
+      { name: 'Belles Demeures', url: 'https://www.bellesdemeures.com', logo: 'logos/bellesdemeures.png', desc: "Spécialiste du luxe et de l'immobilier de prestige.", tag: 'luxe' },
+    ]
+  }
+];
+const SF_PORTAILS_TAGS = { general: 'Généraliste', aggr: 'Agrégateur', luxe: 'Luxe', part: 'Particuliers', favori: 'Favori' };
+
+function sfPortailCarte(p) {
+  // Le logo double le nom écrit à côté : il ne se lit pas une seconde fois.
+  const image = p.logo
+    ? `<img class="portail-logo${p.fond ? ' portail-logo--fond' : ''}" src="${esc(p.logo)}" width="44" height="44" alt="" loading="lazy" decoding="async">`
+    : `<span class="portail-logo portail-logo--initiales" aria-hidden="true">${esc(p.name.replace(/[^A-Za-zÀ-ÿ]/g, '').slice(0, 2))}</span>`;
+  return `<a class="portail-card" href="${p.interne ? esc(p.interne) : safeUrl(p.url)}" target="_blank" rel="noopener">
+      ${image}
+      <div>
+        <div class="portail-name">${esc(p.name)}</div>
+        <div class="portail-desc">${esc(p.desc)}</div>
+      </div>
+      <span class="portail-tag ${p.tag}">${SF_PORTAILS_TAGS[p.tag]}</span>
+    </a>`;
+}
+
 function renderPortails(el) {
-  const groupes = [
-    {
-      label:'Recherche & annonces', ic:'loupe',
-      desc:'Les principaux portails pour trouver des biens à acheter ou à investir',
-      items:[
-        {name:'SeLoger',url:'https://www.seloger.com',desc:'Le plus grand portail d\'annonces immobilières en France.',tag:'general',icon:'seloger.com'},
-        {name:'Leboncoin',url:'https://www.leboncoin.fr/recherche?category=9',desc:'Fort volume de particuliers. Bon rapport qualité/prix.',tag:'part',icon:'leboncoin.fr'},
-        {name:'PAP',url:'https://www.pap.fr',desc:'Particulier à Particulier. Zéro frais d\'agence.',tag:'part',icon:'pap.fr'},
-        {name:'Logic-Immo',url:'https://www.logic-immo.com',desc:'Généraliste avec beaucoup d\'offres d\'agences.',tag:'general',icon:'logic-immo.com'},
-      ]
-    },
-    {
-      label:'Agrégateurs & alertes', ic:'eclair',
-      desc:'Outils qui regroupent plusieurs sources et envoient des alertes',
-      items:[
-        {name:"Bien'ici",url:'https://www.bienici.com',desc:'Multi-sources avec carte interactive et filtres puissants.',tag:'aggr',icon:'bienici.com'},
-        {name:'Jinka',url:'https://www.jinka.fr',desc:'Alertes en temps réel sur toutes les plateformes.',tag:'aggr',icon:'jinka.fr'},
-      ]
-    },
-    {
-      label:'Outils & estimation', ic:'wrench',
-      desc:'Pour évaluer, simuler et affiner votre stratégie d\'investissement',
-      items:[
-        {name:'MeilleurTaux',url:'https://www.meilleurtaux.com/credit-immobilier/simulation-de-pret-immobilier/calcul-des-mensualites.html',desc:'Simulateur de mensualités et comparateur de crédits.',tag:'general',icon:'meilleurtaux.com'},
-        {name:'Meilleurs Agents',url:'https://www.meilleursagents.com',desc:'Estimation de valeur de marché par adresse.',tag:'general',icon:'meilleursagents.com'},
-        {name:'Belles Demeures',url:'https://www.bellesdemeures.com',desc:'Spécialiste du luxe et de l\'immobilier de prestige.',tag:'luxe',icon:'bellesdemeures.com'},
-      ]
-    }
-  ];
-  const tagLabels = {general:'Généraliste',aggr:'Agrégateur',luxe:'Luxe',part:'Particuliers'};
   el.innerHTML = `
     <div>
-      <div class="page-title">Portails immobiliers${sfAide('Les principaux sites de recherche et d’analyse, en accès direct.', 'cette page')}</div>
-      <a class="portail-card" href="envoyer.html" target="_blank" rel="noopener">
-        <span class="portail-favicon portail-favicon--initiale" aria-hidden="true">ES</span>
-        <div>
-          <div class="portail-name">Envoyer à Stonefolio</div>
-          <div class="portail-desc">Le favori qui remplit une nouvelle fiche depuis une annonce — à installer une fois.</div>
-        </div>
-        <span class="portail-tag">Favori</span>
-      </a>
-    </div>
-    ${groupes.map(g=>`
-      <div>
-        <div class="section-header" style="margin-bottom:6px">
-          <div>
-            <div class="section-title">${sfAccIcon(g.ic || 'lien', 16)} ${esc(g.label)}${sfAide(g.desc, g.label)}</div>
-          </div>
-        </div>
-        <div class="portails-grid" style="margin-bottom:8px">
-          ${g.items.map(p=>`
-            <a class="portail-card" href="${safeUrl(p.url)}" target="_blank" rel="noopener">
-              <span class="portail-favicon portail-favicon--initiale" aria-hidden="true">${esc(p.name.replace(/[^A-Za-zÀ-ÿ]/g, '').slice(0, 2))}</span>
-              <div>
-                <div class="portail-name">${esc(p.name)}</div>
-                <div class="portail-desc">${p.desc}</div>
-              </div>
-              <span class="portail-tag ${p.tag}">${tagLabels[p.tag]}</span>
-            </a>
-          `).join('')}
-        </div>
-      </div>
-    `).join('')}
-  `;
+      <div class="page-title">Portails immobiliers${sfAide('Les principaux sites de recherche et d’analyse, en accès direct. Chaque logo appartient à sa plateforme.', 'cette page')}</div>
+      ${SF_PORTAILS.map(g => `
+      <section class="portails-sec">
+        <div class="section-title">${sfAccIcon(g.ic, 16)} ${esc(g.label)}${sfAide(g.desc, g.label)}</div>
+        <div class="portails-grid">${g.items.map(sfPortailCarte).join('')}</div>
+      </section>`).join('')}
+    </div>`;
 }
 
 // ── COMPTES RENDUS DE VISITE (v=96) ───────────────────────────────────────────

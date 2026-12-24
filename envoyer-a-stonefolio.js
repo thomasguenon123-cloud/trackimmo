@@ -253,7 +253,7 @@
   // ─── Le chemin, dans l'ordre où il doit se dérouler ───
   var paquet = ramasser();
   if (!paquet.selection && !paquet.jsonld.length && !paquet.texte) {
-    dire("Rien à lire sur cette page. Sélectionnez le texte de l'annonce, puis relancez « Envoyer à Stonefolio ».");
+    dire("Rien à lire sur cette page. Sélectionnez le texte de l'annonce, puis relancez « Importer une annonce dans Stonefolio ».");
     return;
   }
   var texte = enTexte(paquet);
@@ -270,7 +270,7 @@
   remise.onglet(stonefolio);
   if (!stonefolio) {
     dire(copieEnAttente
-      ? "Le navigateur a bloqué la fenêtre Stonefolio. Autorisez les fenêtres surgissantes pour ce site, puis relancez « Envoyer à Stonefolio »."
+      ? "Le navigateur a bloqué la fenêtre Stonefolio. Autorisez les fenêtres surgissantes pour ce site, puis relancez « Importer une annonce dans Stonefolio »."
       : "Le texte de l'annonce est copié, mais le navigateur a bloqué la fenêtre Stonefolio. Autorisez les fenêtres surgissantes pour ce site, ou ouvrez Stonefolio et collez le texte dans « Coller l'annonce ».");
   }
 })();
