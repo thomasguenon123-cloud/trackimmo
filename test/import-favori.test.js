@@ -18,7 +18,7 @@ const lireFichier = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const ADRESSE = 'https://www.bienici.com/annonce/vente/chelles/maison/agence-10000001';
 const BIEN = { '@type': 'Accommodation', address: { addressLocality: 'Chelles', postalCode: '77500' }, numberOfRooms: 6, floorSize: { value: 118.4 } };
 const NOM = { '@type': 'Product', name: 'Achat maison 6 pièces 118 m², Chelles - 312 000 €' };
-const paquet = (o = {}) => ({ sf: 'annonce', favori: 2, adresse: ADRESSE + '?q=recherche#photos', canonique: ADRESSE, titre: NOM.name, h1: ['La clé API n\'est pas valide.'],
+const paquet = (o = {}) => ({ sf: 'annonce', favori: 3, adresse: ADRESSE + '?q=recherche#photos', canonique: ADRESSE, titre: NOM.name, h1: ['La clé API n\'est pas valide.'],
   og: {}, photos: [], selection: '', texte: '312 000 €\nCharges de copropriété : 940 € par an', ...o, jsonld: (o.jsonld || [NOM, BIEN]).map(b => typeof b === 'string' ? b : JSON.stringify(b)) });
 const app = () => { const c = charger(); c.showNotif = () => {}; return c; };
 const lu = (o, ctx = app()) => JSON.parse(JSON.stringify(ctx.sfPaquetLire(ctx.sfPaquetValide(paquet(o)))));

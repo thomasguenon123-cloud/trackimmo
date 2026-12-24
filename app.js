@@ -4300,7 +4300,7 @@ function sfAnnonceLireDetail(texte, surface) {
    bien ». Garde : test/import-favori.test.js. */
 
 // La version du favori que ce code attend (VERSION, envoyer-a-stonefolio.js).
-const SF_FAVORI_VERSION = 2;
+const SF_FAVORI_VERSION = 3;
 const SF_BALISE_IMPORT = 'Veille';   // arbitrage de Thomas, 23/12 : toujours, venant du favori
 const SF_PAQUET_MARQUE = 'Annonce pour Stonefolio · favori ';
 

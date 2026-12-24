@@ -90,7 +90,7 @@ function pageAnnonce({ execCopie = true, presse = true, popup = true, copieParLa
   const zone = { style: {}, value: '', setAttribute() {}, select() {} };
   const document = {
     title: page.titre || '',
-    querySelectorAll: q => ({ h1: page.h1, img: page.photos, 'script[type="application/ld+json"]': page.jsonld, 'meta[property^="og:"]': page.og }[q] || []),
+    querySelectorAll: q => ({ h1: page.h1, 'h1,h2,h3,h4,h5,h6,img,[style*="background-image"]': page.photos, 'script[type="application/json"],script[type="application/ld+json"]': page.donnees, 'script[type="application/ld+json"]': page.jsonld, 'meta[property^="og:"]': page.og }[q] || []),
     querySelector: q => (q === 'main' ? (page.main === null ? null : { innerText: page.main ?? 'Appartement 45 m² à Lyon, 168 000 €' })
       : q === 'article' && page.article ? { innerText: page.article }
       : q === 'link[rel="canonical"]' && page.canonique ? { href: page.canonique } : null),
@@ -110,6 +110,7 @@ function pageAnnonce({ execCopie = true, presse = true, popup = true, copieParLa
   const window = {
     location: { href: page.adresse || 'https://www.pap.fr/annonces/r445566778' },
     setTimeout: () => 0,
+    getComputedStyle: e => ({ backgroundImage: e.fond || 'none' }),
     getSelection: () => ({ toString: () => page.selection || '' }),
     open(url) { etat.journal.push('open'); if (!popup) return null; etat.ouvertures.push(url); etat.active = false; return onglet; },
     alert: m => etat.messages.push(m),
@@ -185,12 +186,17 @@ test('fenêtre bloquée : le texte est copié, et le message le dit', async () =
 
 /* ─── CE QUE LE FAVORI RAMASSE, ET À QUI IL LE REMET (v=112) ───────────── */
 
+const IMG = (src, { lien = null, naturalWidth = 800, offsetWidth = 0, srcset = '', sources = null, alt = '', dataSrc = null, fond = null } = {}) => ({ tagName: fond ? 'DIV' : 'IMG',
+  naturalWidth: fond ? undefined : naturalWidth, offsetWidth, src: fond ? undefined : src, srcset, alt, fond, getAttribute: a => (a === 'data-src' ? dataSrc : null),
+  closest: q => (q === 'a[href]' ? (lien ? { href: lien } : null) : sources ? { querySelectorAll: () => sources.map(s => ({ srcset: s })) } : null) });
 const PAGE = {
   adresse: 'https://www.bienici.com/annonce/10000001?q=x', canonique: 'https://www.bienici.com/annonce/10000001', titre: 'Maison 6 pièces',
   h1: [{ innerText: 'Erreur de carte' }, { innerText: 'Maison 6 pièces\n77500 Chelles' }],
   jsonld: [{ textContent: '{"name":"un"}' }, { textContent: '{"name":"deux"}' }, { textContent: 'x'.repeat(60001) }],
   og: [{ getAttribute: () => 'og:title', content: 'Titre og' }, { getAttribute: () => 'og:image', content: 'https://x/p.jpg' }],
-  photos: [{ naturalWidth: 800, src: 'https://x/1.jpg' }, { naturalWidth: 800, src: 'https://x/1.jpg' }, { naturalWidth: 40, src: 'https://x/logo.png' }, { naturalWidth: 800, src: 'data:x' }],
+  photos: [{ tagName: 'H1', innerText: 'Maison 6 pièces' }, IMG('https://x/1.jpg'), IMG('https://x/1.jpg'), IMG('https://x/logo.png', { naturalWidth: 40 }), IMG('data:x'),
+    IMG('https://x/2.jpg?w=400', { srcset: 'https://x/2.jpg?w=400 400w, https://x/2.jpg?w=1600 1600w, https://x/2.jpg?w=800 800w' }),
+    { tagName: 'H2', innerText: 'Annonces similaires' }, IMG('https://x/9.jpg', { lien: 'https://x/annonce/2' })],
 };
 
 test('le favori emporte TOUT ce que la page dit d\'elle-même, pas la première source venue', async () => {
@@ -200,8 +206,49 @@ test('le favori emporte TOUT ce que la page dit d\'elle-même, pas la première 
   assert.deepEqual([p.adresse, p.canonique, p.titre], [PAGE.adresse, PAGE.canonique, PAGE.titre]);
   assert.equal(p.h1.length, 2);
   assert.deepEqual(p.og, { title: 'Titre og' });
-  assert.deepEqual(p.photos, ['https://x/1.jpg'], 'l\'adresse des vraies photos, sans doublon ni icône');
+  assert.deepEqual(p.photos, [
+    { u: 'https://x/1.jpg', grande: '', lien: '', rang: 1, alt: '', l: 800 },
+    { u: 'https://x/2.jpg?w=400', grande: 'https://x/2.jpg?w=1600', lien: '', rang: 1, alt: '', l: 800 },
+    { u: 'https://x/9.jpg', grande: '', lien: 'https://x/annonce/2', rang: 2, alt: '', l: 800 }],
+    'l\'adresse des vraies photos, sans doublon ni icône, avec de quoi reconnaître celles d\'une annonce voisine');
+  assert.deepEqual(p.titres, ['Maison 6 pièces', 'Annonces similaires']);
   assert.equal(p.texte, ANNONCE);
+});
+
+test('les galeries écrites dans les données de la page partent avec l\'annonce', async () => {
+  const large = n => `https://x/${n}.jpg?rule=large`;
+  const donnees = [{ textContent: '{ illisible' }, { textContent: JSON.stringify({ ad: { images: { urls: [large(1), large(2), large(3)] }, seule: ['https://x/z.jpg'] },
+    menu: ['https://x/a', 'https://x/b'], plans: [['https://x/p1.png', 'https://x/p2.png']], voisines: [{ img: 'https://x/v1.jpg' }, { img: 'https://x/v2.jpg' }] }) }];
+  const p = relire((await lancer({ page: { ...PAGE, donnees } })).etat.collable);
+  assert.deepEqual(p.galeries, [{ cle: 'urls', objets: false, l: [large(1), large(2), large(3)] }, { cle: 'voisines.img', objets: true, l: ['https://x/v1.jpg', 'https://x/v2.jpg'] },
+    { cle: 'plans', objets: false, l: ['https://x/p1.png', 'https://x/p2.png'] }],
+    'celle qui porte les photos affichées d\'abord, avec son nom ; ni une image seule, ni une liste de liens');
+  // Démesurées, elles ne font ni planter ni enfler le presse-papier.
+  const enorme = Array.from({ length: 50 }, (_, i) => Array.from({ length: i ? 60 : 3 }, (_, j) => `https://x/${i}-${j}.jpg?${'y'.repeat(300)}`));
+  const q = relire((await lancer({ page: { ...PAGE, donnees: [{ textContent: JSON.stringify(enorme) }, { textContent: '['.repeat(50000) }] } })).etat.collable);
+  assert.ok(q.galeries.length >= 3 && q.galeries.length <= 12 && JSON.stringify(q.galeries).length < 45000, 'bornées : ' + JSON.stringify(q.galeries).length);
+  assert.ok(q.galeries.every(g => g.l.length <= 40));
+  assert.ok(q.galeries.some(g => g.l.length === 3), 'une galerie trop lourde n\'empêche pas une petite de partir');
+  const nombreuses = Array.from({ length: 50 }, (_, i) => [large(i), large(i + 100)]);
+  assert.equal(relire((await lancer({ page: { ...PAGE, donnees: [{ textContent: JSON.stringify(nombreuses) }] } })).etat.collable).galeries.length, 12);
+});
+
+test('une photo pas encore chargée, ou posée en fond, part aussi ; une icône, jamais', async () => {
+  const p = relire((await lancer({ page: { ...PAGE, photos: [
+    IMG('https://x/tard.jpg', { naturalWidth: 0, offsetWidth: 400, alt: 'Photo 2' }), IMG('data:image/gif;base64,R0', { naturalWidth: 1, offsetWidth: 400, dataSrc: 'https://x/attente.jpg' }),
+    IMG('', { fond: 'url("https://x/fond.jpg?w=900")', offsetWidth: 600 }), IMG('', { fond: 'none', offsetWidth: 600 }), IMG('https://x/icone.png', { naturalWidth: 64, offsetWidth: 32 }), IMG('', { fond: 'url("https://x/puce.png")', offsetWidth: 20 })] } })).etat.collable);
+  assert.deepEqual(p.photos.map(x => [x.u, x.l, x.alt]), [['https://x/tard.jpg', 0, 'Photo 2'], ['https://x/attente.jpg', 1, ''], ['https://x/fond.jpg?w=900', 0, '']]);
+});
+
+test('la plus grande version se lit aussi dans <picture>', async () => {
+  const p = relire((await lancer({ page: { ...PAGE, photos: [IMG('https://x/1.jpg', { sources: ['https://x/1-400.webp 1x, https://x/1-1600.webp 2x'] })] } })).etat.collable);
+  assert.equal(p.photos[0].grande, 'https://x/1-1600.webp');
+});
+
+test('le texte au-dessus de `main` part à part : certains portails y mettent le prix', async () => {
+  const p = relire((await lancer({ page: { main: 'Description\nMaison de plain-pied', corps: 'Accueil\n248 640 €\n\nDescription\nMaison de plain-pied\nMentions' } })).etat.collable);
+  assert.deepEqual([p.haut, p.texte], ['Accueil\n248 640 €', 'Description\nMaison de plain-pied']);
+  assert.equal(relire((await lancer({ page: { main: null, corps: 'Tout' } })).etat.collable).haut, '', 'sans `main`, tout est déjà dans le texte');
 });
 
 test('sans `main`, le texte est celui de la page, jamais celui du premier article', async () => {
