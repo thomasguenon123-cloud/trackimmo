@@ -2549,10 +2549,11 @@ function sfPointsAttention() {
 
   // 3. Sans charges, le cashflow parait MEILLEUR qu'il n'est — piege inverse
   //    du precedent, et bien plus trompeur.
-  const chargesAnnee = allCharges.filter(c => String(c.date_charge || '').startsWith(String(annee)));
-  if (acquis.length && !chargesAnnee.length) {
+  //    Des intérêts d'emprunt déjà dans la mensualité n'y changent rien (v=118).
+  const saisiesAnnee = allCharges.filter(c => String(c.date_charge || '').startsWith(String(annee)));
+  if (acquis.length && !saisiesAnnee.some(c => !mfChargeDansMensualite(c))) {
     pts.push({ rang: 2, type: 'info', icone: 'doc',
-      titre: `Aucune charge saisie en ${annee}`,
+      titre: `Aucune charge saisie en ${annee}${saisiesAnnee.length ? ', hors intérêts d’emprunt' : ''}`,
       enjeu: `Votre cashflow paraît meilleur qu'il ne l'est.`,
       action: 'Saisir', cible: `sfAllerSaisirCharge()`, cle: 'charge' });
   }
@@ -6958,7 +6959,7 @@ async function renderBienDetail(el) {
                 <div class="sff-lines sff-lines--plain">
                   ${acquis ? `
                     <div class="sff-line"><span class="sff-line__l">Loyers encaissés</span><span class="sff-line__v">${sfEur(reel12.loyer_encaisse)}</span><span></span></div>
-                    <div class="sff-line"><span class="sff-line__l">Charges payées</span><span class="sff-line__v">${sfEur(reel12.charges_payees)}</span><span></span></div>
+                    <div class="sff-line"><span class="sff-line__l">${mfLibelleChargesPayees(reel12.interets_dans_mensualite)}</span><span class="sff-line__v">${sfEur(reel12.charges_payees)}</span><span></span></div>
                     <div class="sff-line"><span class="sff-line__l">Mensualités de crédit</span><span class="sff-line__v">${sfEur(reel12.mensualites_credit)}</span><span></span></div>
                     <div class="sff-line sff-line--tot"><span class="sff-line__l">${sfLex('cashflow-reel')}</span><span class="sff-line__v ${reel12.cashflow>=0?'sf-gain':'sf-loss'}">${reel12.cashflow>=0?'+':'−'}${sfEur(Math.abs(reel12.cashflow))}</span><span></span></div>`
                   : `
@@ -7012,7 +7013,7 @@ async function renderBienDetail(el) {
                     <div class="sff-row" style="cursor:default">
                       <div class="sff-row__d">${fmtActionDate(c.date_charge)}</div>
                       <div class="sff-row__m">${esc(c.categorie||'Autre')}
-                        ${c.libelle?`<div class="sff-row__s">${esc(c.libelle)}</div>`:''}
+                        ${(sous => sous ? `<div class="sff-row__s">${sous}</div>` : '')([esc(c.libelle || ''), mfChargeDansMensualite(c, b) ? 'déjà dans la mensualité' : ''].filter(Boolean).join(' · '))}
                       </div>
                       <div class="sff-row__a">${sfEur(c.montant)}</div>
                     </div>`).join('')}</div>
@@ -9372,7 +9373,7 @@ function mfRenderShell() {
       <div class="mfx-kpi">
         <span class="mfx-kpi__l">Rendement net${sfAide(rn === null
           ? 'Il se calcule dès que le coût d’acquisition de vos biens est renseigné.'
-          : 'Les loyers encaissés moins les charges, rapportés au coût d’acquisition, sur l’exercice.', 'Rendement net')}</span>
+          : 'Les loyers dus moins les charges, hors crédit, rapportés au coût d’acquisition et ramenés à une année entière.', 'Rendement net')}</span>
         <span class="mfx-kpi__v ${rn === null ? 'mfx-kpi__v--none' : (rn >= seuil ? 'mfx-kpi__v--gain' : 'mfx-kpi__v--loss')}">${rn === null ? 'Non disponible' : sfPctNum(rn)}</span>
         ${rn === null ? '' : `<span class="mfx-kpi__s">${rn >= seuil ? `au-dessus de votre seuil de ${sfPctNum(seuil, 0)}` : `en dessous de votre seuil de ${sfPctNum(seuil, 0)}`}</span>`}
       </div>
@@ -9516,7 +9517,7 @@ function renderMfPerformance(c) {
   for (let m = 1; m <= 12; m++) {
     if (m > nb) { entrees.push(null); sorties.push(null); solde.push(null); continue; }
     const e = perim.reduce((s, b) => s + mfLoyerEncaisseMois(b.id, m, annee), 0);
-    const s2 = mensu + perim.reduce((s, b) => s + mfChargesMois(b.id, m, annee), 0);
+    const s2 = mensu + perim.reduce((s, b) => s + mfChargesMois(b, m, annee), 0);
     entrees.push(e); sorties.push(s2); solde.push(e - s2);
   }
   const soldeVus = solde.filter(v => v !== null);
@@ -9531,10 +9532,11 @@ function renderMfPerformance(c) {
   const cMin = Math.min(...bornes), cMax = Math.max(...bornes);
 
   // ── Totaux du périmètre ──
-  let encaisse = 0, charges = 0, mensualites = 0;
+  let encaisse = 0, charges = 0, mensualites = 0, interetsExclus = 0;
   for (const b of perim) {
     const r = mfReelExercice(b, annee);
     encaisse += r.loyer_encaisse; charges += r.charges_payees; mensualites += r.mensualites_credit;
+    interetsExclus += r.interets_dans_mensualite;
   }
   const cashflow = encaisse - charges - mensualites;
   const previsionnel = prevMois * nb;
@@ -9650,7 +9652,7 @@ function renderMfPerformance(c) {
           <p class="sff-sep">Composition du cashflow réel</p>
           <div class="sff-lines">
             <div class="sff-line"><span class="sff-line__l">Loyers encaissés</span><span class="sff-line__v">${sfEur(encaisse)}</span></div>
-            <div class="sff-line"><span class="sff-line__l">Charges payées</span><span class="sff-line__v">${sfEur(charges)}</span></div>
+            <div class="sff-line"><span class="sff-line__l">${mfLibelleChargesPayees(interetsExclus)}</span><span class="sff-line__v">${sfEur(charges)}</span></div>
             <div class="sff-line"><span class="sff-line__l">Mensualités de crédit <small>· ${perim.length} bien${perim.length > 1 ? 's' : ''} × ${nb} mois</small></span><span class="sff-line__v">${sfEur(mensualites)}</span></div>
           </div>
         </div>
@@ -9775,7 +9777,7 @@ function mfRedessinerPerformance() {
    · 'aucun'    : pas de crédit.
    Arrondis au centime, comme sur un relevé. */
 function mfInteretsBien(b, annee) {
-  const saisis = allCharges.filter(c => c.bien_id === b.id && CERFA_MAPPING[c.categorie]?.ligne === '250'
+  const saisis = allCharges.filter(c => c.bien_id === b.id && mfChargeInterets(c)
       && !c.recuperable_locataire && new Date(c.date_charge).getFullYear() === annee)
     .reduce((s, c) => s + (parseFloat(c.montant) || 0), 0);
   if (saisis > 0) return { etat: 'saisis', montant: saisis };
@@ -10198,7 +10200,8 @@ function mfCarteBien(b, annee) {
   const rn   = mfRendementNet(b, annee);
   const seuil = parseFloat(userPrefs?.seuil_rentabilite) || 5;
   const prev = computeCF(b) * r.mois;
-  const nbCharges = allCharges.filter(x => x.bien_id === b.id
+  // Le compte suit le montant : les intérêts laissés de côté n'y sont pas.
+  const nbCharges = allCharges.filter(x => x.bien_id === b.id && !mfChargeDansMensualite(x, b)
     && new Date(x.date_charge).getFullYear() === annee
     && (new Date(x.date_charge).getMonth() + 1) <= r.mois).length;
 
@@ -10241,7 +10244,7 @@ function mfCarteBien(b, annee) {
       <div class="mfx-stat">
         <div class="mfx-stat__l">Charges payées</div>
         <div class="mfx-stat__v">${sfEur(r.charges_payees)}</div>
-        <div class="mfx-stat__s">${nbCharges ? `${nbCharges} charge${nbCharges > 1 ? 's' : ''} enregistrée${nbCharges > 1 ? 's' : ''}` : 'aucune charge enregistrée'}</div>
+        <div class="mfx-stat__s">${nbCharges ? `${nbCharges} charge${nbCharges > 1 ? 's' : ''} enregistrée${nbCharges > 1 ? 's' : ''}` : 'aucune charge enregistrée'}${r.interets_dans_mensualite > 0 ? ', hors intérêts d’emprunt' : ''}</div>
       </div>
       <div class="mfx-stat">
         <div class="mfx-stat__l">Cashflow réel</div>
@@ -10377,11 +10380,11 @@ function renderMfSuivi(c) {
   // premières lignes coïncidaient, ce qui rendait la bascule de périmètre
   // invisible. L'en-tête nomme désormais le périmètre.
   const nb = mfMoisEcoules(annee);
-  let encaisse = 0, chargesPayees = 0, mensualites = 0;
+  let encaisse = 0, chargesPayees = 0, mensualites = 0, interetsExclus = 0;
   for (const b of liste) {
     const r = mfReelExercice(b, annee);
     encaisse += r.loyer_encaisse; chargesPayees += r.charges_payees;
-    mensualites += r.mensualites_credit;
+    mensualites += r.mensualites_credit; interetsExclus += r.interets_dans_mensualite;
   }
   const cashflow = encaisse - chargesPayees - mensualites;
 
@@ -10478,7 +10481,7 @@ function renderMfSuivi(c) {
       <div class="sff-block__b">
         <div class="sff-lines">
           <div class="sff-line"><span class="sff-line__l">Loyers encaissés</span><span class="sff-line__v sf-gain">${sfEur(encaisse)}</span></div>
-          <div class="sff-line"><span class="sff-line__l">Charges payées</span><span class="sff-line__v">${sfEur(chargesPayees)}</span></div>
+          <div class="sff-line"><span class="sff-line__l">${mfLibelleChargesPayees(interetsExclus)}</span><span class="sff-line__v">${sfEur(chargesPayees)}</span></div>
           <div class="sff-line"><span class="sff-line__l">Mensualités de crédit <small>· ${nb} mois écoulé${nb > 1 ? 's' : ''}</small></span><span class="sff-line__v">${sfEur(mensualites)}</span></div>
           <div class="sff-line sff-line--tot"><span class="sff-line__l">Cashflow réel</span><span class="sff-line__v ${cashflow >= 0 ? 'sf-gain' : 'sf-loss'}">${sfEur(cashflow)}</span></div>
         </div>
@@ -10614,6 +10617,7 @@ function mfSuiviCharge(ch) {
   const marques = [
     ch.lissable ? 'lissée sur 12 mois' : '',
     ch.recuperable_locataire ? 'récupérable' : '',
+    mfChargeDansMensualite(ch) ? 'déjà dans la mensualité' : '',
     (ch.document && (ch.document.data || ch.document.storage_path)) ? 'justificatif joint' : '',
   ].filter(Boolean);
 
@@ -11205,6 +11209,7 @@ function mfUpdateCerfaInfo() {
       <span>
         <strong>${m.label}</strong> — déclaration fiscale Cerfa 2044 (régime réel)
         ${m.attention ? `<br><strong>${sfAccIcon('alerte',13)} Attention :</strong> ${m.attention}` : ''}
+        ${m.ligne === '250' ? '<br>Dans le cashflow, la mensualité du crédit les contient déjà : ils n’y comptent pas une seconde fois.' : ''}
       </span>
     </div>
   `;
@@ -13367,40 +13372,59 @@ function mfLoyerEncaisseMois(bienId, mois, annee) {
   return 0;
 }
 
-// Calcule charges payées sur un mois pour un bien (avec lissage)
-function mfChargesMois(bienId, mois, annee) {
-  let total = 0;
-  for(const c of allCharges) {
-    if(c.bien_id !== bienId) continue;
+/* ─── LES INTÉRÊTS D'EMPRUNT SAISIS EN CHARGE (v=118, THO-174) ───
+   La catégorie « Intérêts emprunt » (ligne 250) sert la DÉCLARATION : on y
+   reprend le relevé annuel de la banque. Mais cet argent est déjà sorti avec la
+   MENSUALITÉ du crédit. Additionné aux autres charges, il était retranché deux
+   fois du cashflow, sur tous les écrans : +288 € devenait −5 412 €.
+   ⚠️ Un bien SANS mensualité renseignée les garde : ils sont alors la seule
+   trace de son crédit. Garde : test/cashflow-interets.test.js. */
+function mfChargeInterets(c) { return CERFA_MAPPING[c.categorie]?.ligne === '250'; }
+// Cette charge est-elle déjà dans la mensualité du crédit de son bien ?
+function mfChargeDansMensualite(c, bien = allBiens.find(b => b.id === c.bien_id)) {
+  return mfChargeInterets(c) && (parseFloat(bien?.mensualite_credit) || 0) > 0;
+}
+
+/* Les charges d'un bien sur un mois, SOURCE UNIQUE du cashflow réel :
+   · payees         : ce qui se retranche des loyers, à côté de la mensualité ;
+   · interets       : la part d'intérêts comprise dans `payees` — le rendement
+                      net, hors crédit, la retire ;
+   · dansMensualite : les intérêts laissés de côté — les écrans le disent.
+   Une charge lissable se répartit sur les 12 mois de son année. */
+function mfChargesDuMois(bien, mois, annee) {
+  const out = { payees: 0, interets: 0, dansMensualite: 0 };
+  for (const c of allCharges) {
+    if (c.bien_id !== bien.id) continue;
     const dC = new Date(c.date_charge);
-    if(c.lissable) {
-      // Lissage : on divise par 12 et on l'applique sur les 12 mois autour
-      // Stratégie : si la charge a été payée dans l'année donnée, on lisse sur les 12 mois de cette année
-      if(dC.getFullYear() === annee) {
-        total += (parseFloat(c.montant)||0) / 12;
-      }
-    } else {
-      // Charge ponctuelle : compte sur le mois exact où elle a été payée
-      if(dC.getMonth() + 1 === mois && dC.getFullYear() === annee) {
-        total += parseFloat(c.montant)||0;
-      }
-    }
+    if (dC.getFullYear() !== annee || (!c.lissable && dC.getMonth() + 1 !== mois)) continue;
+    const part = (parseFloat(c.montant) || 0) / (c.lissable ? 12 : 1);
+    if (mfChargeDansMensualite(c, bien)) { out.dansMensualite += part; continue; }
+    out.payees += part;
+    if (mfChargeInterets(c)) out.interets += part;
   }
-  return total;
+  return out;
+}
+function mfChargesMois(bien, mois, annee) { return mfChargesDuMois(bien, mois, annee).payees; }
+
+// « Charges payées » dit ce qu'elle laisse de côté, seulement quand elle le fait.
+function mfLibelleChargesPayees(dansMensualite) {
+  return `Charges payées${dansMensualite > 0 ? ` <small>· hors intérêts d’emprunt</small>${sfAide('Les intérêts d’emprunt que vous avez saisis en charge n’y sont pas : la mensualité du crédit les contient déjà. Ils servent à votre déclaration.', 'les charges payées')}` : ''}`;
 }
 
 // Calcul cashflow réel sur 12 derniers mois pour un bien
 function mfCashflowReel12M(bien) {
   const months = mf12LastMonths();
-  let loyer = 0, charges = 0;
+  let loyer = 0, charges = 0, dansMensualite = 0;
   for(const m of months) {
     loyer  += mfLoyerEncaisseMois(bien.id, m.mois, m.annee);
-    charges += mfChargesMois(bien.id, m.mois, m.annee);
+    const ch = mfChargesDuMois(bien, m.mois, m.annee);
+    charges += ch.payees; dansMensualite += ch.dansMensualite;
   }
   const mensualites = (parseFloat(bien.mensualite_credit)||0) * 12;
   return {
     loyer_encaisse: loyer,
     charges_payees: charges,
+    interets_dans_mensualite: dansMensualite,
     mensualites_credit: mensualites,
     cashflow: loyer - charges - mensualites,
   };
@@ -13457,11 +13481,12 @@ function mfLoyerDuMois(bienId, mois, annee) {
 // Le réel d'un bien sur un exercice, borné aux mois ÉCOULÉS.
 function mfReelExercice(bien, annee) {
   const nb = mfMoisEcoules(annee);
-  let loyer = 0, charges = 0, du = 0;
+  let loyer = 0, charges = 0, du = 0, interets = 0, dansMensualite = 0;
   for (let m = 1; m <= nb; m++) {
     loyer   += mfLoyerEncaisseMois(bien.id, m, annee);
-    charges += mfChargesMois(bien.id, m, annee);
     du      += mfLoyerDuMois(bien.id, m, annee);
+    const ch = mfChargesDuMois(bien, m, annee);
+    charges += ch.payees; interets += ch.interets; dansMensualite += ch.dansMensualite;
   }
   const mensualites = (parseFloat(bien.mensualite_credit) || 0) * nb;
   return {
@@ -13469,6 +13494,8 @@ function mfReelExercice(bien, annee) {
     loyer_encaisse: loyer,
     loyer_du: du,
     charges_payees: charges,
+    charges_hors_credit: charges - interets,   // rendement net seulement
+    interets_dans_mensualite: dansMensualite,
     mensualites_credit: mensualites,
     cashflow: loyer - charges - mensualites,
   };
@@ -13487,7 +13514,7 @@ function mfCashflowMensuelExercice(bien, annee) {
     const du = mfLoyerDuMois(bien.id, m, annee);
     out.push({
       mois: m,
-      cashflow: l - mfChargesMois(bien.id, m, annee) - mensu,
+      cashflow: l - mfChargesMois(bien, m, annee) - mensu,
       // « non encaissé » ne se déduit QUE d'un loyer dû resté impayé — un bien
       // vacant ne doit pas être signalé comme tel, il n'a rien à encaisser.
       encaisse: du > 0 && l >= du,
@@ -13515,7 +13542,8 @@ function mfRendementNet(biens, annee) {
   let net = 0, cout = 0;
   for (const b of liste) {
     const r = mfReelExercice(b, annee);
-    net  += r.loyer_du - r.charges_payees;
+    // Hors crédit : des intérêts saisis en charge n'y entrent jamais (v=118).
+    net  += r.loyer_du - r.charges_hors_credit;
     cout += mfMontantAcquisition(b);
   }
   if (cout <= 0) return null;

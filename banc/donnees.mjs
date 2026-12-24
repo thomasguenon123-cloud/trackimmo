@@ -52,7 +52,10 @@ export function jeu({ admin = false, piege = false } = {}) {
                statut: paye ? 'Payé' : 'En attente', date_encaissement: paye ? `2026-${String(mois).padStart(2, '0')}-05` : null };
     }),
     charges_reelles: [{ id: 'charge-1', ...u, bien_id: F.IMMEUBLE.id, date_charge: '2026-04-15', categorie: 'Autre',
-                        libelle: 'Réparation chaudière', montant: 455, frequence: 'Ponctuelle', recuperable_locataire: false, lissable: false }],
+                        libelle: 'Réparation chaudière', montant: 455, frequence: 'Ponctuelle', recuperable_locataire: false, lissable: false },
+      // Saisis en charge pour la déclaration, déjà dans la mensualité (THO-174).
+      { id: 'charge-2', ...u, bien_id: F.IMMEUBLE.id, date_charge: '2026-03-31', categorie: 'Intérêts emprunt',
+        libelle: 'Relevé annuel de la banque', montant: 5700, frequence: 'Annuelle', recuperable_locataire: false, lissable: false }],
     simulations_credit: [{ id: 'sim-1', ...u, bien_id: 'bien-long', retenue: true, nom_simulation: 'Offre banque A',
                            montant_emprunte: 170000, taux_interet: 3.45, duree_ans: 25, assurance_mensuelle: 30,
                            revenus_mensuels: 4200, notes: 'Frais de dossier offerts' },

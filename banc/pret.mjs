@@ -68,7 +68,7 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
   await photo('fiche');
   const retour = await declaration();
   const interets = (retour.match(/Intérêts d.emprunt \? (-[\d ]+)/) || [])[1];
-  if (!interets || /ne sont pas déduits|hors intérêts/.test(retour)) defauts.push('de retour, la déclaration ne déduit pas les intérêts');
+  if (!interets || /ne sont pas déduits|Résultat foncier · hors intérêts/.test(retour)) defauts.push('de retour, la déclaration ne déduit pas les intérêts');
   await photo('declaration');
   if (defauts.length) rouges++;
   console.log(`${defauts.length ? '✗' : '✓'} ${width} px : date ${doigt ? 'choisie' : 'tapée'}, ${ecrit.length} écriture, intérêts déduits : ${interets ? interets.trim() + ' €' : 'aucun'}${defauts.map(d => '\n    ' + d).join('')}`);

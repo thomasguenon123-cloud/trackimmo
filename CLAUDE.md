@@ -422,6 +422,13 @@ transcription.
   emprunteur et frais d'emprunt : même ligne, pas encore comptés, le « ? » le dit.
   Garde : `pret-reel-2044.test.js`, `pret-reel-ecran.test.js`, et au clavier
   `banc/pret.mjs`.
+- **Intérêts d'emprunt saisis en charge** (v=118, THO-174) : ils servent la
+  déclaration (ligne 250) et **ne se retranchent pas une seconde fois du cashflow**, la
+  mensualité du crédit les contient déjà. Un bien SANS mensualité renseignée les garde :
+  ils sont la seule trace de son crédit. Le rendement net, hors crédit, ne les compte
+  jamais. Un total qui les laisse de côté le dit (« hors intérêts d'emprunt »), la ligne
+  de la charge aussi (« déjà dans la mensualité »). Garde : `cashflow-interets.test.js`,
+  un test par écran.
 - **Choix segmenté** : `.sf-choix` (components.css) — des boutons
   `aria-pressed` pour quelques valeurs visibles ; toucher le choix retenu le
   retire. Le choix retenu se dit par la bordure, le fond ET une pastille.
@@ -556,6 +563,7 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 | Règle | Source unique |
 |---|---|
 | Affichage d'un cashflow (réel / attente / estimé) | `cfDisplayData()` — jamais `computeCF()` seul pour agréger |
+| Charges d'un bien sur un mois (cashflow réel) · cette charge est-elle déjà dans la mensualité ? · libellé « Charges payées » | `mfChargesDuMois()` / `mfChargesMois()` · `mfChargeDansMensualite()` · `mfLibelleChargesPayees()` |
 | État d'un loyer, retard, impayé | `sfLoyerEtat()` |
 | Jour d'échéance d'un loyer pour un mois donné (un « 30 » tombe le 28 en février) | `sfJourEcheance()` — jamais un plafond fixe à 28 |
 | Dû et encaissé (`charges_encaissees IS NULL` = « non suivi », pas zéro) | `sfDuEtEncaisse()` |
