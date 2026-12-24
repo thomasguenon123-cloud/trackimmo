@@ -2,7 +2,9 @@
    (THO-7, tranche C : la vérification portail par portail). À lancer à la main,
    jamais en boucle ni en CI : une annonce, un essai. Le portail doit être
    autorisé dans l'environnement de la session. Aucune donnée n'est enregistrée.
-   Usage : xvfb-run -a node banc/essais/annonce-reelle.cjs <adresse de l'annonce> */
+   Usage : xvfb-run -a node banc/essais/annonce-reelle.cjs <adresse de l'annonce> [fichier]
+   [fichier] : y garder ce que le favori a copié, pour l'étudier sans rouvrir la page.
+   HORS du dépôt, qui est public. */
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
 const RACINE = path.resolve(__dirname, '../..'), adresse = process.argv[2];
 if (!/^https:\/\//.test(adresse || '')) { console.error("Il faut l'adresse de l'annonce."); process.exit(2); }
@@ -35,8 +37,13 @@ if (!/^https:\/\//.test(adresse || '')) { console.error("Il faut l'adresse de l'
   const { charger } = require(path.join(RACINE, 'test/charger-app'));
   const lu = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null));
   const { texte, ...reste } = d;
+  if (process.argv[3]) fs.writeFileSync(process.argv[3], String(d.copie));
+  // Les photos que Stonefolio garderait, et celles que le favori a vues (v=115).
+  const app = charger(), paquet = app.sfPaquetDepuisTexte(d.copie);
+  const tri = paquet && { retenues: app.sfPaquetPhotos(paquet), titres: paquet.titres, galeries: paquet.galeries.map(g => [g.cle, g.objets, g.l.length]),
+    vues: paquet.photos.map(x => [x.rang, x.alt.slice(0, 40), x.lien.slice(0, 90), x.u.slice(0, 140)]) };
   console.log(JSON.stringify({ statut: r.status(), coop: h['cross-origin-opener-policy'] || null, csp: h['content-security-policy']?.slice(0, 300) || null, ...reste,
     longueurCopie: d.copie?.length, copie: String(d.copie).slice(0, 300), luDansLaCopie: lu(((c, p) => p ? c.sfPaquetLire(p) : c.sfAnnonceLire(d.copie))(charger(), charger().sfPaquetDepuisTexte(d.copie))),
-    luDansToutLeTexte: lu(charger().sfAnnonceLire(texte)) }, null, 1));
+    luDansToutLeTexte: lu(charger().sfAnnonceLire(texte)), tri }, null, 1));
   await b.close(); process.exit(0);
 })().catch(e => { console.log('ECHEC', String(e).slice(0, 300)); process.exit(1); });
