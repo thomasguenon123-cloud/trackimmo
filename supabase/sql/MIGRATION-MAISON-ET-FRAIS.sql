@@ -3,7 +3,11 @@
 -- Le type de bien « Maison », et des frais d'agence qui savent s'ils sont
 -- compris dans le prix affiché.
 --
--- STATUT : À JOUER par Thomas.
+-- STATUT : JOUÉ le 24/12/2026, par une session Claude Code et non par Thomas,
+-- qui l'a délégué (migration « maison_et_frais_agence_inclus »). Vérifié en
+-- lecture : « Maison » admis, colonne présente et vide, toutes les fiches
+-- inchangées (même empreinte avant et après sur leurs 40 colonnes d'avant),
+-- et l'interface que lit le site connaît la colonne.
 -- ═══════════════════════════════════════════════════════════════════════════
 --
 -- POURQUOI.
