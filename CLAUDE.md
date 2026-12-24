@@ -18,7 +18,7 @@
   par GitHub Actions : tests, puis version minifiée (voir Publication).
   `app.js` est un script unique (~19 000 lignes) ; CSS en couches :
   `tokens.css` → `components.css` → `styles.css` → `financier.css` → `tactile.css`.
-- **Dépôt rangé** (v=103) : le site à la racine ; `docs/` (audits, cadrages,
+- **Dépôt rangé** (v=103) : le site à la racine, `logos/` (v=116) compris ; `docs/` (audits, cadrages,
   notes) ; `supabase/sql/` (scripts joués à la main) ; `supabase/functions/` ;
   `maquettes/` (HTML de référence, non chargés par le site) ; `scripts/`.
 - **Publication** (activée le 18/10, v=104) : Settings › Pages › Source est
@@ -72,7 +72,8 @@
    et publier) avant d'annoncer que c'est en ligne. En session cloud,
    `github.io` et le stockage des artefacts sont bloqués par le proxy : suivre
    par l'API GitHub Actions, et lire le journal de la construction (tailles,
-   avertissements).
+   avertissements). L'adresse Supabase du projet est ouverte depuis le 24/12 : une
+   fonction en service se contrôle (sans jeton : 401 ; clé publique seule : 403).
 3. **`npm test` avant tout commit** (`node --test`, aucune dépendance).
 4. ⚠️ **Toute garde de régression se valide PAR MUTATION** : réintroduire
    l'ancien code et vérifier que le test TOMBE. Vérifier d'abord que la
@@ -83,6 +84,9 @@
    bloc prêt à coller, ce qu'il doit voir, quoi faire en cas d'erreur, comment
    revenir en arrière), une étape à la fois — puis **vérifiée en lecture** de
    notre côté, sans le croire sur parole. Lecture SQL libre pour vérifier.
+   Quand il délègue UN script (24/12, `MIGRATION-MAISON-ET-FRAIS.sql`), la session
+   le joue par `apply_migration` : relevé avant (empreinte des lignes), lecture
+   après, en-tête du script en « JOUÉ ». L'accord vaut pour ce script-là.
    ⚠️ **Le connecteur MCP Supabase sert aussi TrackTrading** : le 18/10, Thomas
    l'a reconnecté au projet de TrackTrading. Avant toute requête, vérifier le
    projet visé (`get_project_url` doit rendre l'URL de Stonefolio, celle de la
@@ -224,8 +228,11 @@ transcription.
   se saisissent À L'ANNÉE (`annuel: true` dans `SFN_SECTIONS`) et se comptent
   par mois. « Coller l'annonce » lit le texte sur l'appareil (rien n'est envoyé)
   et ne remplit que les champs vides. Garde : `saisie-assistee.test.js`.
-- **Le favori « Envoyer à Stonefolio »** (v=110 à v=115, THO-7 phase 2) : sur
-  une page d'annonce, un clic ouvre Stonefolio sur une nouvelle fiche DÉJÀ
+- **Le favori « Importer une annonce dans Stonefolio »** (v=110 à v=116, THO-7
+  phase 2 ; « Envoyer à Stonefolio » avant la v=116) : le navigateur le nomme d'après
+  le texte du bouton d'`envoyer.html`, donc ce nom et rien d'autre. Les noms
+  techniques gardent « envoyer » : les favoris installés mènent à `#envoyer-annonce`.
+  Sur une page d'annonce, un clic ouvre Stonefolio sur une nouvelle fiche DÉJÀ
   REMPLIE. **Le favori ramasse, Stonefolio comprend** : un favori installé FIGE
   le code du jour, app.js est toujours à jour. Le lecteur
   (`envoyer-a-stonefolio.js`, SOURCE UNIQUE, `envoyer.html` en fabrique le
@@ -250,7 +257,7 @@ transcription.
   serveur). Une demande en réserve (`sfEnvoyerReserve`, avant une connexion)
   vaut un quart d'heure et se consomme. Sur la page d'aide, le bouton du favori
   ne se clique pas, il se glisse. Pas encore : la tranche B (Raccourci iOS). **Portail par portail** (v=113, tranche C) : Bien'ici lu sur
-  deux vraies pages entières ; des autres, seuls les titres, les adresses et des
+  deux vraies pages entières, Leboncoin sur une (24/12 : 10 champs, 11 photos) ; des autres, seuls les titres, les adresses et des
   libellés réels, par la recherche web. Frais de notaire, total du projet et
   mensualité ne sont jamais le prix ; entre plusieurs montants, le prix au m²
   affiché désigne le bon. **Une note ne nomme pas un montant** (v=114, vraie
@@ -279,7 +286,8 @@ transcription.
   moins. Vingt au plus, et seulement si la fiche n'en a pas. Le relais dit son nom et
   n'imite pas un navigateur ; trois refus d'affilée : on arrête, sans insister. Le
   favori (version 3) dit d'où vient chaque photo, `sfPaquetPhotos()` trie : un réglage
-  du tri ne demande pas de le réinstaller. Garde : `photos-annonce.test.js`,
+  du tri ne demande pas de le réinstaller. Prouvé sur Bien'ici et Leboncoin (24/12,
+  23 photos sur 23) ; les autres portails restent à essayer. Garde : `photos-annonce.test.js`,
   `fonctions-serveur.test.js`, et à l'écran `banc/photos.mjs`.
 - **Frais de notaire et d'agence** (v=114, demande du 23/12) : ceux de l'annonce
   remplissent la fiche. Un prix affiché par une agence COMPREND ses honoraires :
@@ -289,8 +297,12 @@ transcription.
   ne les a dits ; un montant de l'annonce ou saisi se garde quand le prix change ;
   champ vidé : retour à l'estimation. **Type « Maison »** : le nom du bien l'emporte
   sur son nombre de pièces. Les deux arrivent par le même script
-  (`MIGRATION-MAISON-ET-FRAIS.sql`) : avant lui, rien ne se propose ni ne s'envoie
-  (`sfBiensV114()`). Garde : `frais-acquisition.test.js`.
+  (`MIGRATION-MAISON-ET-FRAIS.sql`, joué le 24/12) : sans lui, rien ne se propose ni
+  ne s'envoie (`sfBiensV114()`). Garde : `frais-acquisition.test.js`.
+- **Portails immobiliers** (v=116, THO-173, demande du 24/12) : `SF_PORTAILS`, une
+  carte par plateforme avec son LOGO, servi par le site (`logos/`, provenance dans
+  son LISEZMOI) — jamais une image demandée à un tiers. Le favori est une carte de la
+  même grille, au même format. Garde : `portails.test.js`.
 - **Simulations de crédit** (v=99) : liste, lecture et saisie en PAGES
   (routes `simulateur` et `simulation`), à la charte. Une mensualité compte
   l'ASSURANCE EMPRUNTEUR quand elle est saisie, et le dit. L'endettement se juge
@@ -548,7 +560,7 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 | Ligne d'un compte rendu (liste et onglet Comptes rendus de la fiche) | `sfcLigneHtml()` |
 | Amener à l'écran ce qu'on vient d'ouvrir (téléphone) | `sfAmenerDansLeChamp()` · onglet ouvert dans sa barre : `sfOngletDansLeChamp()` |
 | Lire le texte d'une annonce collée | `sfAnnonceLire()` |
-| Arrivée du favori « Envoyer à Stonefolio » | réserve : `sfEnvoyerReserve()` · consommation : `sfEnvoyerConsommer()` · accueil : `sfnAccueillirColler()` — lecteur : `envoyer-a-stonefolio.js` |
+| Arrivée du favori « Importer une annonce dans Stonefolio » | réserve : `sfEnvoyerReserve()` · consommation : `sfEnvoyerConsommer()` · accueil : `sfnAccueillirColler()` — lecteur : `envoyer-a-stonefolio.js` |
 | Lire l'annonce remise par le favori | `sfPaquetLire()` · reçue : `sfPaquetValide()` · collée : `sfPaquetDepuisTexte()` · données structurées : `sfJsonLdLire()` · attendre la remise : `sfnAttendreAnnonce()` |
 | Ville du bien dans un texte · son quartier ôté · page de résultats · lien gardé | `sfAnnonceLieu()` · `sfAnnonceSansQuartier()`, puis `sfnGeoVerifierVille()` · `sfPaquetEstListe()` · `sfPaquetLien()` |
 | Séparer le bien des annonces voisines · écarter un montant invraisemblable | `sfAnnonceSansVoisines()` · `sfAnnonceVraisemblable()` |
@@ -824,6 +836,8 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
   aveugle à un débordement de 900 px jusqu'au 23/12).
 - **Sans `<main>`, le premier `<article>` d'une page d'annonce est souvent une
   annonce VOISINE** : lire la page entière, puis couper (v=112).
+- **Un champ absent de `TI_BIENS.CHAMPS` affichait son nom interne** (« DETENTION »,
+  vu par Thomas) : `sfnChamp` lit le registre, puis le `lab` de `SFN_SECTIONS` (v=116).
 - `node --check` ne voit pas une variable hors portée.
 - Une couleur qui « ne prend pas » : chercher qui l'écrit en JS (style en ligne).
 - Quand un affichage diffère selon l'écran : chercher un second mapping.
