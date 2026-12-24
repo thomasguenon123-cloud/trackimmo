@@ -884,12 +884,25 @@ const TI_BIENS = {
     { k:'intermediaire',             lab:'Intermédiaire',        type:'texte',     groupe:'contact',     tab:'nego' },
     { k:'telephone',                 lab:'Téléphone',            type:'tel',       groupe:'contact',     tab:'nego' },
     { k:'mail',                      lab:'Mail',                 type:'email',     groupe:'contact',     tab:'nego' },
+
+    // Le logement et son DPE (v=120, THO-11). `v120` : seulement si la base les connaît (sfBiensV120).
+    { k:'adresse',                   lab:'Adresse du logement',  type:'texte',     groupe:'logement',    tab:'bien', v120:true },
+    { k:'etage',                     lab:'Étage',                type:'etage',     groupe:'logement',    tab:'bien', v120:true },
+    { k:'dpe_classe',                lab:'Classe énergie',       type:'classe',    groupe:'logement',    tab:'bien', v120:true },
+    { k:'ges_classe',                lab:'Classe climat',        type:'classe',    groupe:'logement',    tab:'bien', v120:true },
+    { k:'dpe_date',                  lab:'Date du DPE',          type:'date',      groupe:'logement',    tab:'bien', v120:true },
+    { k:'dpe_numero',                lab:'Numéro ADEME du DPE',  type:'texte',     groupe:'logement',    tab:'bien', v120:true },
+    { k:'dpe_depense_min',           lab:"Dépenses d'énergie, au moins", type:'euro_an', groupe:'logement', tab:'bien', v120:true },
+    { k:'dpe_depense_max',           lab:"Dépenses d'énergie, au plus",  type:'euro_an', groupe:'logement', tab:'bien', v120:true },
+    { k:'dpe_prix_energie',          lab:"Prix de l'énergie pris en compte", type:'texte', groupe:'logement', tab:'bien', v120:true },
     // Les notes restent EN DERNIER : `exportBiensCSV` construit ses colonnes
     // dans l'ordre de cette liste, deplacer une entree deplacerait la colonne
     // correspondante dans tous les fichiers exportes.
     { k:'notes',                     lab:'Notes',                type:'notes',     groupe:'bien',        tab:'bien' },
   ],
 
+  // Ceux que la base connaît : les autres ne se montrent ni ne s'exportent.
+  get CHAMPS_CONNUS() { return this.CHAMPS.filter(c => !c.v120 || sfBiensV120()); },
   champ(k) { return this.CHAMPS.find(c => c.k === k) || null; },
   balise(v) { return this.BALISES.find(b => b.v === v) || null; },
 
@@ -931,7 +944,7 @@ function tiFormatChamp(bien, k) {
 // fmt() ou tiFormatChamp() ici — ils produisent un separateur de milliers
 // U+202F (espace insecable etroite) qu'Excel refuse de lire comme un nombre.
 
-const TI_CSV_UNITES = { euro:' (€)', euro_mois:' (€/mois)', m2:' (m²)', annees:' (ans)' };
+const TI_CSV_UNITES = { euro:' (€)', euro_mois:' (€/mois)', euro_an:' (€/an)', m2:' (m²)', annees:' (ans)' };
 
 function tiCsvValeur(v) {
   if (v === null || v === undefined) return '';
@@ -1022,11 +1035,14 @@ async function sfExporterDonnees() {
 // chaine vide quand la donnee est absente — jamais 0, un loyer non saisi
 // n'etant pas un loyer nul (regle de l'audit Marche).
 function tiCsvChamp(bien, c) {
+  // « Non soumis » est une réponse, pas une classe absente.
+  if (c.k === 'dpe_classe' && bien?.dpe_non_soumis) return 'Non soumis';
   const brut = bien?.[c.k];
   if (brut === null || brut === undefined || brut === '') return '';
-  if (c.type === 'euro' || c.type === 'euro_mois' || c.type === 'm2') {
+  if (['euro', 'euro_mois', 'euro_an', 'm2', 'etage'].includes(c.type)) {
     const n = parseFloat(brut); return Number.isNaN(n) ? '' : n;
   }
+  if (c.type === 'date') return tiDateFr(brut);
   if (c.type === 'annees') { const n = parseInt(brut, 10); return Number.isNaN(n) ? '' : n; }
   return String(brut);
 }
@@ -1050,7 +1066,7 @@ function exportBiensCSV(biensChoisis) {
     return;
   }
 
-  const champs = TI_BIENS.CHAMPS;
+  const champs = TI_BIENS.CHAMPS_CONNUS;
   const entetes = [
     ...champs.map(c => c.lab + (TI_CSV_UNITES[c.type] || '')),
     'Cashflow prévisionnel (€/mois)', 'Rendement brut (%)', "Date d'ajout",
@@ -1824,21 +1840,155 @@ async function sfInclureTests(oui) {
 // qu'on fait du résultat), et sert au chargement groupé (sfChargerDonnees)
 // comme aux rechargements après une écriture (loadBiens, loadLocataires…).
 // Filtre user_id explicite côté client (défense en profondeur en plus du RLS).
-/* LA BASE EST-ELLE À JOUR ? (v=114) Le type « Maison » et la colonne
-   `frais_agence_inclus` arrivent par le même script, dans la même transaction
-   (MIGRATION-MAISON-ET-FRAIS.sql) : la colonne répond donc pour les deux. Avant
-   lui, ni l'un ni l'autre ne se propose, et rien n'est envoyé pour eux. Un compte
-   sans aucun bien pose la question à la base, une fois. */
-let sfV114Sonde = null;
-function sfBiensV114() {
-  return allBiens.length ? 'frais_agence_inclus' in allBiens[0] : sfV114Sonde === true;
+/* LA BASE EST-ELLE À JOUR ? Une colonne qui arrive par un script SQL ne se
+   propose et ne s'envoie que si elle existe. Le premier bien chargé répond ; un
+   compte sans aucun bien pose la question à la base, une fois par colonne.
+   · v=114 : le type « Maison » et `frais_agence_inclus` arrivent par le même
+     script, dans la même transaction (MIGRATION-MAISON-ET-FRAIS.sql) : la colonne
+     répond pour les deux ;
+   · v=120 : `dpe_classe` répond pour tout le DPE, l'étage et l'adresse du
+     logement (MIGRATION-DPE-ET-REVISION.sql). */
+const sfBiensSonde = {};   // colonne → existe-t-elle ? (compte sans bien)
+function sfBiensColonne(nom) {
+  return allBiens.length ? nom in allBiens[0] : sfBiensSonde[nom] === true;
 }
-async function sfVerifierBiensV114() {
-  if (allBiens.length || sfV114Sonde !== null) return;
+async function sfVerifierBiensColonne(nom) {
+  if (allBiens.length || nom in sfBiensSonde) return;
   try {
-    const { error } = await db.from('biens').select('frais_agence_inclus').limit(1);
-    sfV114Sonde = !error;
-  } catch (e) { sfV114Sonde = false; }
+    const { error } = await db.from('biens').select(nom).limit(1);
+    sfBiensSonde[nom] = !error;
+  } catch (e) { sfBiensSonde[nom] = false; }
+}
+function sfBiensV114() { return sfBiensColonne('frais_agence_inclus'); }
+function sfBiensV120() { return sfBiensColonne('dpe_classe'); }
+
+/* ═══ LE DPE D'UN LOGEMENT (v=120, THO-11) ═══════════════════════════════════
+   Ce que la loi attache à la classe énergie : le jour où un logement ne peut plus
+   se louer, et si son loyer peut encore monter.
+
+   ⚠️ LES RÈGLES VIVENT ICI, ET SEULEMENT ICI, avec leur source et le jour où
+   elles ont été relues. Une loi qui assouplit ce calendrier est en discussion au
+   Parlement (THO-177) : le jour où elle est promulguée, on corrige SF_DPE, sa date
+   de vérification, et le test qui les fige (dpe.test.js).
+
+   ⚠️ UNE CLASSE NE SE DEVINE JAMAIS. Celle d'une annonce est la parole du
+   vendeur : elle renseigne, elle n'autorise rien. Dans le doute, on ne sait pas,
+   et on le dit. */
+const SF_DPE = {
+  verifie: '2026-12-24',
+  classes: ['A', 'B', 'C', 'D', 'E', 'F', 'G'],
+  // Loi du 6 juillet 1989, art. 6 : le jour où la classe cesse d'être décente,
+  // pour tout bail d'habitation signé, renouvelé ou reconduit ensuite.
+  location: {
+    metropole: { G: '2025-01-01', F: '2028-01-01', E: '2034-01-01' },
+    outremer: { G: '2028-01-01', F: '2031-01-01' },
+  },
+  // Même loi, art. 17-1, III : ni révision ni majoration du loyer, pour un bail
+  // signé, renouvelé ou reconduit depuis ce jour.
+  gel: { classes: ['F', 'G'], metropole: '2022-08-24', outremer: '2024-07-01' },
+  // Dix ans, sauf ceux d'avant la réforme du 1er juillet 2021 : ils ont tous cessé de
+  // valoir, en deux temps (code de la construction, D126-19 ; service-public, F16096).
+  validite: { ans: 10, anciens: [{ avant: '2018-01-01', fin: '2022-12-31' }, { avant: '2021-07-01', fin: '2024-12-31' }] },
+  // Observatoire DPE-Audit de l'ADEME : 4 chiffres, 1 lettre, 7 chiffres, 1 lettre.
+  // La Corse peut écrire son département 2A ou 2B.
+  numero: /^\d{2}(?:\d{2}|2[AB])[A-Z]\d{7}[A-Z]$/,
+  sources: {
+    location: { lab: 'loi du 6 juillet 1989, article 6', url: 'https://www.legifrance.gouv.fr/loda/id/JORFTEXT000000509310/' },
+    gel: { lab: 'loi du 6 juillet 1989, article 17-1', url: 'https://www.legifrance.gouv.fr/loda/id/JORFTEXT000000509310/' },
+    dpe: { lab: 'service-public.gouv.fr', url: 'https://www.service-public.gouv.fr/particuliers/vosdroits/F16096' },
+  },
+};
+
+// « 1er janvier 2028 », « 30 mai 2035 » : une date écrite comme dans un texte.
+function sfJourLong(iso) {
+  const [a, m, j] = String(iso || '').split('-').map(Number);
+  return j >= 1 && m >= 1 && m <= 12 ? `${j === 1 ? '1er' : j} ${MOIS_LONGS[m - 1].toLowerCase()} ${a}` : '';
+}
+
+/* La loi de 1989 ne dit pas la même chose partout. L'article 6 nomme cinq
+   départements d'outre-mer ; Saint-Martin et Saint-Barthélemy, dont le code
+   postal commence comme celui de la Guadeloupe, n'en sont pas. Sans code postal
+   lisible : null, on ne sait pas. */
+function sfDpeZone(cp) {
+  const c = String(cp || '').trim();
+  if (!SF_CP_VALIDE.test(c)) return null;
+  if (/^97(?:133|150)$/.test(c) || /^9(?:7[05789]|8)/.test(c)) return 'ailleurs';
+  return c.startsWith('97') ? 'outremer' : 'metropole';
+}
+
+/* Le jour où un bail d'habitation ne peut plus se signer, se renouveler ni se
+   reconduire dans cette classe ; null quand la loi n'en prévoit pas. Sans code
+   postal, c'est le calendrier de la métropole, et le texte le dit. */
+function sfDpeLocation(classe, cp) {
+  const zone = sfDpeZone(cp), depuis = SF_DPE.location[zone || 'metropole']?.[classe];
+  return depuis ? { depuis, interdite: sfAujourdhuiIso() >= depuis, zone } : null;
+}
+// En deux morceaux : le fait, puis ce qu'il recouvre.
+function sfDpeLocationTexte(classe, cp) {
+  const l = sfDpeLocation(classe, cp);
+  if (!l) return null;
+  return {
+    fait: `Location interdite${l.zone ? '' : ' en métropole'} ${l.interdite ? 'depuis le' : 'à partir du'} ${sfJourLong(l.depuis)}`,
+    detail: `Un bail d’habitation ne ${l.interdite ? 'peut' : 'pourra'} plus être signé, renouvelé ni reconduit.`,
+    interdite: l.interdite,
+  };
+}
+
+// Un DPE existe depuis novembre 2006, et ne se fait pas à l'avance.
+function sfDpeDateValide(v) {
+  return sfDateEntre(v, 2006, new Date().getFullYear()) && v <= sfAujourdhuiIso();
+}
+/* Jusqu'à quand ce DPE vaut, et le premier jour où il ne vaut plus. null : pas de date,
+   on ne sait pas. Un DPE d'avant le 1er juillet 2021 n'a pas eu ses dix ans : la
+   réforme y a mis fin. */
+function sfDpeValidite(date) {
+  if (!sfDpeDateValide(date)) return null;
+  const { ans, anciens } = SF_DPE.validite;
+  const dixAns = sfPretIso(sfPretMoisPlus(sfPretLitDate(date), ans * 12)), fin = anciens.find(x => date < x.avant)?.fin;
+  const jusquau = fin && fin < dixAns ? fin : dixAns;
+  const [a, m, j] = jusquau.split('-').map(Number);
+  return { jusquau, fini: sfDateIso(new Date(a, m - 1, j + 1)), valable: sfAujourdhuiIso() <= jusquau };
+}
+
+// « 2375 E123 4567 A » → « 2375E1234567A » ; vide → null ; autre chose → NaN.
+function sfDpeNumero(texte) {
+  const n = String(texte || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+  return !n ? null : SF_DPE.numero.test(n) ? n : NaN;
+}
+
+// Les dépenses d'énergie annuelles, telles que l'étiquette les donne : une fourchette.
+function sfDpeDepenses(b) {
+  const min = parseFloat(b?.dpe_depense_min) || 0, max = parseFloat(b?.dpe_depense_max) || 0;
+  if (!min && !max) return '';
+  return min && max && min !== max ? `${sfEur(Math.min(min, max))} à ${sfEur(Math.max(min, max))}` : sfEur(min || max);
+}
+
+// Un parking n'a pas de DPE ; un bien sans classe ni réponse n'en a pas encore.
+function sfDpeConcerne(b) { return b?.type_bien !== 'Parking'; }
+function sfDpeCourt(b) {
+  return SF_DPE.classes.includes(b?.dpe_classe) ? `DPE ${b.dpe_classe}` : b?.dpe_non_soumis ? 'Non soumis au DPE' : '';
+}
+
+/* Sans accents ni espaces insécables, mais avec ses majuscules et ses signes, que
+   tiNormTexte efface : une classe s'écrit en capitale, un sous-sol avec un moins. */
+function sfSansAccents(texte) {
+  return String(texte ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\u00a0\u202f\u2000-\u200a]/g, ' ').replace(/[\u2018\u2019]/g, "'");
+}
+
+/* L'ÉTAGE : 0 est le rez-de-chaussée, un nombre négatif un sous-sol. */
+function sfEtageTexte(n) {
+  if (n === null || n === undefined || n === '') return '';
+  const e = Number(n);
+  return !Number.isInteger(e) ? '' : e === 0 ? 'Rez-de-chaussée' : e < 0 ? 'Sous-sol' : `${e}${e === 1 ? 'er' : 'e'} étage`;
+}
+// « 2 », « 2e », « 3ème étage », « RDC », « -1 » : un nombre, null si vide, NaN si illisible.
+function sfLireEtage(texte) {
+  const t = sfSansAccents(texte).toLowerCase().trim();
+  if (!t) return null;
+  if (/^(?:rdc|rez[- ]de[- ](?:chaussee|jardin))$/.test(t)) return 0;
+  const m = /^(-?\d{1,3})\s*(?:er|e|eme|ieme)?(?:\s*etage)?$/.exec(t);
+  return m && m[1] >= -5 && m[1] <= 150 ? Number(m[1]) : NaN;
 }
 
 function sfLireBiens() {
@@ -3810,6 +3960,7 @@ let sfnRetour = { page: 'biens' };
 let sfnJeton = 0;                 // numéro du rendu courant
 let sfnModifie = false;           // une saisie est en cours : on confirme avant de la perdre
 let sfnEnvoi = false;             // un enregistrement est en cours : un second appui n'en lance pas un autre
+let sfnVersSection = null;        // la section à ouvrir, posée par qui mène au formulaire (sfAllerDpe)
 
 /* La mise en page : quelles colonnes, dans quel ordre, sous quel titre. Ni
    libellé ni type ici — ils viennent de TI_BIENS.CHAMPS, comme sur la fiche et
@@ -3826,6 +3977,17 @@ const SFN_SECTIONS = [
     { k: 'loyer_en_etat', id: 'f-loyer', aide: 'Hors charges, tel qu’annoncé ou estimé.' },
     { k: 'statut',        id: 'f-statut' },
     { k: 'detention',     id: 'f-sci-id', lab: 'Détention', aide: 'Obligatoire pour un bien acheté.' },
+  ]},
+  { id: 'logement', titre: 'Logement et DPE', v120: true, champs: [
+    { k: 'adresse',          id: 'f-adresse', aide: 'Le numéro et la rue, avec le bâtiment ou l’appartement s’il y en a.' },
+    { k: 'etage',            id: 'f-etage' },
+    { k: 'dpe_classe',       id: 'f-dpe', aide: 'La lettre du diagnostic de performance énergétique (DPE), obligatoire dans une annonce. Peu de logements n’y sont pas soumis : un logement indépendant de moins de 50 m², un monument historique, ou, en location, un logement occupé moins de quatre mois par an.' },
+    { k: 'ges_classe',       id: 'f-ges', aide: 'La seconde lettre du DPE, celle des émissions de gaz à effet de serre (GES).' },
+    { k: 'dpe_date',         id: 'f-dpe-date', aide: 'Le jour où il a été établi. Un DPE vaut dix ans ; ceux d’avant le 1er juillet 2021 ne valent plus.' },
+    { k: 'dpe_numero',       id: 'f-dpe-numero', aide: 'Treize caractères, en haut de la première page du DPE. Sans ce numéro, le DPE n’est pas valable.' },
+    { k: 'dpe_depense_min',  id: 'f-dpe-min', aide: 'Le montant estimé des dépenses annuelles d’énergie pour un usage standard : le DPE et l’annonce en donnent une fourchette.' },
+    { k: 'dpe_depense_max',  id: 'f-dpe-max' },
+    { k: 'dpe_prix_energie', id: 'f-dpe-prix', aide: 'L’année des prix de l’énergie qui ont servi à cette estimation, telle que le DPE ou l’annonce la donne.' },
   ]},
   { id: 'credit', titre: 'Crédit et charges', champs: [
     { k: 'mensualite_credit',  id: 'f-mensualite' },
@@ -3857,8 +4019,8 @@ const SFN_SECTIONS = [
   { id: 'notes', titre: 'Notes', champs: [ { k: 'notes', id: 'f-notes', large: true } ] },
 ];
 
-const SFN_UNITES = { euro: '€', euro_mois: '€/mois', m2: 'm²', annees: 'ans' };
-const SFN_UNITES_LUES = { euro: 'en euros', euro_mois: 'en euros par mois', m2: 'en mètres carrés', annees: 'en années' };
+const SFN_UNITES = { euro: '€', euro_mois: '€/mois', euro_an: '€/an', m2: 'm²', annees: 'ans' };
+const SFN_UNITES_LUES = { euro: 'en euros', euro_mois: 'en euros par mois', euro_an: 'en euros par an', m2: 'en mètres carrés', annees: 'en années' };
 const SFN_TEXTE = {
   titre:         { ph: 'ex. T2 Lyon Croix-Rousse' },
   ville:         { ph: 'ex. Lyon', auto: 'address-level2' },
@@ -3867,7 +4029,12 @@ const SFN_TEXTE = {
   intermediaire: { ph: 'Agence ou particulier' },
   telephone:     { type: 'tel', auto: 'tel' },
   mail:          { type: 'email', auto: 'email' },
+  adresse:          { ph: 'ex. 12 rue des Lilas, appartement 4', auto: 'off' },
+  dpe_numero:       { ph: 'ex. 2475E0000000A' },
+  dpe_prix_energie: { ph: 'ex. 2021, 2022 et 2023' },
 };
+// Les sections que la base sait garder.
+const sfnSections = () => SFN_SECTIONS.filter(s => !s.v120 || sfBiensV120());
 
 /* ═══════════════════════════════════════════════════════════════════════════
    LA SAISIE ASSISTÉE (v=97) — ce que la fiche peut remplir elle-même.
@@ -4225,11 +4392,166 @@ function sfAnnonceFrais(r, lu) {
   return sfAnnonceVraisemblable(r);
 }
 
+/* ─── LE DPE D'UNE ANNONCE (v=120, THO-11) ──────────────────────────────────
+   Une annonce de logement doit donner ses classes énergie et climat, ses dépenses
+   annuelles d'énergie, et la mention « consommation énergétique excessive » en F
+   et G (service-public, F16096). Chaque portail les écrit à sa façon.
+
+   ⚠️ CE QUI TROMPE, relevé sur de vraies pages le 24/12 :
+   · l'échelle « A B C D E F G » n'est pas une classe : rien n'y dit la bonne ;
+   · l'énergie et le climat vont tous deux de A à G ;
+   · « DPE A VENIR » n'est pas la classe A, « DPE projeté : C » pas celle du jour ;
+   · les kWh ne font pas la classe : une vraie annonce dit « classe F », « 1 kWh ».
+   Une lettre ne se lit donc que derrière le mot qui la désigne, et deux classes
+   différentes ne se départagent pas. Garde : test/dpe-annonce.test.js. */
+const SF_DPE_LIBELLE = new RegExp('('
+  + "\\b(?:class(?:e|ement)|etiquette|lettre)s? (?:de l'|d'|de )?(?:energie|energetique|dpe)\\b|(?:diagnostic de )?performance energetique|\\bdpe\\b|\\bconsommation energetique\\b|\\benergie(?= ?:)"
+  + ')|('
+  + "\\b(?:class(?:e|ement)|etiquette|lettre)s? (?:de l'|d'|de )?(?:climat(?:ique)?|ges)\\b|performance climatique|\\bges\\b|(?:\\bemissions? de )?gaz a effet de serre|\\bclimat(?= ?:)"
+  + ')', 'gi');
+// Une lettre seule : ni le début d'un mot, ni « C'est », ni « A+ ».
+const SF_DPE_LETTRE = /^(A0|AO|[A-G])(?![\w'+])/;
+const sfDpeLettre = l => l[0];   // « A0 » : un logement classé A, à émissions nulles
+
+// Ce que dit le texte qui suit un libellé : { lettre }, { dit }, { echelle } ou null.
+function sfDpeBloc(bloc) {
+  let r = bloc.replace(/^[\s:;=.,()[\]«"'|·•*_–—-]+/, '');
+  const absent = /^(?:(non soumis|ns\b|non concerne|non requis|sans objet|exempt)|(vierge)|(en cours|en attente|a (?:venir|faire|refaire|realiser|prevoir)))/i.exec(r);
+  if (absent) return { dit: absent[1] ? 'NS' : absent[2] ? 'vierge' : 'en cours' };
+  for (let n = 0; n < 3; n++) r = r.replace(/^(?:actuel(?:le)?|officiel(?:le)?|valide|classee?|lettre|est|en|de|niveau|categorie|energie|energetique)\b[\s:«"([–—-]*/i, '');
+  const m = SF_DPE_LETTRE.exec(r);
+  if (m) {
+    const suite = r.slice(m[0].length);
+    // « A B C… », « D/B », « D ou E », « de A à G » : une échelle, ou deux lettres pour un mot.
+    if (/^[\s,|/;·•–—-]*(?:(?:a|ou|et|jusqu'a) )?[A-G](?![\w'])/.test(suite)) return { echelle: true };
+    // « DPE C après travaux » : la classe qu'il aurait, pas celle qu'il a.
+    if (/^\s*(?:\([^)]{0,40}\)\s*)?(?:apres|potentiel|projete|envisage|possible|vise|futur)/i.test(suite)) return null;
+    // « DPE A RENOUVELER » : la préposition, pas la classe.
+    if (m[1] === 'A' && /^ +(?!(?:ges|et|kwh|classe|climat|emissions?)\b)[a-z]/i.test(suite)) return null;
+    return { lettre: sfDpeLettre(m[1]) };
+  }
+  // Un portail met les valeurs entre le titre et la lettre : elle est alors seule sur sa ligne.
+  const lignes = [];
+  for (const l of bloc.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 24)) { if (l.length > 80) break; lignes.push(l); }
+  if (lignes.some(l => /^non soumis$/i.test(l))) return { dit: 'NS' };
+  if (lignes.some(l => /^vierge$/i.test(l))) return { dit: 'vierge' };
+  const lettres = [...new Set(lignes.map(l => /^(A0|AO|[A-G])$/.exec(l)).filter(Boolean).map(x => sfDpeLettre(x[1])))];
+  return lettres.length === 1 ? { lettre: lettres[0] } : lettres.length ? { echelle: true } : null;
+}
+
+/* Tout ce que le texte dit de la classe, sans rien conclure : les lettres de chaque
+   sorte (« NS » : non soumis), la mention des classes F et G, ce qui en tient lieu. */
+function sfDpeIndices(texte) {
+  const lu = { energie: [], climat: [], excessif: false, dit: null, echelle: false };
+  let t = sfSansAccents(texte).replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n');
+  t = t.replace(/consommation energetique excessive(?:[\s:–—-]*(?:classe[\s:]*)?([A-G])(?![\w']))?/gi, (_, l) => {
+    lu.excessif = true;
+    if (l && l === l.toUpperCase()) lu.energie.push(l);
+    return ' ';
+  });
+  if (/\b(?:non|pas) soumis(?:e|es)? (?:au|a un|a l'obligation (?:de|du)|a l'etablissement d'un)\s(?:dpe|diagnostic de performance)/i.test(t)) lu.energie.push('NS');
+  const libelles = [...t.matchAll(SF_DPE_LIBELLE)].map(m => ({ sorte: m[1] ? 'energie' : 'climat', pos: m.index, fin: m.index + m[0].length }));
+  libelles.forEach((l, i) => {
+    const suivant = libelles[i + 1], avant = libelles[i - 1];
+    const bloc = t.slice(l.fin, Math.min(suivant ? suivant.pos : t.length, l.fin + 420));
+    // « DPE / GES : D / B » : un seul endroit pour les deux lettres, dans cet ordre.
+    if (avant?.sorte === 'energie' && l.sorte === 'climat' && /^[\s/&+,–—-]*(?:et )?$/i.test(t.slice(avant.fin, l.pos))) {
+      const deux = /^[\s:=([–—-]*([A-G])[\s/,;–—-]*(?:et )?([A-G])(?![\w'])/.exec(bloc);
+      if (deux) { lu.energie.push(deux[1]); lu.climat.push(deux[2]); return; }
+    }
+    // « après travaux, DPE C » : une promesse.
+    if (/(?:apres (?:travaux|renovation)|projete|potentiel|atteindre|viser|passer(?:a|ait)?)[^.\n]{0,30}$/i.test(t.slice(Math.max(0, l.pos - 60), l.pos))) return;
+    const r = sfDpeBloc(bloc);
+    if (r?.lettre) lu[l.sorte].push(r.lettre);
+    if (l.sorte !== 'energie') return;
+    if (r?.dit === 'NS') lu.energie.push('NS'); else if (r?.dit) lu.dit ??= r.dit;
+    if (r?.echelle) lu.echelle = true;
+  });
+  return lu;
+}
+
+/* Ce qu'on en garde, et le doute à dire quand on ne garde rien. Une classe ne passe
+   que si tout ce qui la dit s'accorde. */
+function sfDpeConclure(lu) {
+  const e = [...new Set(lu.energie)], c = [...new Set(lu.climat)];
+  const r = { dpe_classe: null, ges_classe: c.length === 1 && c[0] !== 'NS' ? c[0] : null, dpe_doute: null };
+  const dite = l => l === 'NS' ? '« non soumis »' : l;
+  if (e.length > 1) r.dpe_doute = `L’annonce se contredit sur la classe énergie (${e.map(dite).join(' et ')}) : vérifiez-la sur le DPE.`;
+  else if (e.length && lu.excessif && !SF_DPE.gel.classes.includes(e[0])) r.dpe_doute = `L’annonce dit ${dite(e[0])} et « consommation énergétique excessive », réservée aux classes F et G : vérifiez sur le DPE.`;
+  else if (e.length) r.dpe_classe = e[0];
+  else if (lu.excessif) r.dpe_doute = 'L’annonce parle de « consommation énergétique excessive » : ce logement est classé F ou G. Demandez laquelle au vendeur.';
+  else if (lu.dit) r.dpe_doute = lu.dit === 'vierge' ? 'DPE vierge, d’après l’annonce : il n’est plus valable. Demandez-en un nouveau au vendeur.' : 'DPE en cours, d’après l’annonce : demandez-le au vendeur dès qu’il est prêt.';
+  else if (lu.echelle) r.dpe_doute = 'L’annonce montre l’échelle du DPE, mais la classe n’a pas pu être lue : reportez-la vous-même.';
+  if (r.dpe_classe === 'NS') r.ges_classe = null;
+  return r;
+}
+
+const SF_DPE_MOIS = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'];
+// « 30 mai 2025 », « 1er juillet 2021 », « 30/05/2025 », « 2025-05-30 » → AAAA-MM-JJ, ou null.
+function sfDateFrancaise(texte) {
+  const t = sfSansAccents(texte).toLowerCase().trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return sfDateEntre(t, 1900, 2100) ? t : null;
+  const m = /^(\d{1,2})(?:er)?[ /.-]([a-z]+|\d{1,2})[ /.-](\d{4})$/.exec(t);
+  const mois = m && (/^\d+$/.test(m[2]) ? Number(m[2]) : SF_DPE_MOIS.indexOf(m[2]) + 1);
+  const iso = m ? `${m[3]}-${String(mois).padStart(2, '0')}-${m[1].padStart(2, '0')}` : '';
+  return sfDateEntre(iso, 1900, 2100) ? iso : null;
+}
+
+/* La date du DPE, son numéro, les dépenses annuelles et l'année de leurs prix.
+   « Diagnostic réalisé après le 1er juillet 2021 », « valable jusqu'au… » ne sont
+   pas la date du DPE. Deux dates, ou deux numéros : aucun. */
+function sfAnnonceDpeDetail(texte) {
+  const t = sfSansAccents(texte).replace(/[ \t]+/g, ' ');
+  const seul = l => { const u = [...new Set(l)]; return u.length === 1 ? u[0] : null; };
+  const jour = `\\d{1,2}(?:er)?[ /.-](?:${SF_DPE_MOIS.join('|')}|\\d{1,2})[ /.-]\\d{4}|\\d{4}-\\d{2}-\\d{2}`;
+  const dates = [...t.matchAll(new RegExp(`(?:\\bdpe\\b|performance energetique|diagnostic (?:energetique )?(?:realise|etabli|effectue))([^\\n.;]{0,50}?)[\\s:(]\\s*(${jour})`, 'gi'))]
+    .filter(m => !/apres|avant|depuis|partir|jusqu|valable|validite|expire|loi|publi/i.test(m[1]))
+    .map(m => sfDateFrancaise(m[2])).filter(d => d && sfDpeDateValide(d));
+  const numeros = [...t.matchAll(/(?:^|[^\w])(\d{2}(?:\d{2}|2[AB])[A-Z]\d{7}[A-Z])(?!\w)/g)].map(m => m[1]);
+
+  // « entre 1 020 € et 1 430 € par an » ; un seul montant se garde des deux côtés.
+  const n = '(\\d{1,3}(?:[ .]\\d{3})+|\\d+)', nom = "(?:depenses? annuelles?(?: d'energie)?|factures? (?:annuelles? )?(?:energetiques?|d'energie))";
+  const lire = x => Number(x.replace(/[ .]/g, ''));
+  const deux = new RegExp(`${nom}[^€]{0,170}?${n} ?(?:€|euros?)?(?: \\/ an| par an)? ?(?:et|a|~|-|–|—) ?${n} ?(?:€|euros?)`, 'i').exec(t);
+  const un = deux ? null : new RegExp(`${nom}[^€]{0,170}?${n} ?(?:€|euros?)`, 'i').exec(t);
+  let [min, max] = deux ? [lire(deux[1]), lire(deux[2])] : un ? [lire(un[1]), lire(un[1])] : [null, null];
+  if (!(min >= 50 && max >= min && max <= 30000 && max <= min * 4)) min = max = null;
+  /* L'année des prix de l'énergie : « indexés au 30 mai 2025 », « sur les années 2021,
+     2022 et 2023 ». Cherchée autour des montants seulement : une page a d'autres dates. */
+  const ici = deux || un;
+  const autour = min ? t.slice(ici.index, ici.index + ici[0].length + 170) : '';
+  const annees = '\\d{4}(?: ?(?:,|et|-|/) ?\\d{4}){0,3}';
+  const prix = (new RegExp(`indexes? (?:au|en|sur (?:l'annee|les annees)) ((?:${jour})|${annees})`, 'i').exec(autour)
+    || new RegExp(`(?:annees?(?: de reference)?|prix (?:de reference|(?:moyens )?(?:de l'|des |d')energies?))[^\\d€]{0,40}(${annees})`, 'i').exec(autour))?.[1] || null;
+  const iso = prix && sfDateFrancaise(prix);
+  return { dpe_date: seul(dates), dpe_numero: seul(numeros), dpe_depense_min: min, dpe_depense_max: max,
+    dpe_prix_energie: iso ? sfJourLong(iso) : prix ? prix.replace(/ ?, ?/g, ', ') : null };
+}
+
+/* L'ÉTAGE d'un appartement. Une maison A des étages ; « immeuble de 5 étages »
+   compte ceux de l'immeuble, et le parking au 1er sous-sol n'est pas le logement. */
+const SF_ETAGES_EN_LETTRES = ['premier', 'deuxieme', 'troisieme', 'quatrieme', 'cinquieme', 'sixieme', 'septieme', 'huitieme', 'neuvieme', 'dixieme'];
+function sfAnnonceEtage(texte, type) {
+  if (['Maison', 'Immeuble', 'Parking'].includes(type)) return null;
+  const t = sfSansAccents(texte).replace(/[ \t]+/g, ' '), vus = new Set();
+  const noter = (m, v) => {
+    if (!/\b(?:parking|garage|cave|box|stationnement|cellier|bureaux?|commerces?|local)\b[^.\n]{0,20}$/i.test(t.slice(Math.max(0, m.index - 40), m.index + m[1].length))) vus.add(v);
+  };
+  for (const m of t.matchAll(/(^|[^\w-])(\d{1,2}) ?(?:er|e|eme|ieme|nd)(?: et dernier)? etage(?!s)/gi)) noter(m, Number(m[2]));
+  for (const m of t.matchAll(new RegExp(`(^|[^\\w-])(${SF_ETAGES_EN_LETTRES.join('|')})(?: et dernier)? etage(?!s)`, 'gi'))) noter(m, SF_ETAGES_EN_LETTRES.indexOf(m[2].toLowerCase()) + 1);
+  for (const m of t.matchAll(/(^|\n) ?etage(?: d[ue] (?:votre )?bien)? ?:? ?\n? ?(\d{1,2})(?:er|e|eme|ieme|nd)?(?!\w)(?! ?(?:etages|€))/gi)) noter(m, Number(m[2]));
+  // Le rez-de-chaussée seulement quand c'est du bien qu'on parle : seul sur sa ligne, ou dit « en » ou « au ».
+  for (const m of t.matchAll(/(^|\n) ?(?:etage ?:? ?\n? ?)?(?:rez[- ]de[- ]chaussee|rdc) ?(?=\n|$)/gi)) noter(m, 0);
+  for (const m of t.matchAll(/(\b(?:appartement|studio|logement|bien|[tf]\d)\b[^.\n]{0,40}(?:au|en) )(?:rez[- ]de[- ]chaussee|rdc)\b/gi)) noter(m, 0);
+  return vus.size === 1 ? [...vus][0] : null;
+}
+
 /* Le texte d'une annonce → ce que la fiche peut en reprendre. Chaque valeur
    absente vaut null : « non trouvé », jamais un zéro. Les charges et la taxe
    sont rendues À L'ANNÉE, comme la fiche les saisit désormais. */
 function sfAnnonceLire(texte) {
-  const lu = sfAnnonceLireDetail(texte);
+  const lu = sfAnnonceLireDetail(texte), t = sfAnnonceSansVoisines(String(texte || '').slice(0, 20000));
+  Object.assign(lu.r, sfDpeConclure(sfDpeIndices(t)), sfAnnonceDpeDetail(t), { etage: sfAnnonceEtage(t, lu.r.type_bien) });
   return sfAnnonceFrais(lu.r, lu);
 }
 
@@ -4301,7 +4623,7 @@ function sfAnnonceLireDetail(texte, surface) {
    bien ». Garde : test/import-favori.test.js. */
 
 // La version du favori que ce code attend (VERSION, envoyer-a-stonefolio.js).
-const SF_FAVORI_VERSION = 3;
+const SF_FAVORI_VERSION = 4;
 const SF_BALISE_IMPORT = 'Veille';   // arbitrage de Thomas, 23/12 : toujours, venant du favori
 const SF_PAQUET_MARQUE = 'Annonce pour Stonefolio · favori ';
 
@@ -4325,6 +4647,12 @@ function sfPaquetValide(brut) {
     titres: (Array.isArray(brut.titres) ? brut.titres.slice(0, 60) : []).map(x => txt(x, 120)),
     photos: objets(brut.photos, 40).map(x => ({ u: image(x.u), grande: image(x.grande), lien: txt(x.lien, 1000), rang: Number.isInteger(x.rang) ? x.rang : 0, alt: txt(x.alt, 120) })).filter(x => x.u),
     galeries: objets(brut.galeries, 12).map(x => ({ cle: txt(x.cle, 60), objets: !!x.objets, l: liste(x.l, 40, 1000).filter(image) })).filter(x => x.l.length),
+    // L'énergie (favori 4) : les lettres dessinées, les descriptions d'images, les données de la page.
+    lettres: objets(brut.lettres, 90).map(x => ({ l: txt(x.l, 2), libelle: txt(x.libelle, 320), dit: txt(x.dit, 300), vue: x.vue === true,
+      ...Object.fromEntries(['loin', 'rang', 'h', 'w', 't', 'o'].map(k => [k, Number.isFinite(x[k]) ? x[k] : 0])) })).filter(x => /^(?:[A-G]|A0|AO)$/.test(x.l)),
+    mentions: objets(brut.mentions, 30).map(x => ({ m: txt(x.m, 160), image: x.image === true, rang: Number.isInteger(x.rang) ? x.rang : 0 })).filter(x => x.m),
+    donnees: objets(brut.donnees, 60).map(x => ({ ids: liste(x.ids, 4, 60), libre: x.libre === true,
+      c: Object.entries(x.c && typeof x.c === 'object' ? x.c : {}).slice(0, 20).map(([k, v]) => [k.slice(0, 60), typeof v === 'string' ? v.slice(0, 80) : typeof v === 'number' ? v : null]).filter(([, v]) => v !== null) })),
   };
 }
 
@@ -4397,6 +4725,101 @@ function sfPaquetEstListe(p) {
   if (p.selection.length >= 40) return false;
   const [, hote = '', chemin = ''] = /^https?:\/\/([^/?#:]+)[^/?#]*([^?#]*)/i.exec(p.adresse) || [];
   return SF_TITRE_LISTE.test(p.titre) || SF_CHEMINS_LISTE.some(([d, re]) => sfHoteEst(hote, d) && re.test(chemin));
+}
+
+/* ─── LA CLASSE ÉNERGIE HORS DU TEXTE (favori 4, v=120, THO-11) ─────────────
+   Trois autres endroits où une page la dit : ses données, la description d'une
+   image, et l'échelle où une seule lettre est mise en valeur. */
+
+// Le nom d'une donnée, tel que les portails l'écrivent : energyClassification, energy_rate, « Classe énergie ».
+const SF_DPE_CLES = {
+  energie: /^(?:energy_?(?:rate|class(?:ification)?|label|grade|performance|rating|letter)|energie|(?:classe|lettre|etiquette)_?(?:energie|energetique|dpe)|dpe(?:_?(?:classe?|letter|lettre|value|label|energie|energy|rate|rating))?|epc(?:_?(?:class|rating|label|letter))?)$/i,
+  climat: /^(?:ges(?:_?(?:classe?|letter|lettre|value|label|rate|rating))?|greenhouse_?ga[sz](?:_?(?:class(?:ification)?|rate|label|rating|letter))?|(?:classe|lettre|etiquette)_?(?:climat|ges)|climate?_?(?:class|rate|label|rating))$/i,
+  etage: /^(?:floor(?:_?(?:number|level|position))?|(?:numero_)?etage(?:_d[ue]_(?:votre_)?bien)?)$/i,
+};
+function sfDpeDonnees(p) {
+  const lu = { energie: [], climat: [], etage: [] }, ids = sfAdresseIds(sfAdresseChemin(p.adresse));
+  // Les données de CETTE annonce, quand la page les identifie ; sinon toutes, et elles devront s'accorder.
+  const siennes = p.donnees.filter(x => x.ids.some(i => ids.includes(i.toLowerCase())));
+  for (const x of siennes.length ? siennes : p.donnees) {
+    const c = Object.fromEntries(x.c), nom = c.key ?? c.name ?? c.code ?? c.label ?? c.key_label;
+    // Soit { energyClassification: 'D' }, soit { key: 'energy_rate', value: 'd' }.
+    const couples = typeof nom === 'string' && ('value' in c || 'value_label' in c)
+      ? [[nom, c.value], [nom, c.value_label], [c.key_label ?? '', c.value]] : x.c;
+    for (const [k, v] of couples) {
+      const cle = sfSansAccents(k).trim().replace(/[\s.-]+/g, '_'), lettre = /^(?:([a-g])|a0)$/i.exec(String(v ?? '').trim());
+      const sorte = ['energie', 'climat'].find(n => SF_DPE_CLES[n].test(cle));
+      if (sorte && lettre) lu[sorte].push((lettre[1] || 'A').toUpperCase());
+      else if (sorte === 'energie' && /^non[ _]soumis/i.test(String(v ?? ''))) lu.energie.push('NS');
+      else if (SF_DPE_CLES.etage.test(cle) && Number.isInteger(sfLireEtage(v))) lu.etage.push(sfLireEtage(v));
+    }
+  }
+  return lu;
+}
+
+/* LA LETTRE MISE EN VALEUR d'une échelle : la seule que la page nomme active, la seule
+   dont le cadre porte d'autres classes, la seule plus grande ou la seule opaque. Ces
+   signes doivent désigner la même ; sinon, aucune. */
+const SF_DPE_ACTIVE = /(?:^|[-_=])(?:is-?)?(?:active?|actif|selected|current|checked|highlight(?:ed)?|true)(?:$|[-_])/i;
+function sfDpeMarquee(echelle) {
+  const vues = echelle.filter(x => x.vue), lettres = new Set(vues.map(x => x.l[0]));
+  if (lettres.size === 1) return vues[0].l[0];       // le portail n'affiche que la bonne
+  if (lettres.size < 5 || lettres.size !== vues.length) return null;
+  // Les mots du cadre, sans ceux qui nomment la lettre (« dpe-d ») ni les numéros d'ordre.
+  const mots = vues.map(x => x.dit.split(' ').filter(m => m && !new RegExp(`(?:^|[^a-z])${x.l[0]}\\d?$`, 'i').test(m)).map(m => m.replace(/\d+/g, '#')));
+  const seule = tests => tests.filter(Boolean).length === 1 ? vues[tests.indexOf(true)].l[0] : null;
+  const formes = mots.map(m => [...m].sort().join(' ')), combien = f => formes.filter(x => x === f).length;
+  const signes = [
+    seule(mots.map(m => m.some(x => SF_DPE_ACTIVE.test(x)))),
+    new Set(formes).size === 2 ? seule(formes.map(f => combien(f) === 1)) : null,
+    // Plus grande que toutes les autres, elles-mêmes égales : une échelle en escalier ne dit rien.
+    ...['h', 'w', 't'].map(k => seule(vues.map((x, i) => {
+      const autres = vues.filter((_, j) => j !== i).map(y => y[k]), max = Math.max(...autres);
+      return max > 0 && max - Math.min(...autres) <= max * 0.05 && x[k] >= max * 1.1;
+    }))),
+    seule(vues.map((x, i) => x.o >= 0.95 && vues.every((y, j) => j === i || y.o < 0.9))),
+  ].filter(Boolean);
+  return new Set(signes).size === 1 ? signes[0] : null;
+}
+
+function sfDpeDessinee(p) {
+  const lu = { energie: [], climat: [] }, coupe = p.titres.findIndex(t => SF_ANNONCE_VOISINES.test(t.trim()));
+  const siens = l => l.filter(x => coupe < 0 || x.rang <= coupe);
+  const sorteDe = texte => { const m = [...sfSansAccents(texte).replace(/[ \t]+/g, ' ').matchAll(SF_DPE_LIBELLE)].pop(); return m ? (m[1] ? 'energie' : 'climat') : null; };
+  /* Une échelle : des lettres qui se suivent dans l'ordre, sous un libellé de la même
+     sorte. ⚠️ Pas forcément le même texte : Bien'ici écrit les valeurs, « énergie
+     primaire » comprise, au milieu de la sienne (vraie page, 24/12). */
+  let echelle = null, derniere = null;
+  const echelles = [];
+  for (const x of siens(p.lettres)) {
+    // Loin de tout libellé, une lettre est autre chose : le RER A, le bâtiment B.
+    if (x.loin > 20) { echelle = null; continue; }
+    const sorte = sorteDe(x.libelle);
+    if (!echelle || sorte !== echelle.sorte || x.l <= derniere.l) echelles.push(echelle = { sorte, l: [] });
+    echelle.l.push(derniere = x);
+  }
+  for (const e of echelles) { const l = e.sorte && sfDpeMarquee(e.l); if (l) lu[e.sorte].push(l); }
+  /* « Classe énergie D » en description d'image, ou dpe-d.svg. Une page qui en porte
+     plusieurs décrit l'échelle entière : cela ne dit rien. */
+  const dites = { energie: new Set(), climat: new Set() };
+  for (const x of siens(p.mentions)) {
+    const i = sfDpeIndices(x.image ? x.m.replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ').replace(/ ([a-g])$/, (_, l) => ' ' + l.toUpperCase()) : x.m);
+    for (const s of ['energie', 'climat']) i[s].filter(l => l !== 'NS').forEach(l => dites[s].add(l));
+  }
+  for (const s of ['energie', 'climat']) if (dites[s].size === 1) lu[s].push(...dites[s]);
+  return lu;
+}
+
+// Tout ce que la page dit du DPE et de l'étage, d'où que cela vienne. Un désaccord ne se tranche pas.
+function sfPaquetDpe(p, texte, type) {
+  const lu = sfDpeIndices(texte), dessin = sfDpeDessinee(p), donnees = sfDpeDonnees(p);
+  for (const s of ['energie', 'climat']) {
+    // Des données sans identifiant, et qui se contredisent, mêlent des annonces voisines.
+    if (new Set(donnees[s]).size > 1) donnees[s] = [];
+    lu[s].push(...dessin[s], ...donnees[s]);
+  }
+  const etages = new Set([sfAnnonceEtage(texte, type), ...(new Set(donnees.etage).size === 1 ? donnees.etage : [])].filter(e => e !== null));
+  return { ...sfDpeConclure(lu), ...sfAnnonceDpeDetail(texte), etage: etages.size === 1 && !['Maison', 'Immeuble', 'Parking'].includes(type) ? [...etages][0] : null };
 }
 
 // Ce qui, dans les données structurées, ne parle pas du bien : l'agence (elle a
@@ -4521,6 +4944,10 @@ function sfPaquetLire(p) {
   r.lien_annonce = sfPaquetLien(p);
   r.source = sfSourceDepuisLien(r.lien_annonce);
   r.balise = SF_BALISE_IMPORT;
+  /* ⚠️ Couper AVANT d'assembler : le prix du titre, placé devant le menu, faisait prendre
+     son « Annonces similaires » pour le début des voisines (v=120, vu au banc). */
+  const texte = p.selection.length >= 40 ? sfAnnonceSansVoisines(p.selection) : [entetes, p.haut, sfAnnonceSansVoisines(p.texte)].join('\n');
+  Object.assign(r, sfPaquetDpe(p, texte, r.type_bien));
   return sfAnnonceFrais(r, bas);
 }
 
@@ -4694,6 +5121,15 @@ const SFN_ANNONCE_CHAMPS = [
   { cle: 'taxe_annuelle',     id: 'f-taxe',    lab: 'Taxe foncière',          lu: v => `${sfEur(v)} par an` },
   { cle: 'frais_notaire',     id: 'f-notaire', lab: 'Frais de notaire',       lu: v => sfEur(v) },
   { cle: 'frais_agence',      id: 'f-agence',  lab: "Frais d'agence",         lu: (v, a) => sfEur(v) + (a.frais_agence_inclus ? ', compris dans le prix' : '') },
+  // Le DPE (v=120) : la classe d'abord, elle décide du reste. `muet` : dit par une autre ligne.
+  { cle: 'dpe_classe',        id: 'f-dpe',        lab: 'Classe énergie',      dpe: true, lu: v => v === 'NS' ? 'non soumis au DPE' : v },
+  { cle: 'ges_classe',        id: 'f-ges',        lab: 'Classe climat',       dpe: true, lu: v => v },
+  { cle: 'dpe_date',          id: 'f-dpe-date',   lab: 'Date du DPE',         dpe: true, lu: v => sfJourLong(v) },
+  { cle: 'dpe_numero',        id: 'f-dpe-numero', lab: 'Numéro ADEME',        dpe: true, lu: v => v },
+  { cle: 'dpe_depense_min',   id: 'f-dpe-min',    lab: "Dépenses d'énergie",  dpe: true, lu: (v, a) => sfDpeDepenses(a) + ' par an' },
+  { cle: 'dpe_depense_max',   id: 'f-dpe-max',    lab: "Dépenses d'énergie",  dpe: true, muet: true },
+  { cle: 'dpe_prix_energie',  id: 'f-dpe-prix',   lab: "Prix de l'énergie",   dpe: true, muet: true },
+  { cle: 'etage',             id: 'f-etage',      lab: 'Étage',               saisie: v => v === 0 ? 'RDC' : String(v), lu: v => sfEtageTexte(v) },
   { cle: 'source',            id: 'f-source',  lab: 'Source',                 lu: v => v },
   { cle: 'lien_annonce',      id: 'f-lien',    lab: "Lien de l'annonce",      lu: () => 'repris' },
   { cle: 'balise',            id: 'f-balise',  lab: 'Balise',                 lu: v => v },
@@ -4862,6 +5298,19 @@ function sfnPhotosDire() {
       <button type="button" class="sf-btn sf-btn--secondary sf-btn--sm" onclick="sfnVoirPhotos()">${sfAccIcon('image', 15)} Voir les photos</button>`;
 }
 
+/* CE QUE LE BILAN DIT DU DPE (v=120) : le doute quand il y en a un, ce que la classe fait
+   à la location, ou son absence. Une annonce de logement doit la donner ; seule la
+   page entière permet de dire qu'elle ne le fait pas. */
+function sfnAnnonceDpeDire(lu, pageEntiere) {
+  const d = getFormData();
+  if (!sfBiensV120() || !sfDpeConcerne(d)) return '';
+  if (lu.dpe_doute) return lu.dpe_doute;
+  const loi = sfDpeLocationTexte(d.dpe_classe, d.code_postal);
+  if (loi) return `Classe ${d.dpe_classe} : ${loi.fait.charAt(0).toLowerCase() + loi.fait.slice(1)}.`;
+  return pageEntiere && !lu.dpe_classe && !d.dpe_classe && !d.dpe_non_soumis
+    ? 'L’annonce ne donne pas la classe énergie. Elle est obligatoire pour un logement soumis au DPE : demandez-la au vendeur.' : '';
+}
+
 // `recu` : l'annonce remise directement par le favori ; sinon, le texte collé.
 function sfnRemplirDepuisAnnonce(recu) {
   const texte = document.getElementById('sfn-annonce-texte')?.value || '';
@@ -4875,14 +5324,21 @@ function sfnRemplirDepuisAnnonce(recu) {
      frais qu'elle ajouterait à tort se disent sans se remplir (v=114). */
   const aDire = lu.frais_agence && lu.frais_agence_inclus && !sfBiensV114() ? lu.frais_agence : null;
   if (aDire) lu.frais_agence = null;
+  /* Un DPE est un tout (v=120) : une classe déjà écrite et différente de celle de
+     l'annonce vient d'ailleurs, sans doute du document. Lui ajouter la date et les
+     dépenses de l'annonce mêlerait deux diagnostics. */
+  const classe = document.getElementById('f-dpe')?.value;
+  const autreDpe = !!document.getElementById('f-dpe-verifie')?.checked || (!!classe && !!lu.dpe_classe && classe !== lu.dpe_classe);
   for (const c of SFN_ANNONCE_CHAMPS) {
     const v = lu[c.cle];
     if (v === null || v === undefined || v === '') continue;
     const el = document.getElementById(c.id);
     if (!el) continue;
-    if (!sfnChampVide(el)) { gardes.push(c.lab); continue; }
-    const saisie = typeof v === 'number' ? sfnFormaterNombre(v) : String(v);
+    if (!sfnChampVide(el) || (c.dpe && autreDpe)) { if (!c.muet && !gardes.includes(c.lab)) gardes.push(c.lab); continue; }
+    const saisie = c.saisie ? c.saisie(v) : typeof v === 'number' ? sfnFormaterNombre(v) : String(v);
     if (!sfnPoser(c.id, saisie)) continue;
+    if (c.cle === 'dpe_classe') el.dataset.origine = 'annonce';
+    if (c.muet) continue;
     // Le titre et les frais de notaire de l'annonce ne sont plus une proposition de la fiche.
     if (c.cle === 'titre' || c.cle === 'frais_notaire') el.dataset.auto = '';
     if (c.cle === 'frais_agence') { const inclus = document.getElementById('f-agence-inclus'); if (inclus) inclus.checked = lu.frais_agence_inclus; }
@@ -4898,6 +5354,7 @@ function sfnRemplirDepuisAnnonce(recu) {
   const attendus = SFN_ANNONCE_ATTENDUS.filter(k => k !== 'charges_annuelles' || document.getElementById('f-type')?.value !== 'Maison');
   const manquent = paquet ? SFN_ANNONCE_CHAMPS.filter(c => attendus.includes(c.cle) && sfnChampVide(document.getElementById(c.id))).map(c => c.lab) : [];
   const ancien = (paquet || sfnVientDuFavori) && !(paquet?.favori >= SF_FAVORI_VERSION);
+  const dpe = sfnAnnonceDpeDire(lu, !!paquet);
   if (!bilan) return { remplis, gardes };
   if (paquet && sfPaquetEstListe(paquet)) {
     bilan.innerHTML = `<p class="sfn-annonce__t">Cette page montre plusieurs annonces.</p>
@@ -4924,8 +5381,10 @@ function sfnRemplirDepuisAnnonce(recu) {
     <div class="sfn-annonce__photos" id="sfn-annonce-photos"></div>
     ${gardes.length ? `<p class="sf-hint">Déjà renseignés, laissés tels quels : ${esc(gardes.join(', '))}.</p>` : ''}
     ${aDire ? `<p class="sf-hint">Frais d'agence annoncés : ${esc(sfEur(aDire))}, déjà compris dans le prix.</p>` : ''}
+    ${dpe ? `<p class="sf-hint">${esc(dpe)}</p>` : ''}
     ${manquent.length ? `<p class="sf-hint">Non trouvés dans l'annonce : ${esc(manquent.join(', '))}.</p>` : ''}
-    ${ancien ? '<p class="sf-hint">Votre favori est une ancienne version, qui lit moins de champs et ne reprend pas les photos. <a href="envoyer.html" target="_blank" rel="noopener">Réinstaller le favori</a></p>' : ''}
+    ${ancien ? `<p class="sf-hint">Votre favori est une ancienne version : ${paquet?.favori >= 3
+      ? 'il ne voit pas la classe énergie quand elle est dessinée' : 'il lit moins de champs et ne reprend pas les photos'}. <a href="envoyer.html" target="_blank" rel="noopener">Réinstaller le favori</a></p>` : ''}
     ${remplis.length ? '<p class="sf-hint">Vérifiez ces valeurs avant d\'enregistrer.</p>' : ''}`;
   if (avecPhotos) sfnPhotosDire();
   return { remplis, gardes };
@@ -5128,6 +5587,16 @@ function sfnChamp(c, bien) {
     const vide = c.k === 'type_bien' ? (bien ? '' : '— Choisir —')
                : c.k === 'source' ? '— Non renseignée —' : '— Sans balise —';
     saisie = `<select class="sf-input sf-select" id="${c.id}" ${decrit}>${TI_BIENS.options(def.valeurs, val, vide)}</select>`;
+  } else if (def.type === 'classe') {
+    // L'énergie admet une réponse de plus : un logement peut n'être pas soumis au DPE.
+    const energie = c.k === 'dpe_classe', courante = energie && bien?.dpe_non_soumis ? 'NS' : val;
+    const choix = [...SF_DPE.classes.map(l => [l, l]), ...(energie ? [['NS', 'Non soumis au DPE']] : [])];
+    saisie = `<select class="sf-input sf-select" id="${c.id}"${energie ? ` data-origine="${esc(bien?.dpe_origine || '')}"` : ''} ${decrit}>
+        <option value="">— Non renseignée —</option>${choix.map(([v, l]) => `<option value="${v}"${v === courante ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+  } else if (def.type === 'date') {
+    saisie = `<input class="sf-input" id="${c.id}" type="date" min="2006-01-01" max="${sfAujourdhuiIso()}" value="${esc(val || '')}" onblur="sfnDpeDateQuitter(this)" ${decrit}>`;
+  } else if (def.type === 'etage') {
+    saisie = `<input class="sf-input" id="${c.id}" type="text" autocomplete="off" placeholder="ex. 2, ou RDC" value="${val === 0 ? 'RDC' : esc(val ?? '')}" ${decrit}>`;
   } else if (def.type === 'notes') {
     saisie = `<textarea class="sf-input" id="${c.id}" rows="5" ${decrit}
       placeholder="Points d'attention, observations, négociation prévue…">${esc(val || '')}</textarea>`;
@@ -5163,6 +5632,12 @@ function sfnChamp(c, bien) {
                ${t.mode ? `inputmode="${t.mode}"` : ''} ${requis ? 'aria-required="true"' : ''} ${decrit}>`;
   }
 
+  if (c.k === 'dpe_numero') saisie += `
+      <div class="sfs-garder">
+        <input type="checkbox" id="f-dpe-verifie"${bien?.dpe_origine === 'dpe' ? ' checked' : ''}>
+        <label for="f-dpe-verifie" id="f-dpe-verifie-lab">Vérifié sur le DPE</label>
+      </div>`;
+
   return `<div class="sf-field sfn-f${c.large ? ' sfn-f--large' : ''}" data-k="${c.k}"${c.k === 'creation_sci' ? ' id="sfn-f-sci" hidden' : ''}>
       <span class="sf-tete"><label class="sf-label" for="${c.id}">${lab}${requis ? '<span class="sf-label__req" aria-hidden="true">*</span>' : ''}${lu}</label>${sfAide(aide, def.lab || c.k, c.id + '-aide')}</span>
       ${saisie}
@@ -5170,7 +5645,76 @@ function sfnChamp(c, bien) {
       <p class="sf-hint sf-hint--error" id="${errId}" hidden></p>
       ${c.k === 'code_postal' ? '<div class="sfn-geo" id="f-cp-geo" aria-live="polite"></div>' : ''}
       ${c.k === 'mensualite_credit' ? '<div class="sfn-estim" id="f-mensualite-estim" aria-live="polite" hidden></div>' : ''}
+    </div>${c.k === 'ges_classe' ? '<div class="sfn-f--large" id="f-dpe-loi" aria-live="polite"></div>' : ''}`;
+}
+
+/* LE DPE DU FORMULAIRE (v=120, THO-11) → ses colonnes, composées à un seul endroit.
+   `dpe_origine` dit ce que vaut la classe : 'annonce', lue dans une annonce et pas
+   retouchée ; 'dpe', vérifiée sur le document ; vide, saisie sans qu'on sache d'où.
+   Un logement non soumis n'a ni classe, ni date, ni numéro : la base le refuse. */
+function sfnDpe() {
+  const el = id => document.getElementById(id), v = id => (el(id)?.value || '').trim();
+  const lettre = id => SF_DPE.classes.includes(v(id)) ? v(id) : null;
+  const nonSoumis = v('f-dpe') === 'NS', soumis = x => nonSoumis ? null : x, etage = sfLireEtage(v('f-etage')), numero = sfDpeNumero(v('f-dpe-numero'));
+  const montant = id => soumis(sfnNombre(id) || null);
+  // « Non soumis » ne se vérifie pas sur un DPE : son origine reste celle qu'elle avait.
+  const origine = el('f-dpe')?.dataset?.origine || null, verifie = !nonSoumis && !!el('f-dpe-verifie')?.checked;
+  return {
+    adresse: v('f-adresse').slice(0, 300) || null, etage: Number.isInteger(etage) ? etage : null,
+    dpe_classe: lettre('f-dpe'), dpe_non_soumis: nonSoumis || null, ges_classe: soumis(lettre('f-ges')),
+    dpe_date: soumis(v('f-dpe-date') || null), dpe_numero: soumis(typeof numero === 'string' ? numero : null),
+    dpe_depense_min: montant('f-dpe-min') ?? montant('f-dpe-max'), dpe_depense_max: montant('f-dpe-max') ?? montant('f-dpe-min'),
+    dpe_prix_energie: soumis(v('f-dpe-prix').slice(0, 40) || null),
+    dpe_origine: !v('f-dpe') ? null : verifie ? 'dpe' : nonSoumis || origine === 'annonce' ? origine : null,
+  };
+}
+
+// Une date de DPE s'écrit chiffre après chiffre : l'erreur se dit quand on quitte le champ.
+function sfnDpeDateErreur(champ) {
+  if (champ?.validity?.badInput) return 'Cette date est incomplète.';
+  return !champ?.value || sfDpeDateValide(champ.value) ? '' : 'Vérifiez cette date : un DPE date au plus tôt de 2006, au plus tard d’aujourd’hui.';
+}
+function sfnDpeDateQuitter(champ) { sfnErreur(champ.id, sfnDpeDateErreur(champ)); }
+
+// Ce qui empêche d'enregistrer le DPE tel qu'il est saisi, avec la vraie raison.
+function sfnDpeErreurs() {
+  const el = id => document.getElementById(id), v = id => (el(id)?.value || '').trim();
+  if (!el('f-dpe')) return [];
+  const erreurs = [];
+  if (Number.isNaN(sfLireEtage(v('f-etage')))) erreurs.push(['f-etage', 'Écrivez l’étage en chiffres, par exemple 2, ou RDC pour le rez-de-chaussée.']);
+  if (v('f-dpe') === 'NS') return erreurs;
+  const date = sfnDpeDateErreur(el('f-dpe-date')), numero = sfDpeNumero(v('f-dpe-numero'));
+  if (date) erreurs.push(['f-dpe-date', date]);
+  if (Number.isNaN(numero)) erreurs.push(['f-dpe-numero', 'Un numéro ADEME compte 13 caractères : quatre chiffres, une lettre, sept chiffres, une lettre.']);
+  if (sfnNombre('f-dpe-max') && sfnNombre('f-dpe-min') > sfnNombre('f-dpe-max')) erreurs.push(['f-dpe-max', 'Le montant le plus haut est inférieur au plus bas.']);
+  // « Vérifié sur le DPE » engage : c'est ce qui autorisera une hausse de loyer (THO-12).
+  if (el('f-dpe-verifie')?.checked) {
+    const manque = 'Pour cocher « Vérifié sur le DPE », recopiez ';
+    if (!v('f-dpe')) erreurs.push(['f-dpe', manque + 'la classe énergie écrite dessus.']);
+    if (!v('f-dpe-date') && !date) erreurs.push(['f-dpe-date', manque + 'sa date.']);
+    if (numero === null) erreurs.push(['f-dpe-numero', manque + 'son numéro ADEME.']);
+  }
+  return erreurs;
+}
+
+/* LA LIGNE DE LOI sous une classe : ce qu'elle fait à la location, et la source. Le
+   même texte sur la fiche et dans le formulaire. '' : rien à en dire. */
+function sfDpeLoiHtml(classe, cp) {
+  if (!SF_DPE.classes.includes(classe)) return '';
+  const src = SF_DPE.sources.location, l = sfDpeLocationTexte(classe, cp);
+  if (sfDpeZone(cp) === 'ailleurs') return `<p class="sf-dpe-loi">Les règles de location de ce territoire ne sont pas suivies par Stonefolio.</p>`;
+  return `<div class="sf-dpe-loi${l ? ' sf-dpe-loi--date' : ''}">
+      ${l ? `${sfAccIcon('alerte', 17)}<p><b>${esc(l.fait)}.</b> ${esc(l.detail)}</p>` : `<p>La loi ne prévoit pas d’interdiction de louer pour cette classe.</p>`}
+      <em class="sf-source">Source : <a href="${esc(safeUrl(src.url))}" target="_blank" rel="noopener noreferrer">${esc(src.lab)}</a>, vérifiée le ${sfJourLong(SF_DPE.verifie)}.</em>
     </div>`;
+}
+
+// À chaque saisie : un logement non soumis n'a plus que l'étage, et la loi suit la classe.
+function sfnDpeMaj(d) {
+  const nonSoumis = !!d.dpe_non_soumis;
+  document.querySelectorAll('.sfn-sec[data-sec="logement"] .sfn-f').forEach(f => { if (!['adresse', 'etage', 'dpe_classe'].includes(f.dataset.k)) f.hidden = nonSoumis; });
+  const loi = document.getElementById('f-dpe-loi'), html = sfDpeLoiHtml(d.dpe_classe, d.code_postal);
+  if (loi && loi.dataset.classe !== d.dpe_classe + '|' + d.code_postal) { loi.innerHTML = html; loi.dataset.classe = d.dpe_classe + '|' + d.code_postal; }
 }
 
 /* LA MENSUALITÉ ESTIMÉE (v=99) — la saisie assistée, appliquée au crédit.
@@ -5260,7 +5804,7 @@ async function renderNouveau(el, bien, precedente) {
   sfnVientDuFavori = false;
   // Charger les SCI si pas encore fait (pour la liste « Détention »)
   if (!allSCI.length && currentUser) await loadSCIList();
-  await sfVerifierBiensV114();
+  await Promise.all(['frais_agence_inclus', 'dpe_classe'].map(sfVerifierBiensColonne));
   // ⚠️ Un rendu périmé n'écrit pas : une autre navigation, ou un second rendu
   // de cet écran, est arrivée pendant le chargement des SCI.
   if (jeton !== sfnJeton || currentPage !== 'nouveau') return;
@@ -5320,7 +5864,7 @@ async function renderNouveau(el, bien, precedente) {
 
       <div class="sfn-main">
         ${sfnAnnonceHtml()}
-        ${SFN_SECTIONS.map(sec => sfnSectionHtml(sec, bien)).join('')}
+        ${sfnSections().map(sec => sfnSectionHtml(sec, bien)).join('')}
         ${bien ? `
         <div class="sfn-suppr">
           <button type="button" class="sf-btn sf-btn--danger sf-btn--sm" onclick="deleteBienPage(${escJs(bien.id)})">${sfAccIcon('poubelle', 14)} Supprimer ce bien</button>
@@ -5355,6 +5899,8 @@ async function renderNouveau(el, bien, precedente) {
   // Arrivée depuis le favori « Importer une annonce dans Stonefolio » (THO-7, v=110) : le
   // bloc « Coller l'annonce » s'ouvre et son champ prend le focus.
   if (!bien && sfnCollerDemande) sfnAccueillirColler();
+  const versSection = sfnVersSection && el.querySelector(`.sfn-sec[data-sec="${sfnVersSection}"]`);
+  sfnVersSection = null;
   // Les vignettes se dessinent ICI, par les mêmes fonctions qu'après un ajout :
   // une photo déjà enregistrée n'a pas d'adresse lisible avant son URL signée.
   refreshBienPhotos();
@@ -5363,6 +5909,7 @@ async function renderNouveau(el, bien, precedente) {
   page.addEventListener('input', sfnSaisie);
   page.addEventListener('change', sfnSaisie);
   sfnMaj();
+  if (versSection) { versSection.open = true; versSection.scrollIntoView({ block: 'start' }); }
   // Le taux proposé arrive après le rendu (réseau) : l'estimation suit.
   sfnTauxEstim = null;
   const jetonTaux = sfnJeton;
@@ -5385,6 +5932,8 @@ function sfnSaisie(e) {
   if (cible.id === 'f-titre' || cible.id === 'f-notaire') cible.dataset.auto = cible.value.trim() ? '' : '1';
   if (cible.id === 'f-type' || cible.id === 'f-ville' || cible.id === 'f-surface') sfnTitreAuto();
   if (cible.id === 'f-lien') sfnSourceAuto();
+  // Une classe retouchée n'est plus celle de l'annonce.
+  if (cible.id === 'f-dpe') cible.dataset.origine = '';
   if (cible.id === 'f-cp' && e.type === 'input') sfnGeoDepuisCp();
   if (cible.id === 'f-ville' && e.type === 'change') sfnGeoDepuisVille();
   sfnErreur(cible.id, '');
@@ -5429,6 +5978,7 @@ function sfnMaj() {
   if ($('f-notaire-mois')) $('f-notaire-mois').textContent = s.data.prix_affiche && s.data.frais_notaire
     ? `Soit ${sfPctNum(s.data.frais_notaire / s.data.prix_affiche * 100, 1)} du prix affiché.` : '';
   sfnEstimationMaj(s.data);
+  sfnDpeMaj(s.data);
   // Un montant saisi à l'année dit ce qu'il pèse par mois, comme la fiche le compte.
   SFN_SECTIONS.forEach(sec => sec.champs.filter(c => c.annuel).forEach(c => {
     const e = $(c.id + '-mois');
@@ -5473,6 +6023,8 @@ function sfnResumes(d) {
     if (e) e.textContent = parties.filter(Boolean).join(' · ') || vide;
   };
   const charges = (d.charge_copro || 0) + (d.assurance_logement || 0) + (d.taxe_fonciere || 0);
+  const loi = sfDpeLocationTexte(d.dpe_classe, d.code_postal);
+  pose('logement', [sfDpeCourt(d), loi ? loi.fait.charAt(0).toLowerCase() + loi.fait.slice(1) : '', d.ges_classe ? 'climat ' + d.ges_classe : '', sfEtageTexte(d.etage)], 'Aucune donnée');
   pose('credit', [
     d.mensualite_credit ? `crédit ${sfEur(d.mensualite_credit)}/mois` : '',
     d.mensualite_credit && d.duree_credit_ans ? `${d.duree_credit_ans} ans` : '',
@@ -5515,6 +6067,7 @@ function sfnValider() {
   document.querySelectorAll('.sfn .sfn-nombre').forEach(i => {
     if (Number.isNaN(sfLireNombre(i.value))) erreurs.push([i.id, `« ${i.value.trim()} » n'est pas un nombre.`]);
   });
+  erreurs.push(...sfnDpeErreurs());
   return erreurs;
 }
 
@@ -5818,6 +6371,7 @@ function getFormData() {
        SCI » et non « aucun mode ». Le champ dit maintenant les deux, et un
        vide est une réponse — celle de quelqu'un qui n'a pas encore tranché. */
     ...sfDetentionDepuisChamp(s('f-sci-id')),
+    ...(sfBiensV120() ? sfnDpe() : {}),
     intermediaire:s('f-inter'),telephone:s('f-tel'),mail:s('f-mail'),notes:s('f-notes'),
     user_id: currentUser?.id,
   };
@@ -6148,6 +6702,9 @@ async function inlineSaveBienField(span, newValue) {
     const n = parseFloat(String(newValue).replace(',','.'));
     if(!Number.isFinite(n)) { showNotif('Valeur numérique invalide', true); return false; }
     newValue = n;
+  } else if(type === 'etage') {
+    newValue = sfLireEtage(newValue);
+    if(Number.isNaN(newValue)) { showNotif('Écrivez l’étage en chiffres, ou RDC', true); return false; }
   } else if(newValue === '' || newValue === '—') {
     newValue = null;
   }
@@ -6170,7 +6727,9 @@ async function inlineSaveBienField(span, newValue) {
     setTimeout(() => span.classList.remove('saved-flash'), 600);
     showNotif('Mis à jour');
     // Un montant change : les chiffres clés, les totaux et les parts de la fiche suivent.
-    if(['prix_affiche','frais_notaire','travaux','frais_agence','creation_sci','mensualite_credit','loyer_en_etat','charges_locataire_etat','charge_copro','assurance_logement','taxe_fonciere'].includes(field)) {
+    if(['prix_affiche','frais_notaire','travaux','frais_agence','creation_sci','mensualite_credit','loyer_en_etat','charges_locataire_etat','charge_copro','assurance_logement','taxe_fonciere',
+        // … et ce qui se dit autrement qu'il ne se saisit, ou décide de la règle de location (v=120).
+        'etage','code_postal','type_bien'].includes(field)) {
       bdRefresh();
     }
     /* Le statut s'edite desormais aussi depuis la vue Tableau. Or la liste, ses
@@ -6404,6 +6963,46 @@ function bdGoToRenta(bienId) {
   navigate('module-financier');
 }
 
+/* LE BLOC « Performance énergétique » DE LA FICHE (v=120, THO-11) : ce qu'on sait,
+   d'où on le sait, jusqu'à quand cela vaut, et ce que la loi en fait pour louer. */
+function sfDpeBlocHtml(b) {
+  if (!sfBiensV120() || !sfDpeConcerne(b)) return '';
+  const lettre = SF_DPE.classes.includes(b.dpe_classe) ? b.dpe_classe : null;
+  const bouton = (texte, type) => `<button type="button" class="sf-btn sf-btn--${type} sf-btn--sm" onclick="sfAllerDpe(${escJs(b.id)})">${texte}</button>`;
+  const bloc = (corps, vide = false) => `<div class="sff-block" id="sf-dpe">
+      <div class="sff-block__h"><p class="sff-block__t">Performance énergétique</p>${vide ? '' : `<div class="sff-block__a">${bouton('Modifier', 'secondary')}</div>`}</div>
+      <div class="sff-block__b${vide ? ' sff-block__b--flush' : ''}">${corps}</div>
+    </div>`;
+  if (!lettre && !b.dpe_non_soumis) return bloc(`<div class="sff-empty">
+      <div class="sff-empty__ic">${sfAccIcon('eclair', 34)}</div>
+      <div class="sff-empty__t">Aucune classe énergie${sfAide('La classe du diagnostic de performance énergétique (DPE) est obligatoire dans une annonce. Elle décide de la date jusqu’à laquelle le logement peut se louer, et de la possibilité d’augmenter le loyer.', 'la classe énergie')}</div>
+      ${bouton('Renseigner le DPE', 'primary')}
+    </div>`, true);
+
+  const champ = (lab, val, sous = '') => `<div class="sff-f"><div class="sff-f__l">${lab}</div>
+      <div class="sff-f__v">${val || sfAbsent('Non renseigné')}${sous ? `<small class="sf-dpe__s">${sous}</small>` : ''}</div></div>`;
+  // D'où viennent ces informations : une annonce peut se tromper, le document non.
+  const annonce = b.dpe_origine === 'annonce';
+  if (b.dpe_non_soumis) return bloc(`<div class="sff-fields">${champ(`Diagnostic${sfAide('Peu de logements sont dans ce cas : un logement indépendant de moins de 50 m², un monument historique, ou, en location, un logement occupé moins de quatre mois par an.', 'un logement non soumis')}`,
+    'Non soumis au DPE', annonce ? 'd’après l’annonce, à vérifier' : '')}</div>`);
+
+  const pastille = (l, nom) => `<span class="sf-dpe__c">${l ? `<span class="sf-dpe__l">${esc(l)}</span>` : ''}${nom}${l ? '' : ' non renseigné'}</span>`;
+  const vaut = sfDpeValidite(b.dpe_date), depenses = sfDpeDepenses(b), numero = b.dpe_numero ? 'n° ' + esc(b.dpe_numero) : '';
+  return bloc(`<div class="sff-fields">
+      ${champ('Classes', pastille(lettre, 'énergie') + pastille(b.ges_classe, 'climat'), SF_DPE.gel.classes.includes(lettre) ? 'consommation énergétique excessive' : '')}
+      ${champ('Établi le', vaut ? sfJourLong(b.dpe_date) : '', !vaut ? '' : vaut.valable ? `valable jusqu’au ${sfJourLong(vaut.jusquau)}` : `n’est plus valable depuis le ${sfJourLong(vaut.fini)}`)}
+      ${champ('Dépenses d’énergie estimées', depenses ? `${depenses} par an` : '', depenses && b.dpe_prix_energie ? `prix de l’énergie : ${esc(b.dpe_prix_energie)}` : '')}
+      ${champ('Origine', b.dpe_origine === 'dpe' ? 'Vérifié sur le DPE' : annonce ? 'L’annonce' : 'Votre saisie', b.dpe_origine === 'dpe' ? numero : ['à vérifier sur le DPE', numero].filter(Boolean).join(' · '))}
+    </div>
+    ${sfDpeLoiHtml(lettre, b.code_postal)}`);
+}
+
+// Le DPE d'un bien, là où il se saisit : le formulaire, sa section ouverte.
+function sfAllerDpe(bienId) {
+  sfnVersSection = 'logement';
+  editBien(bienId);
+}
+
 async function renderBienDetail(el) {
   const b = allBiens.find(x => x.id === currentBienId);
   if(!b) { navigate('biens'); return; }
@@ -6570,7 +7169,7 @@ async function renderBienDetail(el) {
       <div class="sff-titleline">
         <div class="sff-titleline__id">
           <h1 class="sff-h1">${esc(b.titre || 'Sans titre')}${sfBienDeTest(b)?' <span class="sf-pill sf-pill--test">Bien de test</span>':''}${sfBienCompte(b) ? '' : sfAide('Ses loyers, charges et locataires n’apparaissent qu’avec « Inclure les biens de test », dans Paramètres › Maintenance.', 'ce bien de test')}</h1>
-          <p class="sff-sub">${[b.ville, b.code_postal, b.type_bien, b.surface_m2 ? b.surface_m2+' m²' : null].filter(Boolean).map(esc).join(' · ')}</p>
+          <p class="sff-sub">${[b.ville, b.code_postal, b.type_bien, b.surface_m2 ? b.surface_m2+' m²' : null, sfDpeCourt(b)].filter(Boolean).map(esc).join(' · ')}</p>
         </div>
         <div class="sff-acts">
           ${b.ville ? `<button class="sf-btn sf-btn--secondary sf-btn--sm" onclick="bdVoirMarche(${escJs(b.ville)})">${sfAccIcon('pin',15)} Le marché à ${esc(b.ville)}</button>` : ''}
@@ -6679,6 +7278,8 @@ async function renderBienDetail(el) {
                 <div class="sff-f"><div class="sff-f__l">Surface</div><div class="sff-f__v">${ie(b.id,'surface_m2',b.surface_m2 ? b.surface_m2+' m²' : '','number',null,b.surface_m2||'')}</div></div>
                 <div class="sff-f"><div class="sff-f__l">Ville</div><div class="sff-f__v">${ie(b.id,'ville',b.ville,'text')}</div></div>
                 <div class="sff-f"><div class="sff-f__l">Code postal</div><div class="sff-f__v">${ie(b.id,'code_postal',b.code_postal,'text')}</div></div>
+                ${sfBiensV120() && !['Maison','Immeuble'].includes(b.type_bien) ? `<div class="sff-f"><div class="sff-f__l">Étage</div><div class="sff-f__v">${ie(b.id,'etage',sfEtageTexte(b.etage),'etage',null,b.etage === 0 ? 'RDC' : b.etage)}</div></div>` : ''}
+                ${sfBiensV120() ? `<div class="sff-f"><div class="sff-f__l">Adresse</div><div class="sff-f__v">${ie(b.id,'adresse',b.adresse,'text')}</div></div>` : ''}
                 <div class="sff-f sff-f--wide">
                   <div class="sff-f__l">Annonce d'origine</div>
                   <div class="sff-f__v">${b.lien_annonce
@@ -6688,6 +7289,8 @@ async function renderBienDetail(el) {
               </div>
             </div>
           </div>
+
+          ${sfDpeBlocHtml(b)}
 
           <div class="sff-block">
             <div class="sff-block__h">
@@ -16765,8 +17368,42 @@ function sfcChampGrilleHtml(c, g) {
   return `<div class="sf-field sfn-f${c.choix && c.choix.length > 3 || c.type === 'long' || c.type === 'texte' ? ' sfn-f--large' : ''}">
       ${etiquette}${esc(c.lab)}${c.type === 'euro' ? '<span class="sf-sr-only"> en euros</span>' : ''}${c.choix ? '</span>' : '</label>'}
       ${saisie}
+      ${c.k === 'dpe' ? '<p class="sf-hint" id="g-dpe-fiche" hidden></p>' : ''}
       <p class="sf-hint sf-hint--error" id="${id}-err" hidden></p>
     </div>`;
+}
+
+/* LA CLASSE ÉNERGIE, ENTRE LA VISITE ET LA FICHE (v=120, THO-11). La fiche fait foi :
+   c'est elle qui dit si le logement peut se louer. La visite rappelle ce que la fiche
+   en dit, et lui propose ce qu'elle a relevé. */
+function sfcDpeFiche() {
+  const el = document.getElementById('g-dpe-fiche'), id = document.getElementById('v-bien')?.value, b = id && allBiens.find(x => x.id === id);
+  if (!el) return;
+  const classe = b && sfBiensV120() ? sfDpeCourt(b) : '';
+  el.hidden = !classe;
+  el.textContent = classe ? `Sur la fiche : ${classe}${b.dpe_origine === 'dpe' ? ', vérifié sur le diagnostic' : b.dpe_origine === 'annonce' ? ', d’après l’annonce' : ''}.` : '';
+}
+
+/* Sans classe, la fiche reçoit celle de la visite, si on l'accepte. ⚠️ Une AUTRE classe
+   ne la remplace pas d'un geste : la date, le numéro et les dépenses déjà notés
+   décriraient un autre diagnostic. On mène alors à la fiche. Vérifiée sur le DPE,
+   elle ne se discute pas. */
+async function sfcProposerDpe(v) {
+  const lettre = sfGrilleNormaliser(v.grille)?.dpe, b = lettre && allBiens.find(x => x.id === v.bien_id);
+  if (!b || !sfBiensV120() || b.dpe_classe === lettre || b.dpe_origine === 'dpe') return;
+  if (b.dpe_classe || b.dpe_non_soumis) {
+    if (await sfConfirmer({ titre: 'Classe énergie', question: `Votre visite dit ${lettre}, la fiche dit ${b.dpe_classe || '« non soumis au DPE »'}.`,
+      detail: 'C’est la fiche qui compte pour la location et le loyer. Corrigez-la si vous avez vu le DPE.', ok: 'Corriger la fiche', annuler: 'Plus tard' })) sfAllerDpe(b.id);
+    return;
+  }
+  const loi = sfDpeLocationTexte(lettre, b.code_postal);
+  if (!(await sfConfirmer({ titre: 'Classe énergie', question: `Noter la classe ${lettre} sur la fiche du bien ?`, detail: loi ? esc(loi.fait) + '.' : '', ok: 'Noter la classe', annuler: 'Non' }))) return;
+  try {
+    const { error } = await db.from('biens').update({ dpe_classe: lettre }).eq('id', b.id).eq('user_id', currentUser.id);
+    if (error) throw error;
+    b.dpe_classe = lettre;
+    showNotif('Classe énergie notée sur la fiche');
+  } catch (e) { showNotif('La fiche n’a pas pu être mise à jour. Réessayez depuis la fiche.', true); }
 }
 
 // La grille telle qu'elle est saisie à l'écran, avant normalisation.
@@ -16899,6 +17536,7 @@ function sfcRenderSaisie(el, v, grilleDispo) {
   </div>`;
 
   refreshPhotosPreview();
+  sfcDpeFiche();
   const page = el.querySelector('.sfc');
   page.addEventListener('input', sfcSaisie);
   page.addEventListener('change', sfcSaisie);
@@ -16945,6 +17583,7 @@ function sfcSaisie(e) {
   sfcModifie = true;
   if (cible.id) sfnErreur(cible.id, '');
   if (cible.id === 'v-type') sfcMajType();
+  if (cible.id === 'v-bien') sfcDpeFiche();
 }
 
 function sfcMajType() {
@@ -17044,7 +17683,7 @@ async function saveVisite() {
   sfcEnvoi = true;
   // Le compte rendu de CET enregistrement : une navigation pendant l'envoi
   // en ouvrirait un autre, qu'on ne doit pas toucher.
-  const etat = sfcEtat;
+  const etat = sfcEtat, dpeAvant = etat.id ? sfGrilleNormaliser(sfcVisite?.grille)?.dpe : null;
   const btn = document.getElementById('v-enregistrer');
   try {
     document.querySelectorAll('.sfc .sf-hint--error:not([hidden])').forEach(e => sfnErreur(e.id.replace(/-err$/, ''), ''));
@@ -17095,7 +17734,10 @@ async function saveVisite() {
     // Enregistré, il s'ouvre en lecture ; « ← » ramène d'où l'on venait.
     // Sauf si l'on est parti entre-temps : on ne ramène personne de force.
     etat.mode = 'lecture';
-    if (currentPage === 'compte-rendu' && sfcEtat === etat) navigate('compte-rendu');
+    if (currentPage !== 'compte-rendu' || sfcEtat !== etat) return;
+    navigate('compte-rendu');
+    // Une classe déjà là avant cette modification ne se propose pas de nouveau.
+    if (payload.grille?.dpe && payload.grille.dpe !== dpeAvant) sfcProposerDpe(payload);
   } catch (error) {
     showNotif('Erreur : ' + error.message, true);
   } finally {

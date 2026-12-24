@@ -15,7 +15,8 @@
 
    CE QU'IL RAMASSE : l'adresse de la page et son lien canonique, son titre, ses
    h1, ses balises og:, tous ses blocs JSON-LD, le texte sélectionné, le texte de
-   la page, et l'ADRESSE des photos affichées (jamais les photos elles-mêmes).
+   la page, l'ADRESSE des photos affichées (jamais les photos elles-mêmes), et ce
+   qui parle d'énergie ou d'étage dans ses dessins et ses données.
 
    LES PHOTOS (v=115, THO-172). Une page d'annonce montre aussi les photos des
    annonces VOISINES : chacune part donc avec le lien qui l'entoure et sa place
@@ -23,6 +24,12 @@
    page n'en affiche souvent que quelques-unes : les galeries écrites dans ses
    données (listes d'adresses d'images) partent avec. De même le texte au-dessus
    de `main`, où certains portails mettent le prix.
+
+   LA CLASSE ÉNERGIE (v=120, THO-11). Elle est obligatoire dans une annonce, et
+   souvent DESSINÉE : sept lettres, dont une seule mise en valeur par sa taille ou
+   sa couleur. Le texte de la page ne dit pas laquelle. Partent donc chaque lettre
+   isolée avec ce que la page dit d'elle, les descriptions d'images et d'icônes, et
+   ce que ses données disent de l'énergie et de l'étage. app.js (sfPaquetDpe) décide.
 
    COMMENT ÇA VOYAGE : copié dans le PRESSE-PAPIER, toujours, puis remis
    directement à l'onglet Stonefolio qu'il vient d'ouvrir (postMessage), quand
@@ -54,12 +61,13 @@
 
   // À augmenter quand ce que ramasse le favori change : Stonefolio propose alors
   // de le réinstaller (SF_FAVORI_VERSION, app.js).
-  var VERSION = 3;
+  var VERSION = 4;
   var CIBLE = 'https://thomasguenon123-cloud.github.io/trackimmo/#envoyer-annonce';
   var ORIGINE = CIBLE.split('/').slice(0, 3).join('/');
   // Les limites de la lecture côté Stonefolio : inutile d'emporter plus.
   var MAX = 20000, MAX_BLOC = 60000, MAX_BLOCS = 20, MAX_PHOTOS = 40, MAX_TITRES = 60;
   var MAX_DONNEES = 3000000, MAX_NOEUDS = 200000, MAX_GALERIES = 12, MAX_GALERIES_TEXTE = 40000, MAX_HAUT = 4000;
+  var MAX_LETTRES = 90, MAX_MENTIONS = 30, MAX_DITS = 60, MAX_DITS_TEXTE = 12000;
   var ATTENTE = 15 * 60 * 1000;
   var COPIE_IMPOSSIBLE = "Le texte de l'annonce n'a pas pu être copié. Sélectionnez-le et copiez-le à la main (Ctrl+C), puis collez-le dans Stonefolio.";
 
@@ -172,6 +180,100 @@
     }).slice(0, MAX_GALERIES).map(function (x) { return { cle: x.cle, objets: x.objets, l: x.l }; });
   }
 
+  // Les mots de l'énergie, dans un texte, puis dans le nom d'une donnée (jamais « images » ni « pages »).
+  var ENERGIE = /[eé]nerg|\bdpe\b|\bges\b|climat|effet de serre|\bepc\b|greenhouse/i;
+  var DONNEE = /[eé]nerg|dpe|greenhouse|climat|\bepc|(?:^|[^a-z])ges(?![a-z])|floor|[eé]tage/i;
+
+  // Combien de titres précèdent cet élément : la même mesure que pour les photos.
+  function rangDe(e, titres) {
+    return Math.min(MAX_TITRES, titres.filter(function (h) { return h.compareDocumentPosition(e) & 4; }).length);
+  }
+
+  // Ce qu'un élément dit de lui-même : ses classes, ses aria-…, ses data-…, son titre.
+  function dits(e) {
+    return Array.prototype.slice.call(e.attributes || []).filter(function (a) { return /^(class|title|aria-.*|data-.*)$/.test(a.name); })
+      .map(function (a) { return a.name === 'class' ? a.value : a.name + '=' + a.value.replace(/\s+/g, '-'); }).join(' ');
+  }
+
+  /* Chaque lettre seule, de A à G, dans l'ordre de la page : les derniers libellés
+     d'énergie qui la précèdent, et `loin`, le nombre de textes qui l'en séparent ; ce
+     que dit le cadre qu'elle occupe seule (jusqu'au premier qui contient aussi une
+     autre lettre) ; sa taille, et si on la voit. */
+  function lettresDessinees() {
+    var marche = document.createTreeWalker(document.body, 4), titres = tous('h1,h2,h3,h4,h5,h6'), l = [], libelles = [], loin = 0, n;
+    while ((n = marche.nextNode()) && l.length < MAX_LETTRES) {
+      var t = n.nodeValue.trim(), e = n.parentElement;
+      if (!t || !e || /^(script|style|noscript|template|textarea|option)$/i.test(e.tagName)) continue;
+      loin++;
+      if (/^(?:[A-G]|A0|AO)$/.test(t)) { l.push({ e: e, l: t, libelle: libelles.join(' | '), loin: loin }); loin = 0; }
+      else if (t.length <= 160 && ENERGIE.test(t)) { libelles = libelles.concat(t.slice(0, 100)).slice(-3); loin = 0; }
+    }
+    return l.map(function (x, i) {
+      var cadre = x.e, dit = [];
+      for (var p = x.e, k = 0; p && p !== document.body && k < 6; p = p.parentElement, k++) {
+        if ((l[i - 1] && p.contains(l[i - 1].e)) || (l[i + 1] && p.contains(l[i + 1].e))) break;
+        cadre = p;
+        dit.push(dits(p));
+      }
+      var style = window.getComputedStyle(x.e);
+      return { l: x.l, libelle: x.libelle, loin: x.loin, rang: rangDe(x.e, titres), dit: dit.join(' ').replace(/\s+/g, ' ').trim().slice(0, 300),
+        h: cadre.offsetHeight || 0, w: cadre.offsetWidth || 0, t: parseFloat(style.fontSize) || 0, o: parseFloat(style.opacity),
+        vue: x.e.getClientRects().length > 0 && style.visibility !== 'hidden' };
+    });
+  }
+
+  // Une classe peut n'être dite que par une image ou une icône : « Classe énergie D », dpe-d.svg.
+  function mentionsEnergie() {
+    var titres = tous('h1,h2,h3,h4,h5,h6'), l = [];
+    tous('[aria-label],[alt],[title],img[src]').forEach(function (e) {
+      ['aria-label', 'alt', 'title', 'src'].forEach(function (a) {
+        var v = String(e.getAttribute(a) || '');
+        if (a === 'src') v = /^data:/.test(v) ? '' : sansParametres(v).split('/').pop();
+        if (v && l.length < MAX_MENTIONS && ENERGIE.test(a === 'src' ? v.replace(/[_-]/g, ' ') : v)) l.push({ m: court(v).slice(0, 160), image: a === 'src', rang: rangDe(e, titres) });
+      });
+    });
+    return l;
+  }
+
+  /* Ce que les données de la page disent de l'énergie et de l'étage. Chaque objet qui en
+     parle part avec les identifiants qui l'entourent : une annonce voisine a les siens.
+     Dans un script qui n'est pas du JSON, on ne prend que les couples « nom : valeur ». */
+  function donneesEnergie() {
+    var l = [], vus = 0, place = MAX_DITS_TEXTE;
+    function simple(v) { return typeof v === 'number' || typeof v === 'boolean' || (typeof v === 'string' && v.length <= 80); }
+    function noter(ids, c, libre) {
+      var poids = JSON.stringify(c).length + ids.join('').length;
+      if (l.length >= MAX_DITS || poids > place) return;
+      place -= poids;
+      l.push({ ids: ids, c: c, libre: libre });
+    }
+    tous('script[type="application/json"],script[type="application/ld+json"]').forEach(function (s) {
+      var t = String(s.textContent || '');
+      if (t.length > MAX_DONNEES || !DONNEE.test(t)) return;
+      var pile = [[[], essai(function () { return JSON.parse(t); }, null)]];
+      while (pile.length && vus++ < MAX_NOEUDS) {
+        var x = pile.pop(), ids = x[0], v = x[1];
+        if (!v || typeof v !== 'object') continue;
+        var cles = Object.keys(v);
+        if (!Array.isArray(v)) {
+          cles.forEach(function (k) { if (/id$|^ref(?:erence)?$/i.test(k) && simple(v[k]) && String(v[k]).length >= 5) ids = ids.concat(String(v[k]).slice(0, 60)).slice(-4); });
+          // { key: 'energy_rate', value: 'd' } : c'est une valeur qui nomme l'énergie, l'objet part entier.
+          var nomme = cles.length <= 12 && cles.some(function (k) { return typeof v[k] === 'string' && v[k].length <= 60 && DONNEE.test(v[k]); });
+          var c = {}, n = 0;
+          cles.forEach(function (k) { if (n < 20 && simple(v[k]) && (nomme || DONNEE.test(k))) { c[k.slice(0, 60)] = v[k]; n++; } });
+          if (n) noter(ids, c, false);
+        }
+        cles.forEach(function (k) { pile.push([ids, v[k]]); });
+      }
+    });
+    tous('script:not([src])').forEach(function (s) {
+      var t = String(s.textContent || ''), couple = /\\?"([\w.-]{2,60})\\?"\s*:\s*(?:\\?"([^"\\]{1,60})\\?"|(-?\d[\d.]*))/g, m;
+      if ((s.type && !/javascript|module/i.test(s.type)) || t.length > MAX_DONNEES || !DONNEE.test(t)) return;
+      while ((m = couple.exec(t)) && l.length < MAX_DITS) if (DONNEE.test(m[1])) { var o = {}; o[m[1]] = m[2] || Number(m[3]); noter([], o, true); }
+    });
+    return l;
+  }
+
   function ramasser() {
     var vu = essai(photosEtTitres, { titres: [], photos: [] });
     return {
@@ -187,6 +289,9 @@
       titres: vu.titres,
       galeries: essai(function () { return galeries(vu.photos); }, []),
       haut: essai(texteAuDessus, ''),
+      lettres: essai(lettresDessinees, []),
+      mentions: essai(mentionsEnergie, []),
+      donnees: essai(donneesEnergie, []),
       selection: essai(function () { return window.getSelection().toString().trim().slice(0, MAX); }, ''),
       texte: essai(texteCorps, '')
     };

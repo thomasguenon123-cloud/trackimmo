@@ -18,7 +18,7 @@ const lireFichier = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const ADRESSE = 'https://www.bienici.com/annonce/vente/chelles/maison/agence-10000001';
 const BIEN = { '@type': 'Accommodation', address: { addressLocality: 'Chelles', postalCode: '77500' }, numberOfRooms: 6, floorSize: { value: 118.4 } };
 const NOM = { '@type': 'Product', name: 'Achat maison 6 pièces 118 m², Chelles - 312 000 €' };
-const paquet = (o = {}) => ({ sf: 'annonce', favori: 3, adresse: ADRESSE + '?q=recherche#photos', canonique: ADRESSE, titre: NOM.name, h1: ['La clé API n\'est pas valide.'],
+const paquet = (o = {}) => ({ sf: 'annonce', favori: 4, adresse: ADRESSE + '?q=recherche#photos', canonique: ADRESSE, titre: NOM.name, h1: ['La clé API n\'est pas valide.'],
   og: {}, photos: [], selection: '', texte: '312 000 €\nCharges de copropriété : 940 € par an', ...o, jsonld: (o.jsonld || [NOM, BIEN]).map(b => typeof b === 'string' ? b : JSON.stringify(b)) });
 const app = () => { const c = charger(); c.showNotif = () => {}; return c; };
 const lu = (o, ctx = app()) => JSON.parse(JSON.stringify(ctx.sfPaquetLire(ctx.sfPaquetValide(paquet(o)))));
@@ -27,7 +27,9 @@ const VOISINES = '\nAnnonces similaires\nMaison 7 pièces 160 m²\nMeaux (77100)
 test('la vraie annonce de Thomas : dix champs, plus trois', () => {
   assert.deepEqual(lu(), { prix_affiche: 312000, surface_m2: 118.4, type_bien: 'T4+', ville: 'Chelles', code_postal: '77500',
     loyer_en_etat: null, charges_annuelles: 940, taxe_annuelle: null, frais_notaire: null, frais_agence: null, frais_agence_inclus: null, lien_annonce: ADRESSE, source: "Bien'ici",
-    titre: 'Maison 6 pièces 118 m², Chelles', balise: 'Veille' });
+    titre: 'Maison 6 pièces 118 m², Chelles', balise: 'Veille',
+    // Cette annonce ne disait rien de son DPE : rien ne s'invente (v=120, dpe-annonce.test.js).
+    dpe_classe: null, ges_classe: null, dpe_doute: null, dpe_date: null, dpe_numero: null, dpe_depense_min: null, dpe_depense_max: null, dpe_prix_energie: null, etage: null });
 });
 
 test('une annonce voisine n\'entre jamais dans la fiche', () => {

@@ -90,7 +90,10 @@ function pageAnnonce({ execCopie = true, presse = true, popup = true, copieParLa
   const zone = { style: {}, value: '', setAttribute() {}, select() {} };
   const document = {
     title: page.titre || '',
-    querySelectorAll: q => ({ h1: page.h1, 'h1,h2,h3,h4,h5,h6,img,[style*="background-image"]': page.photos, 'script[type="application/json"],script[type="application/ld+json"]': page.donnees, 'script[type="application/ld+json"]': page.jsonld, 'meta[property^="og:"]': page.og }[q] || []),
+    // Une page dessinée (`arbre`, voir PAGE_DPE) : ses textes dans l'ordre, ses titres, ses images.
+    createTreeWalker: page.arbre && (() => { const t = textes(page.arbre); return { nextNode: () => t.shift() || null }; }),
+    querySelectorAll: q => (page.arbre && (q === 'h1,h2,h3,h4,h5,h6' || q === '[aria-label],[alt],[title],img[src]') ? elements(page.arbre).filter(e => q[0] === 'h' ? /^H\d$/.test(e.tagName) : ['aria-label', 'alt', 'title', 'src'].some(a => e.getAttribute(a)))
+      : q === 'script:not([src])' ? page.scripts || [] : { h1: page.h1, 'h1,h2,h3,h4,h5,h6,img,[style*="background-image"]': page.photos, 'script[type="application/json"],script[type="application/ld+json"]': page.donnees, 'script[type="application/ld+json"]': page.jsonld, 'meta[property^="og:"]': page.og }[q] || []),
     querySelector: q => (q === 'main' ? (page.main === null ? null : { innerText: page.main ?? 'Appartement 45 m² à Lyon, 168 000 €' })
       : q === 'article' && page.article ? { innerText: page.article }
       : q === 'link[rel="canonical"]' && page.canonique ? { href: page.canonique } : null),
@@ -110,7 +113,7 @@ function pageAnnonce({ execCopie = true, presse = true, popup = true, copieParLa
   const window = {
     location: { href: page.adresse || 'https://www.pap.fr/annonces/r445566778' },
     setTimeout: () => 0,
-    getComputedStyle: e => ({ backgroundImage: e.fond || 'none' }),
+    getComputedStyle: e => ({ backgroundImage: e.fond || 'none', fontSize: (e.t || 14) + 'px', opacity: String(e.o ?? 1), visibility: e.cache || 'visible' }),
     getSelection: () => ({ toString: () => page.selection || '' }),
     open(url) { etat.journal.push('open'); if (!popup) return null; etat.ouvertures.push(url); etat.active = false; return onglet; },
     alert: m => etat.messages.push(m),
@@ -124,6 +127,21 @@ function pageAnnonce({ execCopie = true, presse = true, popup = true, copieParLa
   } } } : {};
   return { etat, capture, bulle, contexte: vm.createContext({ window, document, navigator, Promise, Error, String, JSON }) };
 }
+/* Un petit arbre de page : E(balise, attributs, enfants, mesures). Juste ce que le
+   favori en lit : l'ordre, qui contient qui, les attributs, les tailles. */
+let numero = 0;
+function E(balise, attributs = {}, enfants = [], mesures = {}) {
+  const e = { tagName: balise.toUpperCase(), attributes: Object.entries(attributs).map(([name, value]) => ({ name, value })), parentElement: null, offsetHeight: 20, offsetWidth: 100, vu: true, ...mesures,
+    getAttribute: a => attributs[a] ?? null, getClientRects: () => (e.vu ? [{}] : []) };
+  e.enfants = [].concat(enfants).map(x => { if (typeof x === 'string') return { nodeValue: x, parentElement: e }; x.parentElement = e; return x; });
+  e.contains = x => { for (let y = x; y; y = y.parentElement) if (y === e) return true; return false; };
+  e.compareDocumentPosition = x => { const l = elements(racine(e)); return l.indexOf(x) > l.indexOf(e) ? 4 : 2; };
+  return e;
+}
+const racine = e => { while (e.parentElement) e = e.parentElement; return e; };
+const elements = e => [e, ...e.enfants.filter(x => x.tagName).flatMap(elements)];
+const textes = e => e.enfants.flatMap(x => (x.tagName ? textes(x) : [x]));
+
 async function lancer(options) {
   const p = pageAnnonce(options);
   vm.runInContext(lecteur, p.contexte, { filename: 'envoyer-a-stonefolio.js' });
@@ -249,6 +267,57 @@ test('le texte au-dessus de `main` part à part : certains portails y mettent le
   const p = relire((await lancer({ page: { main: 'Description\nMaison de plain-pied', corps: 'Accueil\n248 640 €\n\nDescription\nMaison de plain-pied\nMentions' } })).etat.collable);
   assert.deepEqual([p.haut, p.texte], ['Accueil\n248 640 €', 'Description\nMaison de plain-pied']);
   assert.equal(relire((await lancer({ page: { main: null, corps: 'Tout' } })).etat.collable).haut, '', 'sans `main`, tout est déjà dans le texte');
+});
+
+/* ─── LA CLASSE ÉNERGIE (v=120, THO-11) ───────────────────────────────────
+   Le texte d'une échelle ne dit pas la bonne lettre. Le favori emporte ce qui la
+   distingue, sans conclure : app.js décide (dpe-annonce.test.js). La page est
+   calquée sur une vraie, Bien'ici, échelle ouverte (24/12). */
+const barre = (l, active) => E('div', { class: 'dpe-line' + (active ? ' active' : '') }, [
+  ...(active ? [E('div', { class: 'dpe-line__detail' }, ['(énergie primaire)', E('span', {}, ['217']), 'kWh/m2.an'])] : []),
+  E('div', { class: 'dpe-line__classification', style: 'background:red' }, [E('span', {}, [l], { t: active ? 45 : 24 })])], { offsetHeight: active ? 50 : 29 });
+const PAGE_DPE = () => E('body', {}, [E('h1', {}, ['Appartement 3 pièces']), E('p', {}, ['RER A à 5 minutes']), E('script', {}, ['Classe énergie D']),
+  E('section', {}, [E('h2', {}, ['Diagnostics']), E('p', {}, ['Performance énergétique']), E('div', { class: 'dpe' }, 'ABCDEFG'.split('').map(l => barre(l, l === 'D')))]),
+  E('img', { alt: 'Classe climat B', src: 'https://x/i/ges_b.svg?v=2' }), E('img', { alt: 'Plan', src: 'https://x/images/plan.png' }), E('img', { alt: '', src: 'data:image/png;base64,dpe' }),
+  E('h2', {}, ['Annonces similaires']), E('p', {}, ['DPE']), E('b', { 'data-note': 'x y' }, ['G'], { vu: false })]);
+
+test('la classe énergie dessinée : chaque lettre part avec ce qui la distingue', async () => {
+  const { lettres, mentions } = relire((await lancer({ page: { arbre: PAGE_DPE() } })).etat.collable);
+  assert.equal(lettres.map(x => x.l).join(''), 'ABCDEFGG', 'ni « RER A », ni ce qu\'un script écrit');
+  const d = lettres[3], c = lettres[2];
+  assert.deepEqual([d.dit, d.h, d.t, d.rang, d.vue], ['dpe-line__classification dpe-line active', 50, 45, 2, true]);
+  assert.deepEqual([c.dit, c.h, c.t], ['dpe-line__classification dpe-line', 29, 24], 'le cadre s\'arrête avant l\'échelle entière');
+  assert.match(c.libelle, /Performance énergétique$/);
+  assert.match(d.libelle, /Performance énergétique \| \(énergie primaire\)$/, 'les derniers libellés, pas seulement le dernier');
+  assert.deepEqual([c.loin, d.loin], [1, 3], 'combien de textes séparent la lettre de son libellé, ou de la précédente');
+  // La voisine part aussi, avec son rang : c'est Stonefolio qui l'écarte.
+  assert.deepEqual([lettres[7].rang, lettres[7].vue, lettres[7].dit], [3, false, 'data-note=x-y']);
+  assert.deepEqual(mentions, [{ m: 'Classe climat B', image: false, rang: 2 }, { m: 'ges_b.svg', image: true, rang: 2 }], 'le nom du fichier seulement, jamais l\'adresse ; ni « images », ni une image en ligne');
+});
+
+test('ce que les données de la page disent de l\'énergie et de l\'étage, avec leur annonce', async () => {
+  const donnees = [{ textContent: '{ illisible dpe' }, { textContent: JSON.stringify({ ad: { list_id: 1000000002, subject: 'Maison', price: [248640], attributes: [{ key: 'energy_rate', value: 'd', key_label: 'Classe énergie' }, { key: 'square', value: '124' }, { key: 'floor_number', value: '2' }] },
+    images: { pages: 3 }, proches: [{ list_id: 2000000001, energyClass: 'G' }] }) }];
+  const scripts = [{ textContent: 'window.__X = {"dpeClasse":"E","images":12,\\"energyValue\\":\\"436\\",ges:1}' }, { type: 'text/template', textContent: '"dpe":"A"' }];
+  const p = relire((await lancer({ page: { ...PAGE, donnees, scripts } })).etat.collable);
+  const cle = x => JSON.stringify([x.ids, x.c, x.libre]);
+  assert.deepEqual(p.donnees.map(cle).sort(), [
+    { ids: ['1000000002'], c: { key: 'energy_rate', value: 'd', key_label: 'Classe énergie' }, libre: false },
+    { ids: ['1000000002'], c: { key: 'floor_number', value: '2' }, libre: false },
+    { ids: ['2000000001'], c: { energyClass: 'G' }, libre: false },
+    { ids: [], c: { dpeClasse: 'E' }, libre: true }, { ids: [], c: { energyValue: '436' }, libre: true }].map(cle).sort(), 'ni le prix, ni les images, ni un gabarit');
+  // Démesurées, elles restent bornées.
+  const enorme = JSON.stringify(Array.from({ length: 3000 }, (_, i) => ({ id: 100000 + i, dpe: 'x'.repeat(70) })));
+  const q = relire((await lancer({ page: { ...PAGE, donnees: [{ textContent: enorme }] } })).etat.collable);
+  assert.ok(q.donnees.length <= 60 && JSON.stringify(q.donnees).length < 16000, `${q.donnees.length} objets`);
+});
+
+test('une page qui refuse une lecture n\'empêche pas les autres', async () => {
+  const arbre = PAGE_DPE();
+  arbre.enfants[0].compareDocumentPosition = () => { throw new Error('interdit'); };
+  const p = relire((await lancer({ page: { ...PAGE, arbre } })).etat.collable);
+  assert.deepEqual([p.lettres, p.mentions], [[], []]);
+  assert.equal(p.texte, ANNONCE, 'l\'annonce part quand même');
 });
 
 test('sans `main`, le texte est celui de la page, jamais celui du premier article', async () => {

@@ -25,19 +25,22 @@ function pieger(v, cle) {
 }
 
 export function jeu({ admin = false, piege = false } = {}) {
-  // La base d'après la migration de la v=114 (type « Maison », frais d'agence compris ou non)
-  // et celle du prêt réel (v=109).
-  const u = { user_id: 'u1', is_test: false, frais_agence_inclus: null, date_premiere_echeance: null, created_at: '2026-09-01T10:00:00Z', updated_at: '2026-11-20T10:00:00Z' };
+  // La base d'après la migration de la v=114 (type « Maison », frais d'agence compris ou non),
+  // celle du prêt réel (v=109) et celle du DPE (v=120).
+  const DPE = { etage: null, dpe_classe: null, ges_classe: null, dpe_date: null, dpe_numero: null, dpe_depense_min: null, dpe_depense_max: null, dpe_prix_energie: null, dpe_origine: null, dpe_non_soumis: null, adresse: null };
+  const u = { user_id: 'u1', is_test: false, frais_agence_inclus: null, date_premiere_echeance: null, ...DPE, created_at: '2026-09-01T10:00:00Z', updated_at: '2026-11-20T10:00:00Z' };
   const biens = [
     { ...F.IMMEUBLE, ...u, surface: 120, type_bien: 'Immeuble', date_premiere_echeance: '2026-01-05' },
-    { ...F.T3_LYON, ...u, surface: 68, type_bien: 'T3' },
-    { ...F.T4_PARIS, ...u, mode_detention: 'propre', surface: 95, type_bien: 'T4' },
-    { ...F.EN_PROSPECTION, ...u, surface: 41, type_bien: 'T2', fiscalite: { loyer_meuble: 1250, mobilier: 6000 } },
+    { ...F.T3_LYON, ...u, surface: 68, type_bien: 'T3', etage: 2, dpe_classe: 'D', ges_classe: 'B', dpe_date: '2023-06-11', dpe_numero: '2369E0000000A', dpe_depense_min: 970, dpe_depense_max: 1380, dpe_prix_energie: '2021', dpe_origine: 'dpe' },
+    { ...F.T4_PARIS, ...u, mode_detention: 'propre', surface: 95, type_bien: 'T4', dpe_non_soumis: true },
+    { ...F.EN_PROSPECTION, ...u, surface: 41, type_bien: 'T2', fiscalite: { loyer_meuble: 1250, mobilier: 6000 }, etage: 0, dpe_classe: 'F', ges_classe: 'C', dpe_date: '2025-05-30', dpe_depense_min: 1020, dpe_depense_max: 1430, dpe_prix_energie: '30 mai 2025', dpe_origine: 'annonce' },
     { ...u, id: 'bien-long', statut: '1ère offre - Envoyée', mode_detention: 'propre', type_bien: 'T2', surface: 42,
       titre: 'T2 lumineux avec balcon, proche du métro Croix-Rousse, idéal premier investissement',
       ville: 'Lyon', code_postal: '69004', prix_affiche: 160000, frais_notaire: 11200, frais_agence: 5000, travaux: 3800,
       loyer_en_etat: 700, charges_locataire_etat: 50, charge_copro: 100, assurance_logement: 15, taxe_fonciere: 70,
-      mensualite_credit: 900, duree_credit_ans: 20, notes: 'Visite prévue samedi.' },
+      mensualite_credit: 900, duree_credit_ans: 20, notes: 'Visite prévue samedi.',
+      // Un DPE périmé, d'avant la réforme, dans une classe qu'on ne peut plus louer.
+      etage: 4, dpe_classe: 'G', dpe_date: '2020-03-02', dpe_depense_min: 2310, dpe_depense_max: 3160 },
   ];
   const tables = {
     biens,

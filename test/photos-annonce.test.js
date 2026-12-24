@@ -21,7 +21,7 @@ const IMG = 'https://img.leboncoin.fr/api/v1/lbcpb1/images/';
 const large = n => `${IMG}${n}.jpg?rule=ad-large`, vue = n => `${IMG}${n}.jpg?rule=classified`;
 const photo = (u, o = {}) => ({ u, grande: '', lien: '', rang: 0, alt: '', l: 800, ...o });
 // La page de Leboncoin, d'après les captures : 3 photos montrées sur 12, puis deux blocs d'annonces voisines.
-const page = (o = {}) => ({ sf: 'annonce', favori: 3, adresse: LBC + '1000000001', canonique: '', titre: 'Maison 5 pièces 124 m²', h1: [], og: {}, jsonld: [], selection: '',
+const page = (o = {}) => ({ sf: 'annonce', favori: 4, adresse: LBC + '1000000001', canonique: '', titre: 'Maison 5 pièces 124 m²', h1: [], og: {}, jsonld: [], selection: '',
   texte: 'Maison 5 pièces 124 m²\n248 640 €', titres: ['Maison 5 pièces 124 m²', 'Description', 'Les annonces de ce pro'],
   photos: [photo(vue(1)), photo(vue(2)), photo(vue(3)), photo(vue(91), { rang: 3, lien: LBC + '1000000091' }), photo(vue(92), { rang: 3, lien: LBC + '1000000092' })],
   galeries: [], ...o });

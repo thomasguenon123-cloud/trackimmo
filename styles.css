@@ -2120,6 +2120,29 @@ html, body{ overflow-x:clip; }
   margin-bottom:var(--sf-space-5); }
 .sff-msg svg{ flex-shrink:0; margin-top:1px; color:var(--sf-text-3); }
 
+/* ═══ LE DPE (v=120, THO-11) ═══
+   La lettre dans une pastille neutre : pas de teinte d'étiquette énergie, un seul
+   vert lumineux est réservé aux valeurs positives. Ce que la loi en fait se lit
+   dessous, avec sa source : un trait d'alerte quand elle fixe une date, et le mot
+   « interdite », jamais la couleur seule. */
+.sf-dpe__l{ display:inline-flex; align-items:center; justify-content:center; min-width:36px; height:36px;
+  border:var(--sf-border-width) solid var(--sf-border-strong); border-radius:var(--sf-radius-sm); background:var(--sf-surface-2);
+  font-family:var(--sf-font-display); font-weight:var(--sf-weight-semibold); color:var(--sf-text); }
+.sf-dpe__c{ display:inline-flex; align-items:center; gap:var(--sf-space-4); margin-right:var(--sf-space-6); }
+.sf-dpe__s{ display:block; margin-top:var(--sf-space-2); font-size:var(--sf-font-body-sm); color:var(--sf-text-2); line-height:var(--sf-lh-normal); }
+.sf-dpe-loi{ display:grid; grid-template-columns:minmax(0,1fr); gap:var(--sf-space-3) var(--sf-space-4); align-items:center;
+  margin-top:var(--sf-space-6); padding:var(--sf-space-5) var(--sf-space-6);
+  background:var(--sf-surface-2); border-left:3px solid var(--sf-border-strong); border-radius:var(--sf-radius-sm);
+  font-size:var(--sf-font-body-sm); color:var(--sf-text-2); line-height:var(--sf-lh-normal); }
+.sf-dpe-loi p{ margin:0; }
+.sf-dpe-loi b{ color:var(--sf-text); font-weight:var(--sf-weight-semibold); }
+.sf-dpe-loi--date{ grid-template-columns:auto minmax(0,1fr); border-left-color:var(--sf-alert); }
+.sf-dpe-loi--date svg{ color:var(--sf-alert); }
+.sf-dpe-loi--date .sf-source{ grid-column:2; }
+.sf-dpe-loi a{ color:var(--sf-text); text-decoration:underline; text-underline-offset:2px; }
+#f-dpe-loi:empty{ display:none; }
+#f-dpe-loi .sf-dpe-loi{ margin-top:0; }
+
 /* ── Lignes chiffrees ─────────────────────────────────────────────────────────
    MONTANTS ALIGNES A DROITE (arbitrage de Thomas, 05/08/2026) : sur une
    colonne d'argent, c'est l'unite qui doit s'aligner.

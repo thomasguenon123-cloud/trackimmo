@@ -25,7 +25,7 @@ const SRC = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
 const ESPACE_FINE = ' ';
 
 const NOMBRES = ['f-surface', 'f-prix', 'f-loyer', 'f-mensualite', 'f-duree', 'f-copro', 'f-assurance',
-  'f-taxe', 'f-notaire', 'f-travaux', 'f-agence', 'f-sci', 'f-charges-loc', 'f-loyer-travaux', 'f-charges-travaux'];
+  'f-taxe', 'f-notaire', 'f-travaux', 'f-agence', 'f-sci', 'f-charges-loc', 'f-loyer-travaux', 'f-charges-travaux', 'f-dpe-min', 'f-dpe-max'];
 
 /* Un DOM de formulaire : juste ce que getFormData, la validation et
    l'enregistrement lisent. */
