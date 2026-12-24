@@ -250,7 +250,9 @@ transcription.
   iOS, qui n'aura que lui). **Copier, PUIS ouvrir**, pendant le geste : dès que
   le nouvel onglet s'ouvre, le navigateur refuse la copie. Le message reçu est
   HOSTILE : seulement l'onglet qui nous a ouverts, dont l'origine est celle de
-  l'adresse annoncée ; types et tailles bornés. Changer ce que RAMASSE le
+  l'adresse annoncée ; types et tailles bornés. Depuis la version 4
+  (v=120), il emporte aussi la classe énergie DESSINÉE (chaque lettre isolée et ce qui la
+  distingue) et ce que les données de la page disent de l'énergie. Changer ce que RAMASSE le
   favori : augmenter `VERSION` (lecteur) et `SF_FAVORI_VERSION` (app.js),
   l'écran propose alors de le réinstaller — et le dire à Thomas. Rien ne part
   sur le réseau, une annonce à la fois (CPI L342-3 : pas d'aspiration côté
@@ -285,10 +287,25 @@ transcription.
   elle porte deux photos montrées et aucune voisine. Dans le doute, une photo de
   moins. Vingt au plus, et seulement si la fiche n'en a pas. Le relais dit son nom et
   n'imite pas un navigateur ; trois refus d'affilée : on arrête, sans insister. Le
-  favori (version 3) dit d'où vient chaque photo, `sfPaquetPhotos()` trie : un réglage
+  favori (depuis sa version 3) dit d'où vient chaque photo, `sfPaquetPhotos()` trie : un réglage
   du tri ne demande pas de le réinstaller. Prouvé sur Bien'ici et Leboncoin (24/12,
   23 photos sur 23) ; les autres portails restent à essayer. Garde : `photos-annonce.test.js`,
   `fonctions-serveur.test.js`, et à l'écran `banc/photos.mjs`.
+- **DPE d'un bien** (v=120, THO-11, décisions du 24/12) : la classe énergie décide de la
+  location et de la hausse du loyer. **Jamais une classe devinée** : dans le doute, rien,
+  et on le dit. Une classe lue dans une annonce est « l'annonce, à vérifier » : elle
+  renseigne, elle n'autorise rien. « Vérifié sur le DPE » exige la classe, la date ET le
+  numéro ADEME, à l'écran comme en base. « Non soumis » est une réponse, pas un manque.
+  Un DPE est un tout : ce que dit l'annonce ne complète pas une autre classe. La règle de
+  location se dit dès la prospection, avec sa source et le jour où elle a été relue.
+  ⚠️ **Les règles vivent dans `SF_DPE` et nulle part ailleurs** : la loi de 1989 (art. 6 et
+  17-1), et un calendrier à part pour cinq départements d'outre-mer. Un assouplissement
+  est au Parlement au 24/12/2026 (THO-177) : ne pas le devancer, relire dès sa
+  promulgation. « A0 » (01/01/2027) est une mention sur l'étiquette d'un logement classé
+  A, pas une classe. Pas de couleurs d'étiquette énergie (charte). La visite propose sa
+  classe à la fiche, elle ne la remplace jamais d'un geste. Tant que
+  `MIGRATION-DPE-ET-REVISION.sql` n'est pas joué (`sfBiensV120()`), rien ne se propose ni ne
+  s'envoie. Garde : `dpe.test.js`, `dpe-annonce.test.js`, et `banc/dpe.mjs`.
 - **Frais de notaire et d'agence** (v=114, demande du 23/12) : ceux de l'annonce
   remplissent la fiche. Un prix affiché par une agence COMPREND ses honoraires :
   `biens.frais_agence_inclus` (vrai : lus, jamais ajoutés ; faux ou vide : en plus,
@@ -588,6 +605,13 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 | Ville du bien dans un texte · son quartier ôté · page de résultats · lien gardé | `sfAnnonceLieu()` · `sfAnnonceSansQuartier()`, puis `sfnGeoVerifierVille()` · `sfPaquetEstListe()` · `sfPaquetLien()` |
 | Séparer le bien des annonces voisines · écarter un montant invraisemblable | `sfAnnonceSansVoisines()` · `sfAnnonceVraisemblable()` |
 | Frais de notaire et d'agence d'une annonce · nom du bien (maison ou non) | `sfAnnonceFrais()` · `sfAnnonceNom()` |
+| Règles du DPE (location, gel du loyer, validité, format du numéro, sources) | `SF_DPE` — jamais une date ni une classe recopiée · zone d'un code postal : `sfDpeZone()` |
+| À partir de quand une classe ne se loue plus · la ligne de loi et sa source · validité d'un DPE | `sfDpeLocation()`, `sfDpeLocationTexte()` · `sfDpeLoiHtml()` · `sfDpeValidite()` |
+| DPE saisi dans la fiche → ses colonnes · ce qui empêche de l'enregistrer · y mener | `sfnDpe()` · `sfnDpeErreurs()` · `sfAllerDpe()` |
+| Classe énergie d'une annonce : texte · lettre dessinée, images, données de la page · tout réuni | `sfDpeIndices()`, `sfDpeConclure()` · `sfDpeDessinee()`, `sfDpeMarquee()`, `sfDpeDonnees()` · `sfPaquetDpe()` |
+| Date, numéro et dépenses d'un DPE · étage, dans une annonce · étage saisi et affiché | `sfAnnonceDpeDetail()` · `sfAnnonceEtage()` · `sfLireEtage()`, `sfEtageTexte()` |
+| Une colonne de `biens` existe-t-elle déjà en base ? | `sfBiensColonne()`, `sfVerifierBiensColonne()` — `sfBiensV114()`, `sfBiensV120()` |
+| Texte sans accents, majuscules et signes gardés · date française → ISO · ISO → « 1er janvier 2028 » | `sfSansAccents()` · `sfDateFrancaise()` · `sfJourLong()` |
 | Coût d'un bien, frais compris · frais d'agence qui s'ajoutent au prix | `mfMontantAcquisition()`, seule addition · `sfFraisAgenceEnPlus()` |
 | Frais de notaire estimés · sont-ils une estimation ? | `sfNotaireCalcule()` · `sfNotaireAuto()` |
 | Source d'une annonce d'après son lien | `sfSourceDepuisLien()` (`SF_SOURCES_DOMAINES` ⊂ `TI_BIENS.SOURCES`) |
@@ -854,6 +878,16 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
   iPhone (`isMobile: true`) reproduit le dézoom de Safari : mesurer
   `scrollWidth` en NEUTRALISANT le filet `overflow-x:clip`, sinon il masque
   le débordement qu'on cherche. Données longues (titre de 76 caractères).
+- **`tiNormTexte()` efface tout ce qui n'est ni lettre ni chiffre** : « -1 » y devient « 1 »
+  (étage), et la casse se perd. Pour garder signes et majuscules : `sfSansAccents()` (v=120).
+- **Assembler des textes APRÈS avoir coupé les voisines** (v=120, trouvé au banc) : le prix
+  du titre, posé devant le menu, faisait prendre son « Annonces similaires » pour le début
+  des annonces voisines ; tout le reste de la page disparaissait.
+- **« NS » sur Bien'ici veut dire « Non soumis »**, même pour une maison de 76 m² dont le DPE
+  est daté : c'est la parole de l'annonceur. Et une vraie annonce dit « classe F » avec
+  « 1 kWh » : la lettre ne se déduit jamais des kWh (relevé du 24/12).
+- **Une fiche officielle peut se tromper** : F2042 (service-public) donne « A à E » outre-mer
+  pour 2028-2030, la loi dit « A à F ». Remonter à l'article, puis citer l'article.
 - **Dans un motif, `\s` traverse les lignes** : « Lagny-sur-Marne 77400 » suivi, à
   la ligne, de « Frais de notaire » donnait la ville « Frais » (v=113). Sur le
   texte d'une page, écrire l'espace attendue, pas `\s`.
@@ -896,7 +930,7 @@ erreurs, CSP, écran vide, débordement), le même avec `--piege` (injections), 
 visible, sur les fausses annonces de `banc/annonces.mjs`) et `node banc/photos.mjs`
 (les photos de l'annonce, à l'écran, trois largeurs) et `node banc/pret.mjs` (la date du
 prêt tapée au clavier, de la déclaration à la fiche et retour) et `node banc/dates-locataire.mjs` (les quatre
-dates d'un départ, tapées). Une page ajoutée à
+dates d'un départ, tapées) et `node banc/dpe.mjs` (de la fiche vide au DPE vérifié). Une page ajoutée à
 `navigate()` s'ajoute au banc (garde `verification.test.js`). Un portail qui
 trompe la lecture devient un cas de `annonces.mjs` AVANT d'être corrigé. Le
 workflow « Vérification » lance tout, avec `scripts/verifier.mjs`, sur chaque

@@ -3981,7 +3981,7 @@ const SFN_SECTIONS = [
   { id: 'logement', titre: 'Logement et DPE', v120: true, champs: [
     { k: 'adresse',          id: 'f-adresse', aide: 'Le numéro et la rue, avec le bâtiment ou l’appartement s’il y en a.' },
     { k: 'etage',            id: 'f-etage' },
-    { k: 'dpe_classe',       id: 'f-dpe', aide: 'La lettre du diagnostic de performance énergétique (DPE), obligatoire dans une annonce. Peu de logements n’y sont pas soumis : un logement indépendant de moins de 50 m², un monument historique, ou, en location, un logement occupé moins de quatre mois par an.' },
+    { k: 'dpe_classe',       id: 'f-dpe', aide: 'La lettre du diagnostic de performance énergétique (DPE), obligatoire dans une annonce. Si une attestation de l’ADEME remplace son étiquette, c’est la classe de l’attestation qui compte. Peu de logements n’y sont pas soumis : un logement indépendant de moins de 50 m², un monument historique, ou, en location, un logement occupé moins de quatre mois par an.' },
     { k: 'ges_classe',       id: 'f-ges', aide: 'La seconde lettre du DPE, celle des émissions de gaz à effet de serre (GES).' },
     { k: 'dpe_date',         id: 'f-dpe-date', aide: 'Le jour où il a été établi. Un DPE vaut dix ans ; ceux d’avant le 1er juillet 2021 ne valent plus.' },
     { k: 'dpe_numero',       id: 'f-dpe-numero', aide: 'Treize caractères, en haut de la première page du DPE. Sans ce numéro, le DPE n’est pas valable.' },

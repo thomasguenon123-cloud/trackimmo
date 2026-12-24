@@ -276,7 +276,7 @@ test('le texte au-dessus de `main` part à part : certains portails y mettent le
 const barre = (l, active) => E('div', { class: 'dpe-line' + (active ? ' active' : '') }, [
   ...(active ? [E('div', { class: 'dpe-line__detail' }, ['(énergie primaire)', E('span', {}, ['217']), 'kWh/m2.an'])] : []),
   E('div', { class: 'dpe-line__classification', style: 'background:red' }, [E('span', {}, [l], { t: active ? 45 : 24 })])], { offsetHeight: active ? 50 : 29 });
-const PAGE_DPE = () => E('body', {}, [E('h1', {}, ['Appartement 3 pièces']), E('p', {}, ['RER A à 5 minutes']), E('script', {}, ['Classe énergie D']),
+const PAGE_DPE = () => E('body', {}, [E('h1', {}, ['Appartement 3 pièces']), E('p', {}, ['RER A à 5 minutes']), E('script', {}, ['Classe énergie']), E('script', {}, ['D']),
   E('section', {}, [E('h2', {}, ['Diagnostics']), E('p', {}, ['Performance énergétique']), E('div', { class: 'dpe' }, 'ABCDEFG'.split('').map(l => barre(l, l === 'D')))]),
   E('img', { alt: 'Classe climat B', src: 'https://x/i/ges_b.svg?v=2' }), E('img', { alt: 'Plan', src: 'https://x/images/plan.png' }), E('img', { alt: '', src: 'data:image/png;base64,dpe' }),
   E('h2', {}, ['Annonces similaires']), E('p', {}, ['DPE']), E('b', { 'data-note': 'x y' }, ['G'], { vu: false })]);
