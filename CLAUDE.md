@@ -407,6 +407,21 @@ transcription.
   valeur inchangée ne part pas, une saisie illisible se dit sous son champ.
   Un bien via une SCI : état vide qui mène à l'onglet SCI. Garde :
   `comparateur-fiscal.test.js`.
+- **Prêt réel et intérêts déclarés** (v=109, refait en v=117, THO-168) : le prêt
+  réel d'un bien EST sa simulation retenue, située dans le temps par la date de sa
+  première échéance (`biens.date_premiere_echeance`), son seul champ propre. La
+  déclaration **déduit ce qu'elle sait et dit ce qu'elle ne sait pas, jamais une
+  estimation** : sans date, sans simulation retenue ou incomplète, ou prêts non lus,
+  la ligne 250 dit « Non disponible », le résultat dit « hors intérêts d'emprunt »,
+  et un bouton mène là où l'on répond (`sfAllerPret`, « Réessayer »). Un prêt à taux
+  zéro ne demande rien. Des intérêts **saisis en charge** (« Intérêts emprunt », même
+  ligne 250) remplacent le calcul, ils ne s'y ajoutent pas. Seules les échéances déjà
+  passées comptent, comme les loyers encaissés ; la fiche, elle, montre l'année
+  entière et le dit. Une seule addition, `mfBilanFeedCompute()`, sert l'écran, les deux
+  exports et le bilan d'une SCI à l'IR (à l'IS : rien, comme en v=109). Assurance
+  emprunteur et frais d'emprunt : même ligne, pas encore comptés, le « ? » le dit.
+  Garde : `pret-reel-2044.test.js`, `pret-reel-ecran.test.js`, et au clavier
+  `banc/pret.mjs`.
 - **Choix segmenté** : `.sf-choix` (components.css) — des boutons
   `aria-pressed` pour quelques valeurs visibles ; toucher le choix retenu le
   retire. Le choix retenu se dit par la bordure, le fond ET une pastille.
@@ -575,6 +590,10 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 | Ce qu'un bien rapporte après impôt, régime par régime | `sfFiscalCalcul()` · ce que la fiche lui dit : `sfFiscalEntree()` · valeur d'un champ : `sfFiscalValeur()` |
 | Crédit du comparateur (intérêts de la 1re année, assurance) | `sfFiscalCredit()` · intérêts d'une année : `sfInteretsAnnee()` · capital d'une mensualité : `sfCapitalDepuisMensualite()` |
 | Ce que la fiche garde pour le comparateur (`biens.fiscalite`) · ses envois | `sfFiscalNormaliser()` · `sfFiscalEnFile()` |
+| Prêt réel d'un bien (fiche et déclaration) · amortissement · intérêts d'une année civile | `sfPretReel()` · `sfPretAmortissement()` · `sfPretInteretsAnnee()` |
+| Intérêts d'emprunt d'un bien sur un exercice : saisis, calculés ou inconnus | `mfInteretsBien()`, additionnés par `mfBilanFeedCompute()` seulement · prêts lus à chaque ouverture : `mfLirePrets()` |
+| Date de première échéance : la saisir · est-elle plausible ? · y mener | `sfPretSaisirEcheance()` · `sfPretDateValide()` · `sfAllerPret()` |
+| Redessiner l'onglet Performance après coup | `mfRedessinerPerformance()` — `mf-content` est aussi le conteneur de la page Locataires |
 | Ligne d'une simulation (liste et Plan de financement de la fiche) | `sfsLigneHtml()` · simulation retenue d'un bien : `sfsCreditRetenu()` |
 | Boutons pour créer une simulation (page, état vide, fiche) | `sfsBoutonsCreer(bienId)` |
 | Lire le PDF de la banque (fichier → chiffres) · lignes d'une page · chiffres d'un texte | `sfsLirePdf()` · `sfPdfLignes()` · `sfsLireOffre()` — vérifier un fichier : `sfsVerifierPdf()` |
@@ -736,6 +755,15 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
   refermait). Ne redessiner que ce qui se calcule. Et sur une SAISIE, une garde
   « un seul envoi à la fois » perd la saisie suivante sans le dire : mettre les
   envois en file, pas les refuser. Trouvé au banc, au clavier, base lente.
+- **Un champ de date annonce l'an 2 pendant qu'on tape 2026** (v=117) : `change` part à
+  chaque chiffre dès que la date est valide (`0002-05-01`, `0020-…`, `0202-…`), et la valeur
+  se VIDE quand on efface une case (`validity.badInput`). Enregistrer ou redessiner à
+  chaque `change` rendait la date impossible à taper. N'enregistrer qu'une date complète et
+  plausible, dire l'erreur au `blur`, ne pas redessiner le champ (`sfPretSaisirEcheance`).
+  Et `new Date(2, 4, 1)` vaut 1902 : comparer la date relue à la chaîne saisie.
+- **Une donnée lue « une fois par session » ment dès qu'elle change ailleurs** : prêts et
+  bilans se relisent à chaque ouverture de la page qui les additionne (v=117). Et `null`
+  (pas lu, ou en échec) n'est pas `[]` (aucun) : le second se compte, le premier se dit.
 - **Une action référentielle est un chemin d'écriture** : lire les
   `ON DELETE` / `ON UPDATE` des clés étrangères, pas seulement les `update`.
 - **Tout texte lu dans l'URL est hostile** (`error_description`, paramètres,
@@ -849,7 +877,8 @@ faux Supabase, sans réseau : `node banc/banc.mjs` (chaque écran, trois largeur
 erreurs, CSP, écran vide, débordement), le même avec `--piege` (injections), et
 `node banc/favori.mjs` (l'import d'une annonce de bout en bout, en fenêtre
 visible, sur les fausses annonces de `banc/annonces.mjs`) et `node banc/photos.mjs`
-(les photos de l'annonce, à l'écran, trois largeurs). Une page ajoutée à
+(les photos de l'annonce, à l'écran, trois largeurs) et `node banc/pret.mjs` (la date du
+prêt tapée au clavier, de la déclaration à la fiche et retour). Une page ajoutée à
 `navigate()` s'ajoute au banc (garde `verification.test.js`). Un portail qui
 trompe la lecture devient un cas de `annonces.mjs` AVANT d'être corrigé. Le
 workflow « Vérification » lance tout, avec `scripts/verifier.mjs`, sur chaque
