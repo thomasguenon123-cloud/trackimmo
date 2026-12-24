@@ -57,7 +57,8 @@
 - **Supabase** (projet `immo-pipeline`, eu-west-1) : Postgres + RLS sur toutes
   les tables, Storage, Auth (mot de passe + Google restreint aux comptes
   connus), Edge Functions (`admin-invite-user`, `admin-delete-user`,
-  `news-proxy`, `taux-credit`) — sources dans `supabase/functions/`, seule
+  `news-proxy`, `taux-credit`, et `photo-annonce`, écrite en v=115, **pas encore
+  déployée au 24/12**) — sources dans `supabase/functions/`, seule
   source de vérité, testées hors ligne par `test/fonctions-serveur.mjs`.
 - Le premier testeur extérieur est sur **iPad** : pas de survol, `title=`
   invisible, glisser-déposer au doigt.
@@ -223,7 +224,7 @@ transcription.
   se saisissent À L'ANNÉE (`annuel: true` dans `SFN_SECTIONS`) et se comptent
   par mois. « Coller l'annonce » lit le texte sur l'appareil (rien n'est envoyé)
   et ne remplit que les champs vides. Garde : `saisie-assistee.test.js`.
-- **Le favori « Envoyer à Stonefolio »** (v=110 à v=114, THO-7 phase 2) : sur
+- **Le favori « Envoyer à Stonefolio »** (v=110 à v=115, THO-7 phase 2) : sur
   une page d'annonce, un clic ouvre Stonefolio sur une nouvelle fiche DÉJÀ
   REMPLIE. **Le favori ramasse, Stonefolio comprend** : un favori installé FIGE
   le code du jour, app.js est toujours à jour. Le lecteur
@@ -248,9 +249,7 @@ transcription.
   sur le réseau, une annonce à la fois (CPI L342-3 : pas d'aspiration côté
   serveur). Une demande en réserve (`sfEnvoyerReserve`, avant une connexion)
   vaut un quart d'heure et se consomme. Sur la page d'aide, le bouton du favori
-  ne se clique pas, il se glisse. Pas encore : les photos (leur hébergeur refuse
-  la lecture à Bien'ici ; décision de Thomas attendue), la tranche B (Raccourci
-  iOS). **Portail par portail** (v=113, tranche C) : Bien'ici lu sur
+  ne se clique pas, il se glisse. Pas encore : la tranche B (Raccourci iOS). **Portail par portail** (v=113, tranche C) : Bien'ici lu sur
   deux vraies pages entières ; des autres, seuls les titres, les adresses et des
   libellés réels, par la recherche web. Frais de notaire, total du projet et
   mensualité ne sont jamais le prix ; entre plusieurs montants, le prix au m²
@@ -267,6 +266,21 @@ transcription.
   s'il est connecté au portail : ne jamais le recopier hors de la conversation. Le geste réel, sur la vraie barre des
   favoris : `banc/essais/barre-favoris.cjs`. Gardes : `envoyer-stonefolio.test.js`,
   `import-favori.test.js`, et l'essai de bout en bout `banc/favori.mjs`.
+- **Photos de l'annonce** (v=115, THO-172, accord du 23/12 pour un relais) : au clic
+  sur le favori, celles du bien arrivent dans « Photos et documents », à garder ou à
+  retirer ; enregistrées seulement avec la fiche, qui attend celles en route. Le
+  portail interdit de les lire : elles passent une à une par `photo-annonce` (compte
+  actif, https, liste fermée des portails = `SF_SOURCES_DOMAINES`, redirections
+  revérifiées, 10 Mo, 8 s, format lu dans le fichier, rien de gardé, aucune adresse
+  journalisée). **Une photo d'annonce voisine n'entre jamais** : lien vers une autre
+  annonce, intitulé des voisines, premier groupe de photos de la page seulement ; une
+  galerie écrite dans la page (Leboncoin : 3 photos montrées sur 12) ne sert que si
+  elle porte deux photos montrées et aucune voisine. Dans le doute, une photo de
+  moins. Vingt au plus, et seulement si la fiche n'en a pas. Le relais dit son nom et
+  n'imite pas un navigateur ; trois refus d'affilée : on arrête, sans insister. Le
+  favori (version 3) dit d'où vient chaque photo, `sfPaquetPhotos()` trie : un réglage
+  du tri ne demande pas de le réinstaller. Garde : `photos-annonce.test.js`,
+  `fonctions-serveur.test.js`, et à l'écran `banc/photos.mjs`.
 - **Frais de notaire et d'agence** (v=114, demande du 23/12) : ceux de l'annonce
   remplissent la fiche. Un prix affiché par une agence COMPREND ses honoraires :
   `biens.frais_agence_inclus` (vrai : lus, jamais ajoutés ; faux ou vide : en plus,
@@ -578,6 +592,8 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 | Espace des milliers en chasse fixe | `--sf-num-espace` (tokens.css), posé avec chaque `--sf-font-num` |
 | Entrer dans l'application (une vague) | `sfEntrer()` · `sfChargerDonnees()` / `sfAppliquerDonnees()` |
 | Liens signés de plusieurs fichiers · vignettes | `TI_STORAGE.signedUrls()` · `sfUrlsVignettes()` |
+| Photos du bien dans l'annonce remise (jamais les voisines) · les reprendre · en demander une au relais · où elles en sont | `sfPaquetPhotos()` · `sfnReprendrePhotos()` · `sfPhotoDemander()` · `sfnPhotosDire()` |
+| Deux adresses, une même annonce ? | `sfAdresseIds()` avec `sfIdsCompris()` — partager UN numéro ne suffit pas |
 | Réduire une photo avant l'envoi | `sfReduirePhoto()` · `sfDimensionsReduites()` |
 | Jours de calendrier jusqu'à une date | `sfJoursJusqua()` — jamais `(date - maintenant) / 86 400 000` |
 | Vue de Mes biens à l'ouverture | `sfVueParDefaut()` |
@@ -788,6 +804,18 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
   un identifiant : deux annonces de la même ville passaient pour la même, avec le
   prix de la précédente (v=112, corrigé en v=113). Six chiffres au moins, ou un
   segment en lettres et chiffres.
+- **Le numéro de l'agence est dans l'adresse de l'annonce** (Bien'ici, `ag750123-…`) :
+  deux annonces de la même agence partagent un identifiant. Il faut TOUS ceux de la
+  plus courte des deux adresses (v=115 ; avant, l'en-tête périmé de l'annonce
+  précédente aurait donné son prix).
+- **`functions.invoke()` lit une réponse `image/*` comme du TEXTE** : la photo revient
+  abîmée, sans erreur (supabase-js 2.117.3). Rendre `application/octet-stream`, et le
+  vrai type dans un en-tête exposé (`X-Type-Image`).
+- **Refaire une grille d'images à chaque ajout les fait toutes clignoter** : garder le
+  nœud de chacune, n'insérer que la nouvelle (`refreshBienPhotos`, v=115).
+- **La jauge de `get_session` ne bouge pas pendant un long tour** (24/12 : 327 947
+  affichés, 494 044 réels). La vraie valeur : le dernier `usage` du fichier `.jsonl`
+  sous `/root/.claude/projects/` (entrée + cache lu + cache écrit).
 - **L'intitulé des annonces voisines change d'un portail à l'autre** (« Ces
   annonces peuvent vous intéresser » sur Leboncoin) : non reconnu, leurs prix
   rendent celui du bien ambigu, donc vide. L'ajouter à `SF_ANNONCE_VOISINES`.
@@ -806,7 +834,8 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 faux Supabase, sans réseau : `node banc/banc.mjs` (chaque écran, trois largeurs :
 erreurs, CSP, écran vide, débordement), le même avec `--piege` (injections), et
 `node banc/favori.mjs` (l'import d'une annonce de bout en bout, en fenêtre
-visible, sur les fausses annonces de `banc/annonces.mjs`). Une page ajoutée à
+visible, sur les fausses annonces de `banc/annonces.mjs`) et `node banc/photos.mjs`
+(les photos de l'annonce, à l'écran, trois largeurs). Une page ajoutée à
 `navigate()` s'ajoute au banc (garde `verification.test.js`). Un portail qui
 trompe la lecture devient un cas de `annonces.mjs` AVANT d'être corrigé. Le
 workflow « Vérification » lance tout, avec `scripts/verifier.mjs`, sur chaque

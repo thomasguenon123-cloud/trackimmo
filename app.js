@@ -5688,12 +5688,25 @@ async function refreshBienPhotos() {
   if (!el) return;
   // Affichage : base64 direct, Storage par URL signée — toutes en une requête (v=103)
   const urls = await sfUrlsVignettes(bienPhotos, 'biens-photos');
-  const items = bienPhotos.map((p, i) => {
-    const src = p.kind === 'b64' ? p.data : urls[i];
-    return `<div class="sfn-vignette"><img src="${esc(src || '')}" alt="${esc(p.name || 'Photo du bien')}" loading="lazy" decoding="async">
-      <button type="button" class="sfn-retirer" onclick="removeBienPhoto(${i})" aria-label="Retirer la photo ${i + 1}">${sfAccIcon('croix', 14)}</button></div>`;
+  /* ⚠️ Une vignette déjà là ne se redessine pas (v=115) : refaire la grille à chaque
+     photo qui arrive les faisait toutes clignoter. Seul son rang est remis à jour. */
+  const vignettes = bienPhotos.map((p, i) => {
+    if (!p._vignette) {
+      const gabarit = document.createElement('template');
+      gabarit.innerHTML = `<div class="sfn-vignette"><img src="${esc((p.kind === 'b64' ? p.data : urls[i]) || '')}" alt="${esc(p.name || 'Photo du bien')}" loading="lazy" decoding="async">
+      <button type="button" class="sfn-retirer">${sfAccIcon('croix', 14)}</button></div>`;
+      p._vignette = gabarit.content.firstElementChild;
+    }
+    const retirer = p._vignette.querySelector('.sfn-retirer');
+    retirer.setAttribute('onclick', `removeBienPhoto(${i})`);
+    retirer.setAttribute('aria-label', `Retirer la photo ${i + 1}`);
+    return p._vignette;
   });
-  el.innerHTML = items.join('') || '<p class="sfn-vide">Aucune photo pour l’instant.</p>';
+  if (!vignettes.length) el.innerHTML = '<p class="sfn-vide">Aucune photo pour l’instant.</p>';
+  else {
+    [...el.children].forEach(x => { if (!vignettes.includes(x)) x.remove(); });
+    vignettes.forEach((v, i) => { if (el.children[i] !== v) el.insertBefore(v, el.children[i] || null); });
+  }
   if (document.getElementById('sfn-resume-fichiers')) sfnMaj();
 }
 

@@ -18,7 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { demarrer } from './serveur.mjs';
 import { jeu } from './donnees.mjs';
-import { CAS } from './annonces.mjs';
+import { CAS, photosDe } from './annonces.mjs';
 
 const args = Object.fromEntries(process.argv.slice(2).map(a => { const [k, v] = a.replace(/^--/, '').split('='); return [k, v ?? true]; }));
 const SITE = 'https://thomasguenon123-cloud.github.io/trackimmo/';
@@ -58,7 +58,7 @@ async function essayer(nom) {
       if (u.href === cas.url) return r.fulfill({ contentType: 'text/html; charset=utf-8', headers: cas.entetes || {}, body: cas.html });
       return r.abort();
     });
-    await c.addInitScript(d => { window.__BANC = d; }, jeu({}));
+    await c.addInitScript(d => { window.__BANC = d; }, { ...jeu({}), relais: true });
 
     // 1. La vraie page d'aide fabrique le favori.
     const aide = await c.newPage();
@@ -86,12 +86,19 @@ async function essayer(nom) {
       if (!await arrivee()) defauts.push('rien de rempli après le collage');
     }
     await sf.waitForTimeout(300);
+    // Les photos arrivent après les champs, une à une.
+    await sf.waitForFunction(() => !sfnPhotos || sfnPhotos.finie, null, { timeout: 15000 }).catch(() => defauts.push('la reprise des photos ne finit pas'));
+    // Une image s'affiche un instant après son arrivée : l'attendre, puis juger.
+    await sf.evaluate(() => { if (sfnPhotos?.recues) sfnVoirPhotos(); });
+    await sf.waitForFunction(() => [...document.querySelectorAll('#bien-photos-grid img')].every(i => i.complete && i.naturalWidth), null, { timeout: 5000 }).catch(() => {});
     if (args.captures) await sf.screenshot({ path: path.join(String(args.captures), nom + '.png'), fullPage: true });
     const vu = await sf.evaluate(() => ({
       champs: { ...Object.fromEntries([...document.querySelectorAll('.sfn input[id^="f-"], .sfn select[id^="f-"]')].map(e => [e.id, e.type === 'checkbox' ? (e.checked ? 'oui' : 'non') : e.value])) },
       cout: document.getElementById('sfn-cout-val').textContent,
       bilan: document.getElementById('sfn-annonce-bilan').innerText, xss: window.__xss || 0,
       biens: (window.__BANC?.tables?.biens || []).length,
+      demandees: window.__BANC_PHOTOS || [], photos: bienPhotos.map(p => [p.name, p._file.type, p.data.length]),
+      vignettes: [...document.querySelectorAll('#bien-photos-grid img')].filter(i => i.naturalWidth === 1600).length, dit: document.getElementById('sfn-annonce-photos')?.innerText || '',
     }));
     // Le coût total affiché : ce que l'annonce appelle « montant du projet ».
     const lu = id => plat((id === 'cout-total' ? vu.cout : vu.champs[id]) ?? '');
@@ -102,13 +109,18 @@ async function essayer(nom) {
     const tout = plat(Object.values(vu.champs).join('\n') + (cas.sansBilan ? '' : '\n' + vu.bilan));
     for (const i of cas.interdits) if (tout.includes(i)) defauts.push(`« ${i} » est entré dans la fiche`);
     if (cas.bilan && !cas.bilan.test(vu.bilan)) defauts.push(`le bilan ne dit pas ${cas.bilan}`);
+    const photos = photosDe(cas);
+    if (vu.demandees.map(u => u.replace(portail, '')).join('\n') !== photos.join('\n')) defauts.push(`photos demandées : ${vu.demandees.join(', ') || 'aucune'} au lieu de ${photos.join(', ') || 'aucune'}`);
+    if (vu.photos.length !== photos.length || vu.vignettes !== photos.length) defauts.push(`${vu.photos.length} photos dans la fiche, ${vu.vignettes} vignettes réduites, au lieu de ${photos.length}`);
+    if (vu.photos.some(([nom, type], i) => nom !== `annonce-${i + 1}.jpg` || type !== 'image/jpeg')) defauts.push('photos mal rangées : ' + vu.photos.join(' ; '));
+    if (photos.length && !vu.dit.startsWith(`${photos.length} photos reprises`)) defauts.push(`le bilan dit « ${vu.dit} »`);
     if (vu.xss) defauts.push('injection exécutée');
     if (vu.biens !== jeu({}).tables.biens.length) defauts.push('un bien a été enregistré sans accord');
     if (requetes.length) defauts.push('le favori appelle le réseau : ' + requetes.join(', '));
     if (messages.length) defauts.push('message inattendu : ' + messages.join(' / '));
     if (erreurs.length) defauts.push('erreur de script : ' + erreurs.join(' / '));
     const n = Object.keys(cas.attendu).filter(id => lu(id) === cas.attendu[id]).length;
-    console.log(`${defauts.length ? '✗' : '✓'} ${nom} : ${n}/${Object.keys(cas.attendu).length} champs (${seule ? 'arrivée directe' : 'collé'})${defauts.map(d => '\n    ' + d).join('')}`);
+    console.log(`${defauts.length ? '✗' : '✓'} ${nom} : ${n}/${Object.keys(cas.attendu).length} champs, ${vu.photos.length} photos (${seule ? 'arrivée directe' : 'collé'})${defauts.map(d => '\n    ' + d).join('')}`);
   } finally { await b.close(); }
   process.exit(defauts.length ? 1 : 0);
 }

@@ -13,10 +13,11 @@ const CHEMIN = '/annonce/vente/chelles/maison/6pieces/agence-exemple-10000001';
 /* Des annonces voisines, sous le bien : un autre prix, plus élevé, une autre
    ville, et « à la charge du vendeur », qui n'est pas une charge. */
 const SIMILAIRES = `<section><h2>Annonces similaires</h2>
-  <article><p>Maison 7 pièces 160 m²</p><p>Meaux (77100)</p><p>415 000 €</p><p>Honoraires à la charge du vendeur</p><p>275 000 €</p></article>
-  <article><p>Maison 4 pièces 80 m²</p><p>Claye-Souilly (77410)</p><p>Charges de copropriété : 4 800 €/an</p><p>Taxe foncière : 2 900 €</p></article></section>`;
+  <article><a href="/annonce/vente/meaux/maison/agence-exemple-20000002"><img src="/photos/voisine-1.png" width="400" height="300" alt=""></a><p>Maison 7 pièces 160 m²</p><p>Meaux (77100)</p><p>415 000 €</p><p>Honoraires à la charge du vendeur</p><p>275 000 €</p></article>
+  <article><img src="/photos/voisine-2.png" width="400" height="300" alt=""><img src="/photos/voisine-3.png" width="400" height="300" alt=""><p>Maison 4 pièces 80 m²</p><p>Claye-Souilly (77410)</p><p>Charges de copropriété : 4 800 €/an</p><p>Taxe foncière : 2 900 €</p></article></section>`;
 // Le même bloc, sous l'intitulé que lui donne chaque portail.
 const voisines = intitule => SIMILAIRES.replace('Annonces similaires', intitule);
+// Les photos du bien : trois montrées ; et l'agence, qui a les siennes sur la même page.
 const PHOTOS = [1, 2, 3].map(i => `<img src="/photos/${i}.png" width="400" height="300" alt="">`).join('')
   + '<img src="/photos/logo.png" width="40" height="40" alt="">';
 
@@ -50,7 +51,7 @@ const VRAIE = page({ titre: TITRE, tete: tete(CHEMIN, TITRE), jsonld: DEUX_BLOCS
 /* Une maison vendue par une agence sur Leboncoin : l'ordre et les intitulés sont
    ceux des captures, le bien et les montants sont inventés. */
 const LEBONCOIN_MAISON = `<nav><a>Accueil</a> <a>Ventes immobilières</a> <a>Eure</a> <a>Pont-Audemer 27500</a></nav>
-  <section><p>Maison · 124 m² · 5 pièces</p><p>248\u202f640 €</p><p>2\u202f005 € / m²</p><a>Voir le détail du prix</a> <a>Simuler mon prêt</a></section>
+  <section>${[1, 2, 3].map(i => `<img src="/photos/${i}.png?rule=vue" width="400" height="300" alt="">`).join('')}<p>Maison · 124 m² · 5 pièces</p><p>248\u202f640 €</p><p>2\u202f005 € / m²</p><a>Voir le détail du prix</a> <a>Simuler mon prêt</a></section>
   <main><h2>Description</h2><p>Maison 5 pièces 124 m²</p><p>Maison de plain-pied sur une parcelle d'environ 900 m2, garage indépendant d'environ 30 m2.</p>
     <p>Montant estimé des dépenses annuelles d'énergie pour un usage standard : entre 1 760 € et 2 530 € sur les années 2021, 2022 et 2023 (abonnements compris).</p>
     <h2>Les informations clés</h2><p>Type de bien</p><p>Maison</p><p>Surface habitable</p><p>124 m²</p><p>Surface totale du terrain</p><p>900 m²</p>
@@ -133,7 +134,11 @@ export const CAS = {
      prêt et « Les annonces de ce pro ». La v=113 y lisait 2 530 € de charges et
      aucun prix. */
   'leboncoin-cout-du-projet': { url: 'https://www.leboncoin.fr/ad/ventes_immobilieres/1000000002', photos: 'lisibles', voie: 'direct',
-    html: page({ titre: 'Maison 5 pièces 124 m² - Ventes immobilières', corps: LEBONCOIN_MAISON }),
+    // La page n'affiche que trois photos : les douze sont dans ses données, avec celles des voisines.
+    photosAttendues: Array.from({ length: 12 }, (_, i) => `/photos/${i + 1}.png?rule=large`),
+    html: page({ titre: 'Maison 5 pièces 124 m² - Ventes immobilières', corps: LEBONCOIN_MAISON, tete: `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: {
+      ad: { list_id: 1000000002, images: Object.fromEntries(['thumb', 'large'].map(t => ['urls_' + t, Array.from({ length: 12 }, (_, i) => `https://www.leboncoin.fr/photos/${i + 1}.png?rule=${t}`)])) },
+      proches: [1, 2].map(n => ({ list_id: 2000000000 + n, images: { urls_large: [1, 2, 3].map(i => `https://www.leboncoin.fr/photos/voisine-${n}${i}.png?rule=large`) } })) } } })}</script>` }),
     attendu: { 'f-titre': 'Maison 5 pièces 124 m²', 'f-ville': 'Pont-Audemer', 'f-cp': '27500', 'f-type': 'Maison', 'f-surface': '124', 'f-prix': '248 640',
       'f-notaire': '18 944', 'f-agence': '11 840', 'f-agence-inclus': 'oui', 'cout-total': '267 584 €', 'f-copro': '', 'f-taxe': '', 'f-source': 'LeBonCoin',
       'f-lien': 'https://www.leboncoin.fr/ad/ventes_immobilieres/1000000002', 'f-balise': 'Veille' },
@@ -163,10 +168,12 @@ export const CAS = {
       'f-lien': 'https://www.jinka.fr/alert_result?ad=98765432' }, interdits: ['9f8e7d6c', '3 950', '€/m²', 'à vendre'] },
   // Le favori cliqué sur une page de RÉSULTATS : aucun bien n'est « le bien ».
   'page-de-resultats': { url: 'https://www.seloger.com/immobilier/achat/immo-lyon-3eme-69/bien-appartement/type-3-pieces/', photos: 'refusees', voie: 'direct',
-    html: page({ titre: '412 annonces appartements 3 pièces ou T3 à vendre Lyon 3ème arrondissement 69003 à partir de 121 000€, Seloger.com', corps: `<h1>Appartements 3 pièces à vendre Lyon 3ème</h1>
+    html: page({ titre: '412 annonces appartements 3 pièces ou T3 à vendre Lyon 3ème arrondissement 69003 à partir de 121 000€, Seloger.com', corps: `<h1>Appartements 3 pièces à vendre Lyon 3ème</h1><img src="/photos/voisine-7.png" width="400" height="300" alt=""><img src="/photos/voisine-8.png" width="400" height="300" alt="">
       <p>121 000 €</p><p>3 pièces 71 m²</p><p>Lyon 3ème (69003)</p><p>275 000 €</p><p>3 pièces 58 m²</p>` }),
     attendu: { 'f-prix': '', 'f-surface': '', 'f-ville': '', 'f-titre': '', 'f-type': '' }, interdits: ['121 000', '275 000', '69003'], bilan: /plusieurs annonces/i },
   // Le favori de la v=111, encore dans la barre : une seule ligne collée. Rien d'inventé, et on propose de le réinstaller.
   'favori-ancien': { url: HOTE + CHEMIN, html: VRAIE, photos: 'lisibles', voie: 'colle', ancien: TITRE,
     attendu: { 'f-type': 'Maison', 'f-surface': '118', 'f-prix': '312 000', 'f-balise': 'Veille' }, interdits: INTERDITS, bilan: /favori/i },
 };
+// Les photos que la fiche doit demander, dans l'ordre : celles du bien, jamais les voisines.
+export const photosDe = cas => cas.photosAttendues ?? (cas.html.includes(PHOTOS) && !cas.ancien ? [1, 2, 3].map(i => `/photos/${i}.png`) : []);

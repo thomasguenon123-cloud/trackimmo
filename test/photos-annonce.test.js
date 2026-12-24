@@ -157,6 +157,7 @@ function fiche(repondre, o = {}) {
   ctx.sfnMaj = () => {};
   ctx.File = class { constructor(p, name, { type }) { Object.assign(this, { name, type, size: 9, de: p[0].de }); } };
   ctx.sfReduirePhoto = async f => f;
+  ctx.refreshBienPhotos = () => { etat.rendus = (etat.rendus || 0) + 1; };   // le vrai rendu : banc/photos.mjs
   ctx.sfLireDataUrl = async f => 'data:' + f.de;
   injecter(ctx, { currentPage: 'nouveau', allSCI: [], editingId: null, sciOui: false, bienPhotos: [], sfnPhotos: null, ...o });
   lire(ctx, 'db').functions = { invoke: async (nom, { body }) => {
@@ -187,6 +188,7 @@ test('les photos arrivent dans la fiche, dans l\'ordre de l\'annonce, quel que s
   assert.match(f.els['sfn-annonce-photos'].innerHTML, /sfnVoirPhotos\(\)/, 'on peut aller les voir');
   assert.equal(f.sec.open, true, 'leur section s\'ouvre');
   assert.equal(lire(f.ctx, 'sfnModifie'), true);
+  assert.equal(f.etat.rendus, 12, 'chacune se montre dès qu\'elle arrive');
   const p = lire(f.ctx, 'bienPhotos')[0];
   assert.deepEqual([p.kind, p.name, p._file.type], ['b64', 'annonce-1.webp', 'image/webp'], 'prêtes pour l\'enregistrement, sous un nom neutre');
 });

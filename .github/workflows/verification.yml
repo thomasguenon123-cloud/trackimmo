@@ -63,3 +63,5 @@ jobs:
         run: node banc/banc.mjs --piege
       - name: Import d'une annonce, de bout en bout, en fenêtre visible
         run: node banc/favori.mjs
+      - name: Les photos de l'annonce, à l'écran
+        run: node banc/photos.mjs

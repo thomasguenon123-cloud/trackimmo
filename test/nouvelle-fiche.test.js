@@ -292,7 +292,10 @@ test('les montants ne sont plus des champs `type="number"`, et une seule action 
 
 test('à la modification, les vignettes se dessinent par leur URL signée', async () => {
   const ctx = app();
-  const grille = { innerHTML: '' };
+  // Une grille et des gabarits de théâtre : chaque vignette garde son HTML (v=115).
+  const grille = { children: [], insertBefore(v, avant) { grille.children.splice(avant ? grille.children.indexOf(avant) : grille.children.length, 0, v); },
+                   get innerHTML() { return grille.children.map(v => v.html).join(''); } };
+  ctx.document.createElement = () => ({ set innerHTML(html) { this.content = { firstElementChild: { html, querySelector: () => ({ setAttribute() {} }) } }; } });
   ctx.document.getElementById = id => (id === 'bien-photos-grid' ? grille : null);
   // v=103 : toutes les vignettes en UNE demande de liens (createSignedUrls).
   const demandes = [];

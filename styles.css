@@ -2403,6 +2403,8 @@ details.sfn-sec[open] .sfn-sec__chev{ transform:rotate(180deg); }
 /* Les montants à droite, en chiffres tabulaires. */
 .sfn-annonce__l b{ color:var(--sf-text); font-weight:var(--sf-weight-semibold); text-align:right;
   font-variant-numeric:tabular-nums; overflow-wrap:anywhere; min-width:0; }
+/* « Voir les photos » : la section s'arrête sous le bandeau, son titre visible. */
+.sfn-sec{ scroll-margin-top:calc(var(--sf-nav-h) + var(--sf-space-4)); }
 .sfn-annonce__photos:empty{ display:none; }
 .sfn-annonce__photos{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
   gap:var(--sf-space-3) var(--sf-space-5); font-size:var(--sf-font-body-sm); color:var(--sf-text); }

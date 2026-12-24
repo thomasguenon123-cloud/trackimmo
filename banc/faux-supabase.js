@@ -66,7 +66,16 @@
       list: async () => ({ data: [], error: null }),
       getPublicUrl: () => ({ data: { publicUrl: '' } }),
     }) },
-    functions: { invoke: indisponible },
+    /* Le relais des photos (photo-annonce), quand le banc le demande : une vraie image,
+       plus grande que ce que l'application garde. Les adresses demandées se relisent. */
+    functions: { invoke: async (nom, { body } = {}) => {
+      if (nom !== 'photo-annonce' || !B.relais) return indisponible();
+      (window.__BANC_PHOTOS = window.__BANC_PHOTOS || []).push(body.adresse);
+      const c = document.createElement('canvas'); c.width = 2000; c.height = 1200;
+      const g = c.getContext('2d'); g.fillStyle = `hsl(${window.__BANC_PHOTOS.length * 40} 60% 50%)`; g.fillRect(0, 0, 2000, 1200);
+      const data = await new Promise(ok => c.toBlob(b => ok(new Blob([b], { type: 'application/octet-stream' })), 'image/png'));
+      return { data, error: null, response: { headers: new Headers({ 'x-type-image': 'image/png' }) } };
+    } },
     channel: () => ({ on() { return this; }, subscribe() { return this; } }),
     removeChannel() {},
   };
