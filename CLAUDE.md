@@ -57,8 +57,8 @@
 - **Supabase** (projet `immo-pipeline`, eu-west-1) : Postgres + RLS sur toutes
   les tables, Storage, Auth (mot de passe + Google restreint aux comptes
   connus), Edge Functions (`admin-invite-user`, `admin-delete-user`,
-  `news-proxy`, `taux-credit`, et `photo-annonce`, écrite en v=115, **pas encore
-  déployée au 24/12**) — sources dans `supabase/functions/`, seule
+  `news-proxy`, `taux-credit`, et `photo-annonce`, déployée le 24/12 pour la
+  v=115) — sources dans `supabase/functions/`, seule
   source de vérité, testées hors ligne par `test/fonctions-serveur.mjs`.
 - Le premier testeur extérieur est sur **iPad** : pas de survol, `title=`
   invisible, glisser-déposer au doigt.
