@@ -67,3 +67,5 @@ jobs:
         run: node banc/photos.mjs
       - name: La date du prêt, de la déclaration à la fiche
         run: node banc/pret.mjs
+      - name: Les quatre dates d'un départ, tapées au clavier
+        run: node banc/dates-locataire.mjs

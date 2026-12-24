@@ -12103,6 +12103,52 @@ function sfResteAEncaisser(loc) {
   return reste;
 }
 
+/* LES QUATRE DATES D'UN DÉPART (THO-175) : réception du congé, fin du préavis,
+   remise des clés, restitution du dépôt. ⚠️ Elles ne pouvaient pas se taper au
+   clavier : un champ de date annonce l'an 2, l'an 20 et l'an 202 pendant qu'on
+   tape 2026, et chaque annonce redessinait la fenêtre — le champ perdait la main
+   au premier chiffre de l'année.
+   Désormais la fenêtre se redessine AUTOUR du champ, qui n'est jamais remplacé.
+   Le brouillon ne garde qu'une date complète et plausible, sinon AUCUNE : garder
+   la précédente enregistrerait une date que l'écran ne montre plus. L'erreur se
+   dit quand on QUITTE le champ, pas pendant la frappe. */
+const SF_BAIL_ANNEE_MIN = 1980;
+// Un préavis ou un accord dépasse rarement l'année suivante : 2062 est une faute de frappe.
+function sfBailAnneeMax() { return new Date().getFullYear() + 2; }
+
+function sfBailSaisirDate(champ, quitte, actuelle, poser) {
+  const v = champ.value || '';
+  const incomplete = !!champ.validity?.badInput;
+  const ok = !incomplete && (!v || sfDateEntre(v, SF_BAIL_ANNEE_MIN, sfBailAnneeMax()));
+  const date = ok && v ? v : null;
+  if(date !== (actuelle || null)) poser(date);
+  if(ok || quitte) {
+    sfnErreur(champ.id, ok ? '' : incomplete ? 'Cette date est incomplète.'
+      : `Vérifiez l’année : elle doit être comprise entre ${SF_BAIL_ANNEE_MIN} et ${sfBailAnneeMax()}.`);
+  }
+}
+
+/* Redessiner un conteneur SANS toucher à un champ qu'on remplit : ce qui
+   l'entoure est remplacé, à chaque étage, mais ni lui ni ses parents ne sont
+   détachés — sinon il perd le focus et la case en cours. Sans champ à garder,
+   ou s'il n'est plus dans le nouveau dessin, tout est remplacé. */
+function sfRedessinerAutour(conteneur, html, garde = null) {
+  const neuf = document.createElement('div');
+  if(garde) neuf.innerHTML = html;
+  const jumeau = garde && conteneur.contains(garde)
+    ? [...neuf.querySelectorAll('[id]')].find(x => x.id === garde.id) : null;
+  const chemin = (n, racine) => { const c = []; for(; n !== racine; n = n.parentNode) c.unshift(n); return c; };
+  const ici = jumeau ? chemin(garde, conteneur) : [], la = jumeau ? chemin(jumeau, neuf) : [];
+  if(!jumeau || ici.length !== la.length) { conteneur.innerHTML = html; return; }
+  ici.forEach((n, i) => {
+    const freres = [...la[i].parentNode.childNodes], rang = freres.indexOf(la[i]);
+    while(n.previousSibling) n.previousSibling.remove();
+    while(n.nextSibling) n.nextSibling.remove();
+    n.before(...freres.slice(0, rang));
+    n.after(...freres.slice(rang + 1));
+  });
+}
+
 /* Le brouillon. Rien n'est écrit tant que « Enregistrer le congé » n'est pas
    cliqué — et « Annuler » n'a donc rien à défaire. */
 let sfConge = null;
@@ -12132,14 +12178,14 @@ async function sfCongeDemarrer(locId) {
   openModal('modal-detail');
 }
 
-function sfCongeRender() {
+function sfCongeRender(garde = null) {
   if(!sfConge) return;
   const loc = allLocataires.find(l => l.id === sfConge.locId);
   if(!loc) { sfCongeFermer(); return; }
   const { titre, corps } = sfConge.vue === 'succes'
     ? sfCongeVueSucces(loc) : sfCongeVueConge(loc);
   document.getElementById('detail-titre').textContent = titre;
-  document.getElementById('detail-content').innerHTML = corps;
+  sfRedessinerAutour(document.getElementById('detail-content'), corps, garde);
   document.getElementById('modal-detail')?.classList.add('modal-overlay--acq');
   // Sur l'écran de succès, l'acte est passé : la sortie redevient libre.
   bdAcqVerrouiller(sfConge.vue !== 'succes');
@@ -12179,7 +12225,10 @@ function sfCongeVueConge(loc) {
         <p class="bd-acq__sx">La date à laquelle vous avez reçu la lettre ou l'acte. C'est elle qui fait courir le délai.</p>
         <div class="bd-acq__sous">
           <input type="date" class="sf-input" id="cg-recu" value="${esc(sfConge.dateConge || '')}"
-                 onchange="sfCongeSetDate(this.value)" aria-label="Date de réception du congé">
+                 min="${SF_BAIL_ANNEE_MIN}-01-01" max="${sfBailAnneeMax()}-12-31"
+                 onchange="sfCongeSetDate(this)" onblur="sfCongeSetDate(this, true)"
+                 aria-label="Date de réception du congé" aria-describedby="cg-recu-err">
+          <p class="sf-hint sf-hint--error" id="cg-recu-err" hidden></p>
         </div>
       </section>
 
@@ -12229,7 +12278,10 @@ function sfCongeVueConge(loc) {
         <p class="bd-acq__sx">Calculée depuis la réception. Modifiable si votre accord dit autre chose.</p>
         <div class="bd-acq__sous">
           <input type="date" class="sf-input" id="cg-sortie" value="${esc(sfConge.dateSortie || '')}"
-                 onchange="sfCongeSetSortie(this.value)" aria-label="Date de fin du préavis">
+                 min="${SF_BAIL_ANNEE_MIN}-01-01" max="${sfBailAnneeMax()}-12-31"
+                 onchange="sfCongeSetSortie(this)" onblur="sfCongeSetSortie(this, true)"
+                 aria-label="Date de fin du préavis" aria-describedby="cg-sortie-err">
+          <p class="sf-hint sf-hint--error" id="cg-sortie-err" hidden></p>
           ${sfConge.dateSortie && sfConge.dateSortie < sfConge.dateConge
             ? `<p class="bd-acq__note sf-loss">La sortie ne peut pas précéder la réception du congé.</p>`
             : avantEntree
@@ -12260,7 +12312,9 @@ function sfCongeVueConge(loc) {
               après la sortie ${rep.encaissees.length > 1 ? 'sont encaissées' : 'est encaissée'} :
               <strong>on n'y touche pas</strong> <em>· à vérifier de votre côté</em></li>` : ''}
           </ul>`
-        : `<p class="bd-acq__sx">Aucune échéance à reprendre : rien n'est saisi au-delà de la sortie.</p>`}
+        : `<p class="bd-acq__sx">${sfConge.dateSortie
+            ? `Aucune échéance à reprendre : rien n'est saisi au-delà de la sortie.`
+            : `Indiquez la fin du préavis pour voir les loyers à reprendre.`}</p>`}
       </section>
      </div>
 
@@ -12314,11 +12368,13 @@ function sfCongeVueSucces(loc) {
 }
 
 // ── Le brouillon : ces fonctions n'écrivent RIEN ──────────────────────────
-function sfCongeSetDate(v) {
+function sfCongeSetDate(champ, quitte = false) {
   if(!sfConge) return;
-  sfConge.dateConge = v || null;
-  sfConge.dateSortie = sfFinPreavis(sfConge.dateConge, sfConge.mois);
-  sfCongeRender();
+  sfBailSaisirDate(champ, quitte, sfConge.dateConge, date => {
+    sfConge.dateConge = date;
+    sfConge.dateSortie = sfFinPreavis(date, sfConge.mois);
+    sfCongeRender(champ);
+  });
 }
 function sfCongeSetMois(n) {
   if(!sfConge) return;
@@ -12330,7 +12386,10 @@ function sfCongeSetMois(n) {
   sfCongeRender();
 }
 function sfCongeSetMotif(v) { if(sfConge) { sfConge.motif = v || null; sfCongeRender(); } }
-function sfCongeSetSortie(v) { if(sfConge) { sfConge.dateSortie = v || null; sfCongeRender(); } }
+function sfCongeSetSortie(champ, quitte = false) {
+  if(!sfConge) return;
+  sfBailSaisirDate(champ, quitte, sfConge.dateSortie, date => { sfConge.dateSortie = date; sfCongeRender(champ); });
+}
 
 function sfCongeFermer() {
   bdAcqVerrouiller(false);
@@ -12519,20 +12578,25 @@ function sfDepotRendu(locId) {
   openModal('modal-detail');
 }
 
-function sfDepotRender() {
+// Ce qui est retenu, et ce qui revient au locataire : seul ce morceau suit la retenue.
+function sfDepotPartageHtml(total) {
+  const ret = Math.min(Math.max(sfLireNombre(sfDepot.retenue) || 0, 0), total);
+  return `<li>Retenu : <strong>${sfEur(ret)}</strong></li>
+            <li><strong>${sfEur(total - ret)}</strong> rendus au locataire</li>`;
+}
+
+function sfDepotRender(garde = null) {
   if(!sfDepot) return;
   const loc = allLocataires.find(l => l.id === sfDepot.locId);
   if(!loc) { sfDepotFermer(); return; }
   const nom   = [loc.prenom, loc.nom].filter(Boolean).join(' ') || 'Ce locataire';
   const total = parseFloat(loc.depot_garantie) || 0;
-  const ret   = Math.min(Math.max(sfLireNombre(sfDepot.retenue) || 0, 0), total);
-  const rendu = total - ret;
   const e     = sfDepot.echeance;
   const fr    = iso => iso ? new Date(iso + 'T00:00:00').toLocaleDateString('fr-FR') : '—';
   const tard  = e?.date && sfDepot.date > e.date;
 
   document.getElementById('detail-titre').textContent = `Restitution du dépôt — ${nom}`;
-  document.getElementById('detail-content').innerHTML = `
+  sfRedessinerAutour(document.getElementById('detail-content'), `
     <div class="bd-acq">
      <div class="bd-acq__corps">
       <p class="bd-acq__intro">Le dépôt de <strong>${sfEur(total)}</strong> versé par
@@ -12541,8 +12605,11 @@ function sfDepotRender() {
       <section class="bd-acq__s">
         <h3 class="bd-acq__st">${sfAccIcon('agenda',15)} Date de restitution</h3>
         <div class="bd-acq__sous">
-          <input type="date" class="sf-input" id="dp-date" value="${esc(sfDepot.date)}"
-                 onchange="sfDepotSetDate(this.value)" aria-label="Date de restitution">
+          <input type="date" class="sf-input" id="dp-date" value="${esc(sfDepot.date || '')}"
+                 min="${SF_BAIL_ANNEE_MIN}-01-01" max="${sfBailAnneeMax()}-12-31"
+                 onchange="sfDepotSetDate(this)" onblur="sfDepotSetDate(this, true)"
+                 aria-label="Date de restitution" aria-describedby="dp-date-err">
+          <p class="sf-hint sf-hint--error" id="dp-date-err" hidden></p>
           ${tard ? `<p class="bd-acq__note sf-loss">Après l'échéance : la loi prévoit
              <strong>10 % du loyer mensuel hors charges par mois commencé</strong> de retard.</p>` : ''}
         </div>
@@ -12557,10 +12624,7 @@ function sfDepotRender() {
           <input type="text" inputmode="decimal" autocomplete="off" class="sf-input sf-montant" id="dp-retenue"
                  value="${esc(sfDepot.retenue)}" onchange="sfDepotSetRetenue(this.value)"
                  aria-label="Montant retenu">
-          <ul class="bd-acq__liste" style="margin-top:var(--sf-space-5)">
-            <li>Retenu : <strong>${sfEur(ret)}</strong></li>
-            <li><strong>${sfEur(rendu)}</strong> rendus au locataire</li>
-          </ul>
+          <ul class="bd-acq__liste" id="dp-partage" style="margin-top:var(--sf-space-5)">${sfDepotPartageHtml(total)}</ul>
         </div>
       </section>
      </div>
@@ -12570,13 +12634,25 @@ function sfDepotRender() {
         <button class="sf-btn sf-btn--primary" id="dp-ok"
                 onclick="sfDepotConfirmer()">${sfAccIcon('check',16)} Enregistrer la restitution</button>
       </div>
-    </div>`;
+    </div>`, garde);
   document.getElementById('modal-detail')?.classList.add('modal-overlay--acq');
   bdAcqVerrouiller(true);
 }
 
-function sfDepotSetDate(v)    { if(sfDepot) { sfDepot.date = v || null; sfDepotRender(); } }
-function sfDepotSetRetenue(v) { if(sfDepot) { sfDepot.retenue = v; sfDepotRender(); } }
+function sfDepotSetDate(champ, quitte = false) {
+  if(!sfDepot) return;
+  sfBailSaisirDate(champ, quitte, sfDepot.date, date => { sfDepot.date = date; sfDepotRender(champ); });
+}
+/* ⚠️ Ne redessine PAS la fenêtre : `change` part quand on quitte le champ, donc
+   au moment où l'on appuie sur « Enregistrer » — le bouton était remplacé sous
+   le doigt et le premier clic se perdait (essai du 24/12, THO-175). */
+function sfDepotSetRetenue(v) {
+  if(!sfDepot) return;
+  sfDepot.retenue = v;
+  const partage = document.getElementById('dp-partage');
+  const loc = allLocataires.find(l => l.id === sfDepot.locId);
+  if(partage && loc) partage.innerHTML = sfDepotPartageHtml(parseFloat(loc.depot_garantie) || 0);
+}
 function sfDepotFermer() {
   bdAcqVerrouiller(false);
   document.getElementById('modal-detail')?.classList.remove('modal-overlay--acq');
@@ -12722,14 +12798,14 @@ async function sfSortieDemarrer(locId) {
   openModal('modal-detail');
 }
 
-function sfSortieRender() {
+function sfSortieRender(garde = null) {
   if(!sfSortie) return;
   const loc = allLocataires.find(l => l.id === sfSortie.locId);
   if(!loc) { sfSortieFermer(); return; }
   const { titre, corps } = sfSortie.vue === 'succes'
     ? sfSortieVueSucces(loc) : sfSortieVueSortie(loc);
   document.getElementById('detail-titre').textContent = titre;
-  document.getElementById('detail-content').innerHTML = corps;
+  sfRedessinerAutour(document.getElementById('detail-content'), corps, garde);
   document.getElementById('modal-detail')?.classList.add('modal-overlay--acq');
   bdAcqVerrouiller(sfSortie.vue !== 'succes');
 }
@@ -12761,7 +12837,10 @@ function sfSortieVueSortie(loc) {
         <p class="bd-acq__sx">Le jour où vous avez récupéré les clés${loc.date_sortie ? ` · fin de bail au ${fr(loc.date_sortie)}` : ''}.</p>
         <div class="bd-acq__sous">
           <input type="date" class="sf-input" id="so-cles" value="${esc(sfSortie.dateCles || '')}"
-                 onchange="sfSortieSetCles(this.value)" aria-label="Date de remise des clés">
+                 min="${SF_BAIL_ANNEE_MIN}-01-01" max="${sfBailAnneeMax()}-12-31"
+                 onchange="sfSortieSetCles(this)" onblur="sfSortieSetCles(this, true)"
+                 aria-label="Date de remise des clés" aria-describedby="so-cles-err">
+          <p class="sf-hint sf-hint--error" id="so-cles-err" hidden></p>
           ${avantEntree
             ? `<p class="bd-acq__note sf-loss">Les clés ne peuvent pas être rendues avant l'entrée
                  dans les lieux (${esc(fr(loc.date_entree))}).</p>`
@@ -12863,7 +12942,10 @@ function sfSortieVueSucces(loc) {
 }
 
 // ── Le brouillon : ces fonctions n'écrivent RIEN ──────────────────────────
-function sfSortieSetCles(v)     { if(sfSortie) { sfSortie.dateCles = v || null; sfSortieRender(); } }
+function sfSortieSetCles(champ, quitte = false) {
+  if(!sfSortie) return;
+  sfBailSaisirDate(champ, quitte, sfSortie.dateCles, date => { sfSortie.dateCles = date; sfSortieRender(champ); });
+}
 function sfSortieSetConforme(v) { if(sfSortie) { sfSortie.conforme = v; sfSortieRender(); } }
 
 function sfSortieFermer() {
@@ -16837,6 +16919,12 @@ function sfDateIso(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 function sfAujourdhuiIso() { return sfDateIso(new Date()); }
+// Un jour qui existe, dans une année plausible. L'an 2 — ce que laisse une
+// saisie au clavier interrompue — et le 31 février n'en sont pas.
+function sfDateEntre(v, anneeMin, anneeMax) {
+  const d = sfPretLitDate(v);
+  return !!d && sfDateIso(d) === v && d.getFullYear() >= anneeMin && d.getFullYear() <= anneeMax;
+}
 // Jours CALENDAIRES d'aujourd'hui (heure de l'appareil) jusqu'à une date
 // « YYYY-MM-DD » : 0 le jour même, négatif une fois passée. Compté sur deux
 // dates UTC, jamais en millisecondes depuis l'instant présent : l'ancien calcul
@@ -17243,8 +17331,7 @@ function sfPretComplet(s) {
 const SF_PRET_ANNEE_MIN = 1980;
 function sfPretAnneeMax() { return new Date().getFullYear() + 10; }
 function sfPretDateValide(v) {
-  const d = sfPretLitDate(v);
-  return !!d && sfPretIso(d) === v && d.getFullYear() >= SF_PRET_ANNEE_MIN && d.getFullYear() <= sfPretAnneeMax();
+  return sfDateEntre(v, SF_PRET_ANNEE_MIN, sfPretAnneeMax());
 }
 
 // L'amortissement du prêt d'un bien, ou null si la simulation est incomplète.

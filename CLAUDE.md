@@ -601,6 +601,8 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 | Prêt réel d'un bien (fiche et déclaration) · amortissement · intérêts d'une année civile | `sfPretReel()` · `sfPretAmortissement()` · `sfPretInteretsAnnee()` |
 | Intérêts d'emprunt d'un bien sur un exercice : saisis, calculés ou inconnus | `mfInteretsBien()`, additionnés par `mfBilanFeedCompute()` seulement · prêts lus à chaque ouverture : `mfLirePrets()` |
 | Date de première échéance : la saisir · est-elle plausible ? · y mener | `sfPretSaisirEcheance()` · `sfPretDateValide()` · `sfAllerPret()` |
+| Dates d'un départ (congé, préavis, clés, dépôt) : les saisir · un jour qui existe, dans une année plausible | `sfBailSaisirDate()` · `sfDateEntre()` |
+| Redessiner une fenêtre sans remplacer le champ qu'on remplit | `sfRedessinerAutour()` |
 | Redessiner l'onglet Performance après coup | `mfRedessinerPerformance()` — `mf-content` est aussi le conteneur de la page Locataires |
 | Ligne d'une simulation (liste et Plan de financement de la fiche) | `sfsLigneHtml()` · simulation retenue d'un bien : `sfsCreditRetenu()` |
 | Boutons pour créer une simulation (page, état vide, fiche) | `sfsBoutonsCreer(bienId)` |
@@ -769,6 +771,13 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
   chaque `change` rendait la date impossible à taper. N'enregistrer qu'une date complète et
   plausible, dire l'erreur au `blur`, ne pas redessiner le champ (`sfPretSaisirEcheance`).
   Et `new Date(2, 4, 1)` vaut 1902 : comparer la date relue à la chaîne saisie.
+  Dans une fenêtre dont le reste dépend de la date (congé, sortie, dépôt, v=119) :
+  redessiner AUTOUR du champ (`sfRedessinerAutour`), et ne garder AUCUNE date tant qu'elle
+  est incomplète — la précédente partirait en base sans être à l'écran.
+- **Redessiner une fenêtre au `change` d'un champ mange le clic qui suit** (v=119) :
+  `change` part quand on appuie sur « Enregistrer », le bouton est remplacé sous le doigt, et
+  le premier clic se perd sans un mot (retenue sur un dépôt). Ne mettre à jour que ce qui se
+  calcule.
 - **Une donnée lue « une fois par session » ment dès qu'elle change ailleurs** : prêts et
   bilans se relisent à chaque ouverture de la page qui les additionne (v=117). Et `null`
   (pas lu, ou en échec) n'est pas `[]` (aucun) : le second se compte, le premier se dit.
@@ -886,7 +895,8 @@ erreurs, CSP, écran vide, débordement), le même avec `--piege` (injections), 
 `node banc/favori.mjs` (l'import d'une annonce de bout en bout, en fenêtre
 visible, sur les fausses annonces de `banc/annonces.mjs`) et `node banc/photos.mjs`
 (les photos de l'annonce, à l'écran, trois largeurs) et `node banc/pret.mjs` (la date du
-prêt tapée au clavier, de la déclaration à la fiche et retour). Une page ajoutée à
+prêt tapée au clavier, de la déclaration à la fiche et retour) et `node banc/dates-locataire.mjs` (les quatre
+dates d'un départ, tapées). Une page ajoutée à
 `navigate()` s'ajoute au banc (garde `verification.test.js`). Un portail qui
 trompe la lecture devient un cas de `annonces.mjs` AVANT d'être corrigé. Le
 workflow « Vérification » lance tout, avec `scripts/verifier.mjs`, sur chaque

@@ -2656,6 +2656,7 @@ body:has(.sfn-barre) .sf-topnav__tests{ bottom:calc(84px + env(safe-area-inset-b
 .bd-acq__sx{ font-size:var(--sf-font-body-sm); color:var(--sf-text-3);
   line-height:1.55; margin:0 0 var(--sf-space-5); }
 .bd-acq__sous{ margin-top:var(--sf-space-5); }
+.bd-acq__sous .sf-hint--error{ margin-top:var(--sf-space-3); }
 .bd-acq__note{ font-size:var(--sf-font-body-sm); color:var(--sf-text-2);
   margin:var(--sf-space-5) 0 0; line-height:1.55; }
 .bd-acq__lien{ background:none; border:0; padding:0; font:inherit;
