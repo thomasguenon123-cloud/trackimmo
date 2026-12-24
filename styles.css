@@ -3720,10 +3720,23 @@ table.sfb-t{ width:100%; border-collapse:collapse; font-size:clamp(13px, 0.85vw,
 .sfp-t tbody tr{ cursor:default; }
 .sfp-t tbody tr:hover{ background:transparent; }
 .sfp-t td, .sfp-t th{ padding:8px clamp(12px, 1vw, 20px); }
-.sfp-t td:nth-child(n+3), .sfp-t th:nth-child(n+3){ text-align:right; font-variant-numeric:tabular-nums; }
-.sfp-details summary{ cursor:pointer; color:var(--sf-text-2); font-size:var(--sf-font-body);
-  padding:clamp(8px, 0.8vw, 12px) 0; }
-.sfp-details[open] summary{ padding-bottom:var(--sf-space-4); }
+.sfp-t :is(td, th):first-child{ padding-left:var(--sf-pad-carte); }
+.sfp-t :is(td, th):last-child{ padding-right:var(--sf-pad-carte); }
+.sfp-t .sfp-d{ white-space:nowrap; }
+/* v=117 : par une classe, et non par le rang — la colonne des dates n'existe
+   que si la date de la première échéance est connue. */
+.sfp-t .sfp-m{ text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+/* La date de la première échéance : un champ de la charte, sous les chiffres
+   qu'elle situe dans le temps. */
+.sfp-date{ max-width:300px; }
+/* Le tableau replié : la dernière ligne de la carte, sur toute sa largeur. */
+.sfp-details{ border-top:var(--sf-border-width) solid var(--sf-border); }
+.sfp-note{ margin:0; padding:var(--sf-pad-ligne-y) var(--sf-pad-carte); font-size:var(--sf-font-body-sm); color:var(--sf-text-2); }
+/* Trois cents lignes : elles défilent dans leur cadre, en-tête à demeure, au
+   lieu d'allonger la fiche de douze écrans. */
+.sfp-wrap{ max-height:min(480px, 60vh); overflow:auto; border:0; border-radius:0;
+  border-top:var(--sf-border-width) solid var(--sf-border); }
+.sfp-wrap:focus-visible{ outline:var(--sf-focus-width) solid var(--sf-focus); outline-offset:calc(-1 * var(--sf-focus-width)); }
 
 /* ── MONTANTS ALIGNÉS À DROITE (arbitrage de Thomas, 05/08/2026) ─────────────
    Sur une colonne d'argent, c'est l'unité qui doit s'aligner, pas la première

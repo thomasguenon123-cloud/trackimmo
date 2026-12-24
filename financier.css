@@ -692,6 +692,9 @@
   padding:var(--sf-space-5) var(--sf-space-6); margin-bottom:var(--sf-space-6);
   font-size:var(--sf-font-body-sm); color:var(--sf-text-2); }
 .mfx-scope svg{ flex-shrink:0; color:var(--sf-text-3); }
+/* v=117 : le texte part d'une largeur modeste et grandit. Sans cela, sur un
+   téléphone, il passait à la ligne et laissait l'icône seule sur la sienne. */
+.mfx-scope > span:not(.mfx-scope__a){ flex:1 1 200px; min-width:0; }
 .mfx-scope b{ color:var(--sf-text); font-weight:var(--sf-weight-semibold); }
 .mfx-scope__a{ margin-left:auto; }
 .mfx-bilan{ display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr);

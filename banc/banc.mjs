@@ -48,7 +48,11 @@ const ECRANS = [
   ...['bien', 'finances', 'visites', 'nego', 'locatif', 'sci'].map(o => fiche('bien-immeuble', o)),
   ...['bien', 'finances', 'visites', 'nego'].map(o => fiche('bien-long', o)),
   fiche('bien-t4', 'finances'),
+  { nom: 'fiche-tableau-du-pret', aller: `sfOuvrirFiche('bien-immeuble', 'finances'); (async () => {
+      while (!document.querySelector('.sfp-details')) await new Promise(r => setTimeout(r, 30));
+      document.querySelector('.sfp-details').open = true; })()` },
   { nom: 'suivi-performance', aller: `mfTab = 'performance'; navigate('module-financier')` },
+  { nom: 'suivi-declaration-en-propre', aller: `mfTab = 'performance'; mfDeclarantId = 'propre'; navigate('module-financier')` },
   { nom: 'suivi-mensuel', aller: `mfTab = 'suivi'; navigate('module-financier')` },
   { nom: 'locataires', aller: `navigate('locataires')` },
   ...['sci', 'annuaire', 'echeances', 'bilans'].map(t => ({ nom: `administration-${t}`, aller: `adminTab = '${t}'; navigate('administration')` })),

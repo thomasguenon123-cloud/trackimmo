@@ -65,3 +65,5 @@ jobs:
         run: node banc/favori.mjs
       - name: Les photos de l'annonce, à l'écran
         run: node banc/photos.mjs
+      - name: La date du prêt, de la déclaration à la fiche
+        run: node banc/pret.mjs

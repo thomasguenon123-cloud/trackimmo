@@ -25,10 +25,11 @@ function pieger(v, cle) {
 }
 
 export function jeu({ admin = false, piege = false } = {}) {
-  // La base d'après la migration de la v=114 (type « Maison », frais d'agence compris ou non).
-  const u = { user_id: 'u1', is_test: false, frais_agence_inclus: null, created_at: '2026-09-01T10:00:00Z', updated_at: '2026-11-20T10:00:00Z' };
+  // La base d'après la migration de la v=114 (type « Maison », frais d'agence compris ou non)
+  // et celle du prêt réel (v=109).
+  const u = { user_id: 'u1', is_test: false, frais_agence_inclus: null, date_premiere_echeance: null, created_at: '2026-09-01T10:00:00Z', updated_at: '2026-11-20T10:00:00Z' };
   const biens = [
-    { ...F.IMMEUBLE, ...u, surface: 120, type_bien: 'Immeuble' },
+    { ...F.IMMEUBLE, ...u, surface: 120, type_bien: 'Immeuble', date_premiere_echeance: '2026-01-05' },
     { ...F.T3_LYON, ...u, surface: 68, type_bien: 'T3' },
     { ...F.T4_PARIS, ...u, mode_detention: 'propre', surface: 95, type_bien: 'T4' },
     { ...F.EN_PROSPECTION, ...u, surface: 41, type_bien: 'T2', fiscalite: { loyer_meuble: 1250, mobilier: 6000 } },
@@ -54,7 +55,12 @@ export function jeu({ admin = false, piege = false } = {}) {
                         libelle: 'Réparation chaudière', montant: 455, frequence: 'Ponctuelle', recuperable_locataire: false, lissable: false }],
     simulations_credit: [{ id: 'sim-1', ...u, bien_id: 'bien-long', retenue: true, nom_simulation: 'Offre banque A',
                            montant_emprunte: 170000, taux_interet: 3.45, duree_ans: 25, assurance_mensuelle: 30,
-                           revenus_mensuels: 4200, notes: 'Frais de dossier offerts' }],
+                           revenus_mensuels: 4200, notes: 'Frais de dossier offerts' },
+                         // Deux prêts signés : l'un daté (l'immeuble de la SCI), l'autre pas encore (le T4 en propre).
+                         { id: 'sim-2', ...u, bien_id: F.IMMEUBLE.id, retenue: true, nom_simulation: 'Prêt de l’immeuble',
+                           montant_emprunte: 160000, taux_interet: 3.2, duree_ans: 20, assurance_mensuelle: 25, revenus_mensuels: 4200 },
+                         { id: 'sim-3', ...u, bien_id: 'bien-t4', retenue: true, nom_simulation: 'Offre banque B',
+                           montant_emprunte: 420000, taux_interet: 3.4, duree_ans: 25, assurance_mensuelle: 65, revenus_mensuels: 5200 }],
     visites: [{ id: 'vis-1', ...u, bien_id: 'bien-long', date_visite: '2026-11-15', type_visite: 'achat',
                 adresse: '4 rue de l’Exemple, Lyon', note_sur_5: 4, notes: 'Lumineux, copropriété bien tenue',
                 biens: { titre: biens[4].titre, ville: 'Lyon' } }],
