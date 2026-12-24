@@ -153,13 +153,14 @@ verifie(r.status === 400 && /bloqué/.test(ji.error) && !etat.journal.includes('
     try {
       const r = await photo(new Request('http://x/', { method: 'POST', headers: sub ? { Authorization: 'Bearer ' + jwt(sub) } : {}, body: corps }));
       const octets = new Uint8Array(await r.arrayBuffer());
-      return { statut: r.status, type: r.headers.get('content-type'), octets, code: r.status === 200 ? null : JSON.parse(new TextDecoder().decode(octets)).error, vus: demandes.map(d => d.url) };
+      return { statut: r.status, type: r.headers.get('content-type'), image: r.headers.get('x-type-image'), expose: r.headers.get('access-control-expose-headers'), octets, code: r.status === 200 ? null : JSON.parse(new TextDecoder().decode(octets)).error, vus: demandes.map(d => d.url) };
     } finally { console.log = consoleLog; }
   };
   const P = 'https://img.leboncoin.fr/api/v1/a/b.jpg?rule=ad-large';
   web = { [P]: () => new Response(JPEG, { headers: { 'content-type': 'text/html' } }) };
   let r = await demander(P);
   verifie(r.statut === 200 && r.type === 'application/octet-stream' && Buffer.from(JPEG).equals(Buffer.from(r.octets)), 'photo : un compte actif reçoit la photo intacte, octet pour octet');
+  verifie(r.image === 'image/jpeg' && r.expose === 'x-type-image', 'photo : son vrai type voyage à part, lisible par le navigateur');
   verifie(demandes[0].opt.redirect === 'manual' && !Object.keys(demandes[0].opt.headers).some(h => /referer|cookie|authorization|apikey/i.test(h)) && /Stonefolio/.test(demandes[0].opt.headers['User-Agent']), 'photo : le relais dit son nom, sans rien transmettre de l\'utilisateur');
   for (const [sub, qui] of [[ATTENTE, 'en attente'], ['33333333-3333-3333-3333-333333333333', 'sans profil'], [null, 'sans jeton']]) {
     r = await demander(P, sub);
@@ -175,7 +176,7 @@ verifie(r.status === 400 && /bloqué/.test(ji.error) && !etat.journal.includes('
   const B = 'https://file.bienici.com/photo/1.jpg', O = 'https://storage.gra.cloud.ovh.net/v1/1.jpg';
   web = { [B]: () => vers(O), [O]: () => new Response(WEBP) };
   r = await demander(B);
-  verifie(r.statut === 200 && r.octets.length === WEBP.length && r.vus.join() === [B, O].join(), 'photo : la redirection de Bien\'ici vers son stockage est suivie');
+  verifie(r.statut === 200 && r.image === 'image/webp' && r.octets.length === WEBP.length && r.vus.join() === [B, O].join(), 'photo : la redirection de Bien\'ici vers son stockage est suivie');
   for (const ailleurs of ['https://exemple.fr/1.jpg', 'http://file.bienici.com/2.jpg', 'https://10.0.0.1/', '']) {
     web = { [B]: () => vers(ailleurs) };
     r = await demander(B);

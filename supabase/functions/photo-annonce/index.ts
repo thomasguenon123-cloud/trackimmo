@@ -23,6 +23,7 @@ const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Expose-Headers': 'x-type-image',
 };
 
 // Les portails que Stonefolio reconnait (SF_SOURCES_DOMAINES, app.js) : une
@@ -138,11 +139,13 @@ Deno.serve(async (req) => {
     const adresse = corps?.adresse;
     if (typeof adresse !== 'string' || adresse.length > 1000) throw new Refus('adresse', 400);
     const octets = await chercher(adresse);
-    if (!typeImage(octets)) throw new Refus('format', 415);
+    const type = typeImage(octets);
+    if (!type) throw new Refus('format', 415);
     // « octet-stream » a dessein : supabase-js rend alors le fichier intact. Un
-    // type image/* serait lu comme du texte, et la photo perdue.
+    // type image/* serait lu comme du texte, et la photo perdue. Le vrai type,
+    // lu dans le fichier, voyage a part (X-Type-Image).
     return new Response(octets, { status: 200, headers: {
-      ...corsHeaders, 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+      ...corsHeaders, 'Content-Type': 'application/octet-stream', 'X-Type-Image': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
     } });
   } catch (e) {
     const refus = e instanceof Refus ? e : new Refus('interne', 500);

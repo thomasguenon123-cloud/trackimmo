@@ -4311,13 +4311,19 @@ function sfPaquetValide(brut) {
   const liste = (v, combien, n) => (Array.isArray(v) ? v.slice(0, combien) : []).map(x => txt(x, n)).filter(Boolean);
   const adresse = txt(brut.adresse, 2000);
   if (!/^https?:\/\/[^\s/]+/i.test(adresse)) return null;
+  const objets = (v, combien) => (Array.isArray(v) ? v.slice(0, combien) : []).filter(x => x && typeof x === 'object');
+  const image = v => typeof v === 'string' && v.length <= 1000 && /^https:\/\//i.test(v) ? v : '';
   return {
     favori: Number.isInteger(brut.favori) ? brut.favori : 0,
     adresse, canonique: txt(brut.canonique, 2000), titre: txt(brut.titre, 500),
     h1: liste(brut.h1, 5, 500),
     og: { title: txt(brut.og?.title, 500), description: txt(brut.og?.description, 500), url: txt(brut.og?.url, 2000) },
     jsonld: liste(brut.jsonld, 20, 60000),
-    selection: txt(brut.selection, 20000), texte: txt(brut.texte, 20000),
+    selection: txt(brut.selection, 20000), texte: txt(brut.texte, 20000), haut: txt(brut.haut, 4000),
+    // Les photos (favori 3). ⚠️ Un titre vide se garde : `rang` compte les titres.
+    titres: (Array.isArray(brut.titres) ? brut.titres.slice(0, 60) : []).map(x => txt(x, 120)),
+    photos: objets(brut.photos, 40).map(x => ({ u: image(x.u), grande: image(x.grande), lien: txt(x.lien, 1000), rang: Number.isInteger(x.rang) ? x.rang : 0, alt: txt(x.alt, 120) })).filter(x => x.u),
+    galeries: objets(brut.galeries, 12).map(x => ({ cle: txt(x.cle, 60), objets: !!x.objets, l: liste(x.l, 40, 1000).filter(image) })).filter(x => x.l.length),
   };
 }
 
@@ -4352,17 +4358,24 @@ function sfPaquetLien(p) {
    de page sans la recharger peut garder les données de l'annonce précédente.
    Même fin de chemin, ou même identifiant ; pas de lien canonique (ou celui de
    l'accueil) : rien à redire. */
+const sfAdresseChemin = u => u.split(/[?#]/)[0].replace(/^https?:\/\/[^/]+/i, '').replace(/\/+$/, '').toLowerCase();
+/* Les identifiants que porte un chemin : six chiffres et plus, ou un segment en
+   lettres et chiffres. ⚠️ Cinq chiffres sont un CODE POSTAL : deux annonces de la
+   même ville passaient pour la même, et le prix de la précédente avec (v=113).
+   ⚠️ L'un d'eux peut être le numéro de l'AGENCE (Bien'ici) : partager un seul
+   identifiant ne suffit pas, il faut tous ceux de la plus courte (v=115). */
+function sfAdresseIds(chemin) {
+  return [...(chemin.match(/\d{6,}/g) || []), ...chemin.split(/[/.]/).filter(x => /^(?=.*\d)(?=.*[a-z])[a-z\d]{8,}$/.test(x))];
+}
+const sfIdsCompris = (petits, grands) => petits.length > 0 && petits.every(i => grands.includes(i));
+
 function sfPaquetEnteteAJour(p) {
-  const chemin = u => u.split(/[?#]/)[0].replace(/^https?:\/\/[^/]+/i, '').replace(/\/+$/, '').toLowerCase();
-  const dit = chemin(p.canonique || p.og.url), vu = chemin(p.adresse);
+  const dit = sfAdresseChemin(p.canonique || p.og.url), vu = sfAdresseChemin(p.adresse);
   if (!dit || dit === vu) return true;
   const fin = c => c.split('/').pop().replace(/\.[a-z]+$/, '');
   if (fin(dit) === fin(vu)) return true;
-  /* L'identifiant de l'annonce : six chiffres et plus, ou un segment en lettres et
-     chiffres. ⚠️ Cinq chiffres sont un CODE POSTAL : deux annonces de la même ville
-     passaient pour la même, et le prix de la précédente avec (v=113). */
-  const ids = c => [...(c.match(/\d{6,}/g) || []), ...c.split(/[/.]/).filter(x => /^(?=.*\d)(?=.*[a-z])[a-z\d]{8,}$/.test(x))];
-  if (ids(dit).some(i => ids(vu).includes(i))) return true;
+  const ids = [sfAdresseIds(dit), sfAdresseIds(vu)];
+  if (sfIdsCompris(ids[0], ids[1]) || sfIdsCompris(ids[1], ids[0])) return true;
   /* Deux adresses pour la même annonce (identifiants en lettres, site du même
      groupe) : le titre qui voyage avec les données est celui de l'onglet (v=113). */
   const t = tiNormTexte(p.titre), og = tiNormTexte(p.og.title);
@@ -4469,7 +4482,11 @@ function sfPaquetLire(p) {
   const r = { ...bas.r };
   const objet = [p.titre, p.adresse].join(' ');   // une location n'a pas de prix d'achat
   const location = /\b(?:location|louer)\b/i.test(objet) && !/\b(?:vente|vendre|achat)\b/i.test(objet);
-  r.prix_affiche = location ? null : seule(lie.prix, haut.prix_affiche) ?? haut.prix_affiche ?? (prixTexte.length === 1 ? prixTexte[0] : null);
+  // L'en-tête de la page, au-dessus de `main` (Leboncoin y met le prix, v=115) : il
+  // départage les prix du texte, ou donne le sien quand le texte n'en a aucun.
+  const prixEntete = seule(uniques(sfAnnonceLireDetail(p.haut, surface).prix));
+  r.prix_affiche = location ? null : seule(lie.prix, haut.prix_affiche) ?? haut.prix_affiche
+    ?? (prixTexte.length ? seule(prixTexte, prixEntete) : prixEntete);
   r.surface_m2 = surface ?? bas.r.surface_m2;
   const pieces = seule(lie.pieces, null);
   r.type_bien = haut.type_bien ?? (pieces ? sfAnnonceType(`${Math.floor(pieces)} pièces`) : null) ?? bas.r.type_bien;
@@ -4703,7 +4720,7 @@ function sfnAnnonceHtml() {
       </span></summary>
       <div class="sff-block__b">
         <div class="sf-field">
-          <span class="sf-tete"><label class="sf-label" for="sfn-annonce-texte">Texte de l'annonce</label>${sfAide('Le texte est lu sur cet appareil : il n’est ni envoyé ni enregistré. Seuls les champs encore vides sont remplis.', 'le texte de l’annonce', 'sfn-annonce-aide')}</span>
+          <span class="sf-tete"><label class="sf-label" for="sfn-annonce-texte">Texte de l'annonce</label>${sfAide('Le texte est lu sur cet appareil : il n’est ni envoyé ni enregistré. Seuls les champs encore vides sont remplis. Avec le favori, les photos de l’annonce passent par le serveur de Stonefolio, qui n’en garde aucune copie.', 'le texte de l’annonce', 'sfn-annonce-aide')}</span>
           <textarea class="sf-input" id="sfn-annonce-texte" rows="6" aria-describedby="sfn-annonce-aide"
             placeholder="Copiez le texte de l'annonce sur SeLoger, Bien'ici, PAP, Leboncoin ou Jinka, puis collez-le ici."></textarea>
         </div>
@@ -4713,6 +4730,135 @@ function sfnAnnonceHtml() {
         <div class="sfn-annonce__bilan" id="sfn-annonce-bilan" role="status" aria-live="polite"></div>
       </div>
     </details>`;
+}
+
+/* ─── LES PHOTOS DE L'ANNONCE (v=115, THO-172) ─────────────────────────────
+   Le portail affiche ses photos mais interdit à une autre page de les lire :
+   elles passent une à une par la fonction serveur photo-annonce, qui n'en garde
+   rien (accord de Thomas du 23/12). Le favori dit d'où vient chacune, le tri se
+   fait ici. Elles rejoignent la section « Photos et documents », à garder ou à
+   retirer, et ne sont enregistrées qu'avec la fiche.
+
+   ⚠️ UNE PHOTO D'ANNONCE VOISINE N'ENTRE JAMAIS : la page en montre toujours. Dans
+   le doute, une photo de moins. Garde : test/photos-annonce.test.js. */
+const SF_PHOTOS_ANNONCE = { max: 20, ensemble: 4, refus: 3, appel: 12000, delai: 30000 };
+const SF_PHOTO_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
+const SF_PHOTO_DESSIN = /(?:^|[^a-z])(?:logo|avatar|picto|sprite|placeholder)|\.svg$/i;
+let sfnPhotos = null;   // la reprise de la fiche ouverte : { total, surPage, faites, recues, finie, promesse }
+
+// Bien'ici met la taille voulue dans l'adresse ; sans elle, la photo entière.
+const sfPhotoEntiere = u => /^https:\/\/file\.bienici\.com\/[^?]+\?(?:.*&)?width=/i.test(u) ? u.split('?')[0] : u;
+
+/* Les photos DU BIEN, dans l'ordre de l'annonce, chacune avec l'adresse à essayer
+   d'abord et celle de secours ; `total` : combien l'annonce en porte. */
+function sfPaquetPhotos(p) {
+  if (sfPaquetEstListe(p)) return { photos: [], total: 0 };
+  // La même photo se demande en plusieurs tailles : par ses paramètres, ou dans son chemin.
+  const cle = u => u.split(/[?#]/)[0].replace(/\d{2,4}x\d{2,4}/g, '');
+  const image = u => !!u && SF_SOURCES_DOMAINES.some(([d]) => sfHoteEst((/^https:\/\/([^/?#:]+)/i.exec(u) || [])[1] || '', d))
+    && !SF_PHOTO_DESSIN.test(cle(u).split('/').pop());
+  // Un lien qui reste sur l'annonce, ou qui ouvre la photo elle-même.
+  const lienPropre = sfPaquetLien(p), ids = sfAdresseIds(sfAdresseChemin(p.adresse));
+  const reste = l => !l || !/^https?:/i.test(l) || sfPaquetLien({ adresse: l }) === lienPropre
+    || sfIdsCompris(ids, sfAdresseIds(sfAdresseChemin(l))) || (image(l) && /\.(?:jpe?g|png|webp)$/i.test(cle(l)));
+
+  const coupe = p.titres.findIndex(t => SF_ANNONCE_VOISINES.test(t.trim()));
+  const vues = p.photos.filter(x => image(x.u) && !SF_PHOTO_DESSIN.test(x.alt));
+  const siennes = vues.filter(x => (coupe < 0 || x.rang <= coupe) && reste(x.lien));
+  const voisines = new Set(vues.filter(x => !siennes.includes(x)).map(x => cle(x.u)));
+  /* Le bien montre ses photos ensemble, avant tout autre bloc de la page : un seul
+     groupe entre deux titres, le premier qui en a plusieurs. */
+  const groupes = [...new Set(siennes.map(x => x.rang))].map(r => siennes.filter(x => x.rang === r));
+  const groupe = groupes.find(g => g.length > 1) || groupes[0] || [];
+  const montrees = new Map(groupe.map(x => [cle(x.u), x]));
+
+  /* La galerie écrite dans la page, si elle est sûrement celle du bien : elle porte
+     deux photos montrées (une seule, si la page n'en montre qu'une et que ce n'est
+     pas une liste d'objets, donc peut-être d'annonces), et aucune voisine. */
+  const taille = g => /thumb|small|mini|vignette/i.test(g.cle + g.l[0]) ? -1 : /large|grand|full|origin|big|hd/i.test(g.cle + g.l[0]) ? 1 : 0;
+  const galerie = p.galeries.map(g => ({ ...g, l: g.l.filter(image) })).filter(g => {
+    const cles = new Set(g.l.map(cle)), communes = [...montrees.keys()].filter(c => cles.has(c)).length;
+    return communes >= (montrees.size > 1 || g.objets ? 2 : 1) && ![...cles].some(c => voisines.has(c));
+  }).sort((a, b) => b.l.length - a.l.length || taille(b) - taille(a))[0];
+
+  const photos = new Map();
+  for (const u of galerie ? galerie.l : groupe.map(x => x.u)) {
+    const x = montrees.get(cle(u));
+    if (photos.has(cle(u))) continue;
+    const essais = [x?.grande, u, x?.u].filter(image);
+    photos.set(cle(u), { adresses: [...new Set([sfPhotoEntiere(essais[0]), essais[essais.length - 1]])] });
+  }
+  return { photos: [...photos.values()].slice(0, SF_PHOTOS_ANNONCE.max), total: photos.size };
+}
+
+/* Une photo, par le relais. Rend { fichier }, ou { arret } : vrai quand rien d'autre
+   ne passera (relais absent, compte refusé, réseau coupé), faux quand seule cette
+   photo manque. */
+async function sfPhotoDemander(adresse, nom) {
+  const { data, error, response } = await db.functions.invoke('photo-annonce', { body: { adresse }, timeout: SF_PHOTOS_ANNONCE.appel });
+  if (error) return { arret: ![400, 413, 415, 502, 504].includes(error.context?.status) };
+  const type = response?.headers?.get('x-type-image');
+  if (!SF_PHOTO_TYPES[type] || !data?.size) return { arret: false };
+  return { fichier: new File([data], `${nom}.${SF_PHOTO_TYPES[type]}`, { type }) };
+}
+
+function sfnReprendrePhotos(paquet) {
+  const { photos, total } = sfPaquetPhotos(paquet);
+  const etat = sfnPhotos = { total: photos.length, surPage: total, faites: 0, recues: 0, finie: !photos.length };
+  const jeton = sfnJeton, fin = Date.now() + SF_PHOTOS_ANNONCE.delai;
+  const encoreLa = () => jeton === sfnJeton && currentPage === 'nouveau';
+  let suivante = 0, arret = false;
+  const reprendre = async i => {
+    let r;
+    for (const adresse of photos[i].adresses) {
+      r = await sfPhotoDemander(adresse, `annonce-${i + 1}`);
+      if (r.fichier || r.arret) break;
+    }
+    if (r.arret) arret = true;
+    if (!r.fichier) return;
+    const _file = await sfReduirePhoto(r.fichier), data = await sfLireDataUrl(_file);
+    if (!encoreLa()) return;
+    // À sa place parmi celles de l'annonce, sans déplacer ce qu'on a ajouté à la main.
+    const place = bienPhotos.findIndex(x => x._rang > i);
+    bienPhotos.splice(place < 0 ? bienPhotos.length : place, 0, { kind: 'b64', data, name: _file.name, _file, _rang: i });
+    if (!etat.recues++) sfnSectionPhotos().open = true;
+    sfnModifie = true;
+    refreshBienPhotos();
+  };
+  const tant = async condition => {
+    while (condition() && !arret && suivante < photos.length && Date.now() < fin && encoreLa()) {
+      try { await reprendre(suivante++); } catch (e) { /* cette photo manquera, et le bilan le dira */ }
+      etat.faites++;
+      if (encoreLa()) sfnPhotosDire();
+    }
+  };
+  etat.promesse = (async () => {
+    /* Une à la fois tant que rien n'est arrivé, puis quelques-unes ensemble. Rien que
+       des refus : ce portail ne veut pas d'un serveur, on n'insiste pas. */
+    await tant(() => !etat.recues && etat.faites < SF_PHOTOS_ANNONCE.refus);
+    if (etat.recues) await Promise.all(Array.from({ length: SF_PHOTOS_ANNONCE.ensemble }, () => tant(() => true)));
+    etat.finie = true;
+    if (encoreLa()) sfnPhotosDire();
+  })();
+}
+
+const sfnSectionPhotos = () => document.querySelector('.sfn-sec[data-sec="fichiers"]') || {};
+function sfnVoirPhotos() {
+  const sec = sfnSectionPhotos();
+  sec.open = true;
+  sfAmenerDansLeChamp(sec);
+}
+
+// Où en est la reprise, dans le bilan. Le décompte ne se lit pas à voix haute à chaque photo.
+function sfnPhotosDire() {
+  const el = document.getElementById('sfn-annonce-photos'), e = sfnPhotos;
+  if (!el || !e) return;
+  const s = e.recues > 1 ? 's' : '';
+  el.innerHTML = !e.finie ? `<span>Reprise des photos… <span aria-hidden="true">${e.faites} sur ${e.total}</span></span>`
+    : !e.total ? '<span class="sf-hint">Aucune photo trouvée sur la page.</span>'
+    : !e.recues ? '<span class="sf-hint">Les photos n\'ont pas pu être reprises. Ajoutez les vôtres dans « Photos et documents ».</span>'
+    : `<span>${e.recues} photo${s} reprise${s}${e.recues < e.surPage ? ` sur ${e.surPage}` : ''}</span>
+      <button type="button" class="sf-btn sf-btn--secondary sf-btn--sm" onclick="sfnVoirPhotos()">${sfAccIcon('image', 15)} Voir les photos</button>`;
 }
 
 // `recu` : l'annonce remise directement par le favori ; sinon, le texte collé.
@@ -4757,6 +4903,12 @@ function sfnRemplirDepuisAnnonce(recu) {
       <p class="sf-hint">Ouvrez l'annonce qui vous intéresse dans son propre onglet, puis cliquez de nouveau sur le favori.</p>`;
     return { remplis, gardes };
   }
+  /* Les photos, comme un champ : seulement si la fiche n'en a pas. Une seconde
+     lecture pendant la reprise ne la relance pas. */
+  const avecPhotos = paquet?.favori >= 3 && (remplis.length || gardes.length);
+  if (avecPhotos && (!sfnPhotos || sfnPhotos.finie)) {
+    if (bienPhotos.length) { sfnPhotos = null; gardes.push('Photos'); } else sfnReprendrePhotos(paquet);
+  }
   if (!remplis.length && !gardes.length) {
     bilan.innerHTML = `<p class="sfn-annonce__t">Rien de reconnu dans ce texte.</p>
       <p class="sf-hint">Collez le texte de l'annonce elle-même : son prix, sa surface ou sa ville doivent y figurer.</p>`;
@@ -4768,11 +4920,13 @@ function sfnRemplirDepuisAnnonce(recu) {
       : 'Aucun champ vide à remplir'}</p>
     ${remplis.length ? `<ul class="sfn-annonce__l">${remplis.map(([l, v]) =>
       `<li><span>${esc(l)}</span><b>${esc(v)}</b></li>`).join('')}</ul>` : ''}
+    <div class="sfn-annonce__photos" id="sfn-annonce-photos"></div>
     ${gardes.length ? `<p class="sf-hint">Déjà renseignés, laissés tels quels : ${esc(gardes.join(', '))}.</p>` : ''}
     ${aDire ? `<p class="sf-hint">Frais d'agence annoncés : ${esc(sfEur(aDire))}, déjà compris dans le prix.</p>` : ''}
     ${manquent.length ? `<p class="sf-hint">Non trouvés dans l'annonce : ${esc(manquent.join(', '))}.</p>` : ''}
-    ${ancien ? '<p class="sf-hint">Votre favori est une ancienne version, qui lit moins de champs. <a href="envoyer.html" target="_blank" rel="noopener">Réinstaller le favori</a></p>' : ''}
+    ${ancien ? '<p class="sf-hint">Votre favori est une ancienne version, qui lit moins de champs et ne reprend pas les photos. <a href="envoyer.html" target="_blank" rel="noopener">Réinstaller le favori</a></p>' : ''}
     ${remplis.length ? '<p class="sf-hint">Vérifiez ces valeurs avant d\'enregistrer.</p>' : ''}`;
+  if (avecPhotos) sfnPhotosDire();
   return { remplis, gardes };
 }
 
@@ -5120,6 +5274,7 @@ async function renderNouveau(el, bien, precedente) {
   if (bien && ailleurs) bienDetailBack = precedente;
   // Modèle hybride : photos/docs normalisés en {kind, path?, bucket?, data?, name?}.
   bienPhotos = tiNormalizePhotos(bien?.photos_paths, bien?.photos, 'biens-photos');
+  sfnPhotos = null;
   bienDocs = tiNormalizeDocs(bien?.documents_paths, bien?.documents, 'biens-documents');
   const retourLib = bien ? 'Fiche du bien' : (PAGE_LABELS[sfnRetour.page] || 'Mes biens');
 
@@ -5700,7 +5855,13 @@ async function saveBien() {
       editingId = bienId;
     }
 
-    // 2. Upload des NOUVEAUX fichiers (kind:'b64') vers Storage
+    // 2. Les photos de l'annonce encore en route font partie de la fiche : on les attend (v=115).
+    if(sfnPhotos && !sfnPhotos.finie){
+      btn.innerHTML='<span class="sf-attente"></span>Photos de l\'annonce…';
+      await sfnPhotos.promesse;
+    }
+
+    // Upload des NOUVEAUX fichiers (kind:'b64') vers Storage
     btn.innerHTML='<span class="sf-attente"></span>Envoi des fichiers…';
     const photosPaths = [];
     for(const p of bienPhotos){
