@@ -2857,8 +2857,7 @@ function sfLoyersAttendus() {
          le calcul calendaire de `mfLoyerProrata`, deja source unique du
          montant du : hors periode d'occupation, rien n'est attendu. */
       if (!sfBailCouvre(loc, mois, annee)) continue;
-      const prorata = mfLoyerProrata(parseFloat(loc.loyer_bail_hc) || 0, mois, annee,
-                                     loc.date_entree, loc.date_sortie);
+      const prorata = sfProrataBail(loc, mois, annee);
 
       const ligne = mfFindLoyer(loc.bien_id, mois, annee) || null;
       const pointe = sfLoyerPointe(ligne);
@@ -2882,7 +2881,7 @@ function sfLoyersAttendus() {
         // prorata loi 1989 que le loyer de bail ne reflete pas. Quand elle
         // n'existe pas, on annonce le PRORATA et non le loyer plein : le mois
         // de sortie d'un preavis n'est du qu'au jour du depart.
-        montant: ligne ? (parseFloat(ligne.loyer_du) || 0) : prorata.montant,
+        montant: ligne ? (parseFloat(ligne.loyer_du) || 0) : prorata.loyer,
         ligneId: ligne?.id || null, pointe, enRetard,
       });
     }
@@ -7545,7 +7544,7 @@ async function renderBienDetail(el) {
                     <div class="bd-loc-av">${((locActif.prenom?.[0]||'')+(locActif.nom?.[0]||'')||'?').toUpperCase()}</div>
                     <div style="min-width:0">
                       <div class="bd-loc-name">${esc([locActif.prenom,locActif.nom].filter(Boolean).join(' ')||'—')}</div>
-                      <div class="bd-loc-sub">${esc(locActif.email||locActif.telephone||'')}${locActif.loyer_bail_hc?` · ${sfEur(locActif.loyer_bail_hc)} /mois HC`:''}</div>
+                      <div class="bd-loc-sub">${esc(locActif.email||locActif.telephone||'')}${sfLoyerBail(locActif)?` · ${sfEur(sfLoyerBail(locActif))} /mois HC`:''}</div>
                     </div>
                     <span class="bd-occ ${occupation.type}">${occupation.label}</span>
                   </div>` : `
@@ -9663,7 +9662,7 @@ function mfDaysOccupiedInMonth(mois, annee, dateEntree, dateSortie) {
    ⚠️ Chaque montant est arrondi SÉPARÉMENT : la base stocke `loyer_du` et
    `charges_dues` dans deux colonnes, et c'est chacune qui doit être juste.  */
 function sfProrataBail(loc, mois, annee) {
-  const p = mfLoyerProrata(parseFloat(loc?.loyer_bail_hc) || 0, mois, annee,
+  const p = mfLoyerProrata(sfLoyerBail(loc, mois, annee), mois, annee,
                            loc?.date_entree, loc?.date_sortie);
   const pleines = parseFloat(loc?.charges_bail) || 0;
   const charges = p.jours === 0 ? 0
@@ -9671,6 +9670,33 @@ function sfProrataBail(loc, mois, annee) {
                 : pleines;
   return { loyer: p.montant, charges, jours: p.jours, joursMois: p.joursMois,
            prorata: p.prorata };
+}
+
+/* LE LOYER DU BAIL À UNE DATE (THO-12, v=121) — hors charges, mois plein.
+
+   Le bail ne portait qu'un loyer, sans date : le réviser aurait changé aussi
+   les mois passés dont la ligne n'existe pas encore. `loyer_bail_hc` reste le
+   DERNIER loyer convenu ; `revisions` garde les précédents, chacun avec le
+   premier mois où il a cessé de s'appliquer.
+
+   La première révision qui prend effet APRÈS le mois demandé dit ce qu'on
+   payait ce mois-là (`loyer_avant`). S'il n'y en a pas, c'est le dernier loyer.
+   Sans mois : le mois en cours — une révision déjà enregistrée pour le mois
+   prochain ne s'affiche pas comme le loyer d'aujourd'hui.
+
+   Une entrée illisible est écartée : elle ne décide jamais d'un montant.
+   Seule fonction à lire `loyer_bail_hc` pour en tirer un loyer (garde
+   `loyer-a-une-date.test.js`). */
+function sfRevisionsBail(loc) {
+  return (Array.isArray(loc?.revisions) ? loc.revisions : [])
+    .filter(r => /^\d{4}-(0[1-9]|1[0-2])$/.test(r?.premier_mois || '') && parseFloat(r.loyer_avant) > 0)
+    .sort((a, b) => a.premier_mois < b.premier_mois ? -1 : a.premier_mois > b.premier_mois ? 1 : 0);
+}
+function sfLoyerBail(loc, mois, annee) {
+  const n = new Date();
+  const cle = `${annee ?? n.getFullYear()}-${String(mois ?? n.getMonth() + 1).padStart(2, '0')}`;
+  const suivante = sfRevisionsBail(loc).find(r => r.premier_mois > cle);
+  return parseFloat(suivante ? suivante.loyer_avant : loc?.loyer_bail_hc) || 0;
 }
 
 // La note portée par la ligne : elle dit CE QUI a été appliqué, pas comment.
@@ -9900,8 +9926,7 @@ function mfLoyersNonSoldes(annee, bienId) {
       const manquante = etat === 'none' && !!loc;     // échéance due, ligne jamais créée
       if (etat !== 'ko' && etat !== 'part' && !manquante) continue;
       const du = l ? sfDuEtEncaisse(l).du
-                   : mfLoyerProrata(parseFloat(loc.loyer_bail_hc) || 0, m, annee,
-                                    loc.date_entree, loc.date_sortie).montant;
+                   : sfProrataBail(loc, m, annee).loyer;
       const enc = l ? sfDuEtEncaisse(l).encaisse : 0;
       if (du <= enc) continue;
       out.push({ ligne: l || null, bien, locataire: loc, mois: m,
@@ -11011,8 +11036,7 @@ function renderMfSuivi(c) {
       if (!l && !loc) continue;
       if (sfLoyerEtat(l, m, annee, loc) !== 'avenir') continue;
       const du = l ? (parseFloat(l.loyer_du) || 0)
-                   : mfLoyerProrata(parseFloat(loc.loyer_bail_hc) || 0, m, annee,
-                                    loc.date_entree, loc.date_sortie).montant;
+                   : sfProrataBail(loc, m, annee).loyer;
       if (du > 0) { avenirDu += du; avenirNb++; }
     }
   }
@@ -11162,11 +11186,11 @@ function mfSuiviCelluleLoyer(b, mois, annee) {
 
   // Locataire sans ligne : la ligne reste à générer, au prorata loi 1989.
   if (!l && loc) {
-    const p = mfLoyerProrata(parseFloat(loc.loyer_bail_hc) || 0, mois, annee, loc.date_entree, loc.date_sortie);
+    const p = sfProrataBail(loc, mois, annee);
     const etat = sfLoyerEtat(null, mois, annee, loc);
     return `<td class="mfx-cell ${etat === 'avenir' ? 'mfx-cell--avenir' : 'mfx-cell--ko'}"
       onclick="mfCreateLoyerLine('${b.id}','${loc.id}',${mois},${annee})"
-      title="${titreMois} : ligne à générer${p.prorata ? ` · prorata ${p.jours}/${p.joursMois} jours` : ''}">${fmt(p.montant)}<span class="mfx-cell__more" onclick="event.stopPropagation();mfOpenEncaissementPopup(event,'${b.id}',${mois},${annee})" title="Encaissement détaillé">•••</span></td>`;
+      title="${titreMois} : ligne à générer${p.prorata ? ` · prorata ${p.jours}/${p.joursMois} jours` : ''}">${fmt(p.loyer)}<span class="mfx-cell__more" onclick="event.stopPropagation();mfOpenEncaissementPopup(event,'${b.id}',${mois},${annee})" title="Encaissement détaillé">•••</span></td>`;
   }
 
   const etat = sfLoyerEtat(l, mois, annee, loc);
@@ -11340,7 +11364,7 @@ async function mfCreateLoyerLine(bienId, locataireId, mois, annee) {
   const loc = allLocataires.find(l => l.id === locataireId);
   if(!loc) return;
   const prorata = sfProrataBail(loc, mois, annee);
-  if(prorata.montant === 0) {
+  if(prorata.jours === 0) {
     showNotif('Pas d\'occupation ce mois', true);
     return;
   }
@@ -11422,8 +11446,8 @@ function mfOpenEncaissementPopup(event, bienId, mois, annee) {
   const bien = allBiens.find(b => b.id === bienId);
 
   // Si pas de ligne loyer, on en crée une virtuelle (montant prorata)
-  const prorata = loc ? mfLoyerProrata(parseFloat(loc.loyer_bail_hc) || 0, mois, annee, loc.date_entree, loc.date_sortie) : { montant: 0 };
-  const montantDu = l ? parseFloat(l.loyer_du) : prorata.montant;
+  const prorata = loc ? sfProrataBail(loc, mois, annee) : { loyer: 0, charges: 0 };
+  const montantDu = l ? parseFloat(l.loyer_du) : prorata.loyer;
   /* ⚠️ LES CHARGES SE SAISISSENT DEPUIS LE 27/09/2026, et c'est le correctif
      du défaut le plus gênant de la plateforme. Avant, « Payé intégralement »
      soldait le LOYER SEUL et « Partiel » refusait tout montant supérieur au
@@ -11431,7 +11455,7 @@ function mfOpenEncaissementPopup(event, bienId, mois, annee) {
      pouvait être saisi PAR AUCUN CHEMIN. L'application disait que la somme
      était trop grande, puis en enregistrait une plus petite. */
   const chargesDuesAff = l ? (parseFloat(l.charges_dues) || 0)
-                           : (loc ? (sfProrataBail(loc, mois, annee).charges || 0) : 0);
+                           : (prorata.charges || 0);
   const totalDu = montantDu + chargesDuesAff;
   const statutActuel = l?.statut || 'En attente';
   const today = sfAujourdhuiIso();
@@ -11995,7 +12019,7 @@ function renderMfLocataires(c) {
      suspend pas le loyer. L'indicateur ne peut donc plus s'appeler « actif »
      sans mentir sur ce qu'il additionne : il porte les baux EN COURS. */
   const loyerEnCours = allLocataires.filter(sfEstOccupant)
-    .reduce((s, l) => s + (parseFloat(l.loyer_bail_hc) || 0) + (parseFloat(l.charges_bail) || 0), 0);
+    .reduce((s, l) => s + sfLoyerBail(l) + (parseFloat(l.charges_bail) || 0), 0);
 
   // ── À réclamer : les loyers échus non soldés, regroupés par locataire ──
   const impayes = mfLoyersNonSoldes(annee);
@@ -12284,8 +12308,8 @@ function mfCarteLocataire(l) {
             et la réponse inclut les charges.
             Le montant hors charges reste dans la fenêtre, où il se saisit — et
             il continue d'alimenter les calculs, qui distinguent les deux. */''}
-      ${(parseFloat(l.loyer_bail_hc) || 0) + (parseFloat(l.charges_bail) || 0) > 0 ? `
-      <div class="mfx-li">${sfAccIcon('euro', 15)}${sfEur((parseFloat(l.loyer_bail_hc) || 0) + (parseFloat(l.charges_bail) || 0))} <em>par mois, charges comprises${(parseFloat(l.depot_garantie) || 0) > 0 ? ` · dépôt ${sfEur(l.depot_garantie)}` : ''}</em></div>` : ''}
+      ${sfLoyerBail(l) + (parseFloat(l.charges_bail) || 0) > 0 ? `
+      <div class="mfx-li">${sfAccIcon('euro', 15)}${sfEur(sfLoyerBail(l) + (parseFloat(l.charges_bail) || 0))} <em>par mois, charges comprises${(parseFloat(l.depot_garantie) || 0) > 0 ? ` · dépôt ${sfEur(l.depot_garantie)}` : ''}</em></div>` : ''}
       <div class="mfx-li">${sfAccIcon('agenda', 15)}${entree || '—'}${sortie ? ` <em>→ ${sortie}</em>` : (l.statut === 'Actif' ? ' <em>· en cours</em>' : '')}</div>
       ${docs ? `<div class="mfx-li">${sfAccIcon('trombone', 15)}${docs} <em>document${docs > 1 ? 's' : ''}</em></div>` : ''}
       ${sfEstOccupant(l) ? (dus > 0 ? `
@@ -12468,6 +12492,15 @@ function sfCongeReprise(lignes, dateSortie, loyerHc, dateEntree, chargesBail) {
     }
   }
   return out;
+}
+
+// Ce que le congé en cours de saisie change aux loyers : l'aperçu ET l'écriture.
+// Le mois de sortie se calcule au loyer en vigueur CE mois-là.
+function sfCongePlan(loc) {
+  const [an, mois] = (sfConge.dateSortie || '').split('-').map(Number);
+  return sfCongeReprise(sfConge.lignes, sfConge.dateSortie,
+                        an && mois ? sfLoyerBail(loc, mois, an) : 0,
+                        loc.date_entree, loc.charges_bail);
 }
 
 /* QUAND FAUT-IL AVOIR RENDU LE DÉPÔT — fonction PURE, donc testable.
@@ -12698,8 +12731,7 @@ function sfResteAEncaisser(loc) {
        charges n'existait nulle part. Il existe. `sfDuEtEncaisse` porte la
        nuance qui évite l'arriéré fantôme sur les lignes d'avant. */
     const du  = l ? sfDuEtEncaisse(l).du
-                  : mfLoyerProrata(parseFloat(loc.loyer_bail_hc) || 0, mm, an,
-                                   loc.date_entree, loc.date_sortie).montant;
+                  : sfProrataBail(loc, mm, an).loyer;
     const enc = l ? sfDuEtEncaisse(l).encaisse : 0;
     if (du > enc) reste += du - enc;
   }
@@ -12802,8 +12834,7 @@ function sfCongeVueConge(loc) {
   const vide   = loc.type_bail === 'Vide';
   const sel = (a, b) => a === b ? ' est-choisi' : '';
 
-  const rep = sfCongeReprise(sfConge.lignes, sfConge.dateSortie, loc.loyer_bail_hc,
-                             loc.date_entree, loc.charges_bail);
+  const rep = sfCongePlan(loc);
   const motifRequis = vide && sfConge.mois === 1;
   /* ⚠️ Une sortie ANTÉRIEURE À L'ENTRÉE supprimerait des loyers encore dus et
      laisserait le mois de sortie sans prorata : le bouton reste fermé. */
@@ -13022,8 +13053,7 @@ async function sfCongeConfirmer() {
   const bouton = document.getElementById('cg-ok');
   if(bouton) { bouton.disabled = true; bouton.textContent = 'Enregistrement…'; }
 
-  const rep = sfCongeReprise(sfConge.lignes, sfConge.dateSortie, loc.loyer_bail_hc,
-                             loc.date_entree, loc.charges_bail);
+  const rep = sfCongePlan(loc);
   const patch = { statut: 'Préavis', date_conge_recu: sfConge.dateConge,
                   preavis_mois: sfConge.mois, preavis_motif: sfConge.motif,
                   date_sortie: sfConge.dateSortie };

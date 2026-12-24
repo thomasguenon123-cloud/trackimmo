@@ -584,6 +584,7 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 | État d'un loyer, retard, impayé | `sfLoyerEtat()` |
 | Jour d'échéance d'un loyer pour un mois donné (un « 30 » tombe le 28 en février) | `sfJourEcheance()` — jamais un plafond fixe à 28 |
 | Dû et encaissé (`charges_encaissees IS NULL` = « non suivi », pas zéro) | `sfDuEtEncaisse()` |
+| Loyer du bail à une date, révisions comprises (`loyer_bail_hc` = le DERNIER loyer ; v=121) | `sfLoyerBail(loc, mois, annee)`, sans mois : aujourd'hui — jamais `loyer_bail_hc` en direct · ce qu'un mois doit : `sfProrataBail()` · ce que change un congé : `sfCongePlan()` |
 | Prorata d'un loyer | `mfLoyerProrata()` |
 | Génération des loyers | `autoGenerateLoyers()` |
 | Détacher les biens d'une SCI avant de la supprimer | `sciDetacherBiens()` |
