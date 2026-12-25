@@ -356,7 +356,8 @@ transcription.
   si loyer ET charges sont entièrement reçus, sinon un reçu ; ce qui manque au pointage se pointe
   par-dessus la fenêtre, qui revient sur ce mois. ⚠️ **Un mois ne garde qu'une somme CUMULÉE et une
   date, celle du dernier versement** : le document dit « à ce jour », « dernier paiement », et un reçu
-  annule les précédents (300 € puis 400 € se liraient 700 €). **Un loyer pointé d'un geste porte la date
+  annule les précédents (300 € puis 400 € se liraient 700 €). Un reçu dit « reste à recevoir », jamais
+  « dû » : l'aide d'un mois peut arriver après lui, et le locataire ne la doit pas. **Un loyer pointé d'un geste porte la date
   du geste**, pas celle du paiement : « Corriger ce pointage » est à côté de la date, et corriger garde
   les réponses déjà données. ⚠️ **Deux choses se demandent avant le document** :
   une aide au logement versée directement au bailleur (elle se déduit et se dit, CCH L832-2 et
@@ -367,8 +368,10 @@ transcription.
   prise pour le locataire (art. 7), la contribution aux économies d'énergie (art. 23-1). Une aide qui
   couvre tout : aucun document. **Enregistrée, elle ne bouge plus** : on la supprime et on la refait ;
   un pointage modifié ensuite se signale. « Signé » seulement avec l'exemplaire signé. E-mail
-  seulement avec l'accord exprès du locataire (`locataires.quittance_email_le`). Un mois que deux
-  locataires se partagent ne s'attribue pas (THO-186). Gardes : `quittance.test.js`,
+  seulement avec l'accord exprès du locataire (`locataires.quittance_email_le`) ; sur un ordinateur, un
+  lien `mailto:` ne joint rien, et l'écran le dit avant. Un mois que deux
+  locataires se partagent ne s'attribue pas (THO-186), ni un loyer sans nom (locataire supprimé) sur un mois
+  que ce bail ne couvre pas en entier ; les mois du locataire précédent n'apparaissent pas. Gardes : `quittance.test.js`,
   `quittance-document.test.js`, `quittance-fenetre.test.js`, et à l'écran `banc/quittance.mjs`.
 - **Archive des documents du bail** (v=126, THO-181) : table `documents_bail`, fichiers dans l'espace
   privé `locataires-documents`, sous `<compte>/<document>/`, nom neutre. **La ligne d'abord, avec son
@@ -1028,6 +1031,9 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
   que du texte et laisse passer le doigt (garde `tactile.test.js`).
 - **Un corps qui défile cache son débordement en largeur** (v=126) : `overflow-y:auto` rend aussi la
   largeur défilante, et le parent mesure 0. Au banc, mesurer `.bd-acq__corps` avec `#detail-content`.
+- **Une phrase vraie dans le cas courant peut mentir dans un autre** (v=126) : avant d'ouvrir un écran
+  juridique, relire CHAQUE phrase visible en se demandant quand elle serait fausse, et rejouer l'écran sur la
+  forme des vraies données (lecture seule, sans nom). Quatre faux trouvés ainsi après 800 tests verts.
 - `node --check` ne voit pas une variable hors portée.
 - Une couleur qui « ne prend pas » : chercher qui l'écrit en JS (style en ligne).
 - Quand un affichage diffère selon l'écran : chercher un second mapping.

@@ -50,6 +50,16 @@ test('charges non suivies : on le demande, on ne suppose ni zéro ni « tout est
   for (const statut of ['Payé', 'Partiel']) assert.deepEqual(calcul({ statut, charges_encaissees: null }), { question: 'charges' });
 });
 
+// Supprimer un locataire détache ses loyers (ON DELETE SET NULL) : le suivant n'a pas payé pour lui.
+test('un loyer sans nom, sur un mois que ce bail ne couvre pas en entier : à qui est-il ?', () => {
+  const sans = { locataire_id: null };
+  assert.deepEqual(calcul(sans, { date_entree: '2026-11-15' }), { question: 'locataire' });
+  assert.deepEqual(calcul(sans, { date_sortie: '2026-11-29' }), { question: 'locataire' });
+  for (const loc of [{}, { date_entree: '2026-11-01' }, { date_sortie: '2026-11-30' }]) assert.equal(calcul(sans, loc).type, 'quittance', 'le mois entier est à lui');
+  assert.equal(calcul({}, { date_entree: '2026-11-15' }).type, 'quittance', 'à son nom, il est à lui');
+  assert.deepEqual(calcul({ ...sans, statut: 'En attente', montant_encaisse: null, charges_encaissees: null }, { date_entree: '2026-11-15' }), { refus: 'rien_recu' });
+});
+
 test('« Payé » ne se croit pas sur parole', () => {
   assert.deepEqual(calcul({ montant_encaisse: 590 }), { question: 'montant' });
   assert.deepEqual(calcul({ montant_encaisse: null }), { question: 'montant' });

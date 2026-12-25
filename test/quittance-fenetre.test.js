@@ -82,6 +82,13 @@ test('un mois que deux locataires se partagent : rien ne s’attribue au hasard'
   assert.match(await dit(loyer(11)), /Préparer la quittance/, 'pointé à son nom, il est à lui');
 });
 
+test('les mois du locataire précédent ne sont pas dans la fenêtre du suivant', async () => {
+  const m = monter({ tables: { locataires: [{ ...LOC, id: 'x', nom: 'Autre', date_entree: '2024-01-01', date_sortie: '2026-08-31' }, { ...LOC, date_entree: '2026-10-01' }],
+    loyers_mensuels: [loyer(11), loyer(10), loyer(9, { locataire_id: null, statut: 'En attente', montant_encaisse: null }), loyer(8, { locataire_id: 'x' }), loyer(7, { locataire_id: 'x' })] } });
+  const mois = async id => { await m.app.sfQuitDemarrer(id); return Array.from(m.mois().corps.matchAll(/qt-mois__t">(\S+ \d{4})/g), x => x[1]); };
+  assert.deepEqual([await mois('l'), await mois('x')], [['Novembre 2026', 'Octobre 2026'], ['Août 2026', 'Juillet 2026']]);
+});
+
 test('douze mois, puis les autres à la demande ; sans loyer ni bien, un chemin', async () => {
   const m = monter({ tables: { locataires: [{ ...LOC, date_entree: '2025-01-01' }], loyers_mensuels: Array.from({ length: 18 }, (_, i) => ({ ...loyer(i % 12 + 1), id: 'k' + i, annee: i < 12 ? 2025 : 2026, date_encaissement: `${i < 12 ? 2025 : 2026}-${String(i % 12 + 1).padStart(2, '0')}-05` })) } });
   await m.ouvrir();
@@ -356,13 +363,13 @@ test('par e-mail, seulement avec l’accord exprès du locataire', async () => {
   champ.value = '2026-12-01'; m.app.sfQuitAccordDate(champ);
   await m.app.sfQuitAccord(m.r().accord);
   assert.equal(m.t.locataires[0].quittance_email_le, '2026-12-01');
-  assert.match(net(m.document().corps), /a donné son accord le 1er décembre 2026\. Le PDF part avec le message, sans signature \./);
+  assert.match(net(m.document().corps), /a donné son accord le 1er décembre 2026\. Le PDF, sans signature , se télécharge et votre messagerie s’ouvre : joignez-le au message avant de l’envoyer\./);
   await m.app.sfQuitEnvoyer();
   assert.equal(m.remis[0][0], '20261225_Quittance_novembre_2026_Exemple.pdf');
   assert.match(liens[0], /^mailto:sacha@exemple\.fr\?/, 'l’arobase reste lisible pour la messagerie');
   assert.match(decodeURIComponent(liens[0]), /\?subject=Quittance de loyer de novembre 2026&body=Bonjour,\r\n\r\nVous trouverez ci-joint votre quittance de loyer de novembre 2026\.\r\n\r\nCordialement,\r\nAlex Modèle$/);
   await m.app.sfQuitScan(scan(Buffer.from([0x89, 0x50, 0x4E, 0x47]), 'image/png'));
-  assert.match(net(m.document().corps), /L’exemplaire signé part avec le message\./);
+  assert.match(net(m.document().corps), /L’exemplaire signé se télécharge et votre messagerie s’ouvre : joignez-le au message avant de l’envoyer\./);
   await m.app.sfQuitEnvoyer();
   assert.deepEqual([m.remis[1][0], (await m.remis[1][1].arrayBuffer()).byteLength], ['20261225_Quittance_novembre_2026_Exemple.png', 4], 'c’est l’exemplaire signé qui part');
   await m.app.sfQuitAccord(null);
@@ -382,6 +389,20 @@ test('d’un mois à l’autre, c’est l’exemplaire de ce mois-là qui part',
   }
 });
 
+// Un ordinateur qui sait partager, un téléphone qui ne sait pas : le fichier se télécharge, et l'écran le dit.
+test('l’écran dit qui joint le fichier, selon l’appareil', async () => {
+  for (const [doigt, sait, seul] of [[true, true, true], [true, false, false], [false, true, false], [false, false, false]]) {
+    const m = monter({ tables: { locataires: [{ ...LOC, quittance_email_le: '2026-12-01' }] } }), partages = []; await enregistre(m);
+    m.app.document.createElement = () => ({ click() {}, remove() {} }); m.app.document.body.appendChild = () => {};
+    m.app.matchMedia = () => ({ matches: doigt });
+    Object.assign(m.app.navigator, { canShare: d => sait && d.files[0].type === 'application/pdf', share: async d => { partages.push(d); } });
+    assert.equal(/part avec le message/.test(m.document().corps), seul, `doigt ${doigt}, partage ${sait}`);
+    assert.equal(/joignez-le au message/.test(m.document().corps), !seul);
+    await m.app.sfQuitEnvoyer();
+    assert.deepEqual([partages.length, m.remis.length], seul ? [1, 0] : [0, 1], `doigt ${doigt}, partage ${sait}`);
+  }
+});
+
 test('au doigt, la feuille de partage reçoit le fichier ; la refermer n’est pas une erreur', async () => {
   const m = monter({ tables: { locataires: [{ ...LOC, quittance_email_le: '2026-12-01' }] } }), partages = []; await enregistre(m);
   m.app.matchMedia = () => ({ matches: true });
@@ -389,7 +410,9 @@ test('au doigt, la feuille de partage reçoit le fichier ; la refermer n’est p
   // Rouvert, l'exemplaire signé se lit d'avance : le partage n'attend pas le réseau.
   await m.app.sfQuitScan(scan(Buffer.from([0x89, 0x50, 0x4E, 0x47]), 'image/png')); await m.ouvrir({ cle: '2026-11' }); await new Promise(ok => setTimeout(ok, 20));
   assert.equal(m.r().scan?.chemin, m.docs()[0].scan_path);
+  assert.match(net(m.document().corps), /L’exemplaire signé part avec le message\./);
   await m.app.sfQuitRetirerScan();
+  assert.match(net(m.document().corps), /Le PDF part avec le message, sans signature \./);
   m.messages.length = 0;
   await m.app.sfQuitEnvoyer(); await m.app.sfQuitEnvoyer();
   assert.deepEqual([partages[0].files[0].name, partages[0].files[0].type, m.remis, m.messages], ['20261225_Quittance_novembre_2026_Exemple.pdf', 'application/pdf', [], []]);
@@ -468,6 +491,10 @@ test('la date du paiement se corrige sur place, et les réponses déjà données
   await m.ouvrir({ cle: '2026-11' });
   assert.deepEqual(json([m.r().rep.aide, m.r().rep.aideTexte, m.r().rep.conv]), [true, '215,40', false]);
   assert.match(net(m.preparer().corps), /Dernier versement : 5 novembre 2026 ?\.[\s\S]*Somme versée par le locataire 444,60 €[\s\S]*Date du dernier paiement : 5 novembre 2026\./);
+  assert.doesNotMatch(m.preparer().corps, /reste à recevoir/);
+  // Un reçu : l'aide d'un mois arrive après lui. Elle reste « à recevoir », le locataire ne la doit pas.
+  const recu = monter({ tables: { loyers_mensuels: [loyer(11, { statut: 'Partiel', montant_encaisse: 384.6 })] } }); await pret(recu);
+  assert.match(net(recu.preparer().corps), /Pas encore reçue ou pas encore pointée, elle compte dans ce qui reste à recevoir[\s\S]*Reste à recevoir pour cette période : 215,40 €\./);
   // Un autre mois n'hérite de rien, même après un passage par la liste.
   await m.ouvrir({ cle: '2026-10' }); assert.deepEqual([m.r().cle, m.r().rep.aide, m.r().rep.aideTexte], ['2026-10', null, '']);
   m.app.sfQuitRepondre('aide', false);

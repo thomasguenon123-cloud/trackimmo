@@ -14376,7 +14376,7 @@ const SF_QUITTANCE = {
   // Rien à délivrer.
   refus: ['pas_de_ligne', 'autre_locataire', 'hors_bail', 'rien_du', 'rien_recu'],
   // Le pointage ne le dit pas, ou se contredit : on le demande, on ne le suppose pas.
-  questions: ['montant', 'charges', 'repartition', 'date'],
+  questions: ['montant', 'charges', 'repartition', 'date', 'locataire'],
   types: ['quittance', 'recu'],
   // Où valent les articles 21 et 7-1 : loi de 1989, art. 2, 25-3 (meublé) et 25-12 (bail mobilité).
   baux: ['Vide', 'Meublé', 'Bail mobilité'],
@@ -14392,6 +14392,7 @@ const SF_QUITTANCE = {
     charges: 'Il manque les charges reçues.',
     repartition: 'Le total y est, mais mal réparti entre le loyer et les charges.',
     date: 'Il manque la date du paiement.',
+    locataire: 'Ce loyer n’est rattaché à aucun locataire.',
   },
   sources: {
     cadre: { lab: 'loi du 6 juillet 1989, articles 2, 25-3 et 25-12', url: 'https://www.legifrance.gouv.fr/loda/id/JORFTEXT000000509310/' },
@@ -14419,9 +14420,10 @@ function sfQuittancePeriode(loc, mois, annee) {
    `surplus`, à dire à l'écran, sans être attribué à un autre mois. Tout se compare en centimes. */
 function sfQuittanceCalcul(ligne, loc, jour = sfAujourdhuiIso()) {
   if (!ligne || !loc) return { refus: 'pas_de_ligne' };
-  if (ligne.locataire_id && ligne.locataire_id !== loc.id) return { refus: 'autre_locataire' };
+  // Le bail d'abord : les mois du locataire précédent ne sont pas « partagés », ils ne regardent pas celui-ci.
   const periode = sfQuittancePeriode(loc, Number(ligne.mois), Number(ligne.annee));
   if (!periode) return { refus: 'hors_bail' };
+  if (ligne.locataire_id && ligne.locataire_id !== loc.id) return { refus: 'autre_locataire' };
   // En centimes ; null : vide, illisible ou négatif, donc inconnu.
   const cts = v => { const n = v == null || v === '' ? NaN : Number(v); return n >= 0 ? Math.round(n * 100) : null; };
   const loyerDu = cts(ligne.loyer_du), chargesDues = cts(ligne.charges_dues ?? 0);
@@ -14442,6 +14444,10 @@ function sfQuittanceCalcul(ligne, loc, jour = sfAujourdhuiIso()) {
   if (!complet && paye) return { question: 'montant' };
   const date = ligne.date_encaissement;
   if (!sfDateEntre(date, 1990, 2100) || date > jour) return { question: 'date' };
+  // Un locataire supprimé laisse ses loyers sans nom. Un mois que ce bail couvre en entier n'a pu être
+  // que le sien ; le mois d'une entrée ou d'une sortie, on ne sait pas qui a payé.
+  const entier = periode.debut.endsWith('-01') && periode.fin === sfDateIso(new Date(Number(ligne.annee), Number(ligne.mois), 0));
+  if (!ligne.locataire_id && !entier) return { question: 'locataire' };
 
   const [l, c] = complet ? [loyerDu, chargesDues] : [loyer, charges];
   return { type: complet ? 'quittance' : 'recu', periode, date, loyer: l / 100, charges: c / 100, total: (l + c) / 100,
@@ -14541,7 +14547,8 @@ function sfQuittanceDocument(v) {
       `Adresse de la location\u00A0: ${v.logement.join(', ')}`,
       `${qui}, propriétaire du logement désigné ci-dessus, déclare avoir reçu${quittance ? '' : ' à ce jour'} de ${locataire} la somme de ${lettres ? `${lettres} (${chiffres})` : chiffres}, au titre ${objet}${quittance ? ` et lui en donne quittance, ${droits}.` : `, ${droits}.`}`,
       'Détail du règlement\u00A0:', detail,
-      ...(v.reste ? [`Reste dû pour cette période\u00A0: ${sfsEurCts(v.reste)}.`] : []),
+      // « À recevoir », pas « dû » : ce peut être une aide que la Caf n'a pas encore versée au bailleur.
+      ...(v.reste ? [`Reste à recevoir pour cette période\u00A0: ${sfsEurCts(v.reste)}.`] : []),
       `Date du dernier paiement\u00A0: ${sfJourLong(v.date_paiement)}.`,
       ...(v.convention ? [`Loyer maximal du logement\u00A0: ${sfsEurCts(v.convention.loyer_max)} par mois.`] : []),
     ].map(p => Array.isArray(p) ? p : sfInsecable(p)),
@@ -14836,7 +14843,8 @@ function sfQuitVuePreparer() {
       <section class="bd-acq__s">
         <h3 class="bd-acq__st">${sfAccIcon('info', 15)} Avant de l’écrire</h3>
         ${question('aide', `La Caf ou la MSA vous a-t-elle versé directement une partie de ces ${sfsEurCts(q.total)}\u00A0?`,
-          'Une aide au logement versée au bailleur se <b>déduit</b> du loyer, et le locataire doit le savoir. Le document distingue alors l’aide et ce que le locataire a payé lui-même.',
+          'Une aide au logement versée au bailleur se <b>déduit</b> du loyer, et le locataire doit le savoir. Le document distingue alors l’aide et ce que le locataire a payé lui-même.'
+          + (quittance ? '' : ' Pas encore reçue ou pas encore pointée, elle compte dans ce qui <b>reste à recevoir</b>.'),
           champ('aide', 'Aide reçue pour ce mois (€)'))}
         ${quittance ? question('conv', 'Ce logement est-il conventionné, avec l’Anah ou avec l’État\u00A0?',
           'Loc’Avantages, par exemple. La quittance d’un logement conventionné porte aussi son <b>loyer maximal</b>.',
@@ -14922,7 +14930,9 @@ function sfQuitVueDocument() {
       <section class="bd-acq__s">
         <h3 class="bd-acq__st">${sfAccIcon('envoi', 15)} Remise par e-mail</h3>
         ${loc.quittance_email_le ? `
-        <p class="bd-acq__intro">${esc(sfReviserNom(loc))} a donné son accord le ${sfJourLong(loc.quittance_email_le)}. ${doc.scan_path ? 'L’exemplaire signé part avec le message.' : 'Le PDF part avec le message, <strong>sans signature</strong>.'}</p>
+        <p class="bd-acq__intro">${esc(sfReviserNom(loc))} a donné son accord le ${sfJourLong(loc.quittance_email_le)}. ${
+          sfPartageFichier(new File([], 'quittance.pdf', { type: 'application/pdf' })) ? (doc.scan_path ? 'L’exemplaire signé part avec le message.' : 'Le PDF part avec le message, <strong>sans signature</strong>.')
+            : `${doc.scan_path ? 'L’exemplaire signé' : 'Le PDF, <strong>sans signature</strong>,'} se télécharge et votre messagerie s’ouvre\u00A0: <strong>joignez-le au message</strong> avant de l’envoyer.`}</p>
         <div class="rv-actions">${bouton('Envoyer par e-mail', 'envoi', 'sfQuitEnvoyer()')}${bouton('Retirer cet accord', 'croix', 'sfQuitAccord(null)', 'ghost')}</div>` : `
         <p class="bd-acq__intro">Il faut l’accord exprès du locataire. Sans lui, remettez le document sur papier.</p>
         <div class="sf-field"><label class="sf-label" for="qt-accord">Date de son accord</label>
@@ -15043,7 +15053,9 @@ function sfQuitAccord(jour) {
   }, 'Accord non enregistré');
 }
 /* Un lien « mailto: » ne joint pas de fichier. Au doigt, la feuille de partage du système le fait ;
-   ailleurs, le document se télécharge et le message s'ouvre, à compléter. Rien ne part tout seul. */
+   ailleurs, le document se télécharge et le message s'ouvre, à compléter : l'écran le dit AVANT, la
+   messagerie qui s'ouvre cache la notification. Rien ne part tout seul. */
+const sfPartageFichier = fichier => matchMedia('(pointer: coarse)').matches && !!navigator.canShare?.({ files: [fichier] });
 function sfQuitEnvoyer() {
   return sfQuitGeste('lecture', async (r, doc) => {
     if (!r.loc.quittance_email_le) return;
@@ -15051,7 +15063,7 @@ function sfQuitEnvoyer() {
     const nom = sfQuitNomPdf(doc, r.loc).replace(/pdf$/, doc.scan_path ? doc.scan_path.split('.').pop() : 'pdf'), fichier = new File([blob], nom, { type: blob.type || 'application/pdf' });
     const quoi = `${doc.type === 'recu' ? 'reçu' : 'quittance'} de loyer ${sfDeMois(r.cle)}`, sujet = quoi[0].toUpperCase() + quoi.slice(1);
     const signature = doc.valeurs?.bailleur?.nom || '', texte = `Bonjour,\n\nVous trouverez ci-joint votre ${quoi}.\n\nCordialement,\n${signature}`;
-    if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [fichier] })) {
+    if (sfPartageFichier(fichier)) {
       try { await navigator.share({ files: [fichier], title: sujet, text: texte }); }
       catch (e) { if (e?.name !== 'AbortError') throw sfErreurDite('Le partage n’a pas pu s’ouvrir\u00A0: appuyez de nouveau sur «\u00A0Envoyer par e-mail\u00A0»'); }
       return;

@@ -141,7 +141,7 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
     attendre(await p.evaluate(() => { const x = document.getElementById('qt-accord'); return x.value === '2026-09-09' && x.__lui; }), 'la date de l’accord se tape mal');
     await bouton('Enregistrer son accord').click();
     await p.waitForSelector('#qt-b-envoi');
-    await dit(/Sacha Exemple a donné son accord le 9 septembre 2026\. L’exemplaire signé part avec le message\./, 'l’accord');
+    await dit(doigt ? /a donné son accord le 9 septembre 2026\. L’exemplaire signé part avec le message\./ : /a donné son accord le 9 septembre 2026\. L’exemplaire signé se télécharge et votre messagerie s’ouvre : joignez-le au message avant de l’envoyer\./, 'l’accord');
     await deborde('l’exemplaire signé'); await cibles('l’exemplaire signé'); await photo('signe');
     const attendu = '20261225_Quittance_novembre_2026_Exemple.jpg';
     if (doigt) { await bouton('Envoyer par e-mail').click(); await p.waitForFunction(() => window.__partages.length); attendre(JSON.stringify(await p.evaluate(() => window.__partages[0])) === JSON.stringify(['Quittance de loyer de novembre 2026', attendu, 'image/jpeg']), 'le partage : ' + JSON.stringify(await p.evaluate(() => window.__partages))); }
@@ -182,7 +182,7 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
     await serre.evaluate(e => e.remove());
     attendre(!await p.locator('#qt-conv-oui').isVisible(), 'le reçu demande le loyer maximal');
     await p.click('#qt-aide-non');
-    await dit(/Reçu pour un paiement partiel du loyer d’octobre 2026[\s\S]*Total reçu à ce jour 400,00 € Reste dû pour cette période : 260,00 €\.[\s\S]*Ce reçu annule tous les reçus/, 'le reçu');
+    await dit(/Reçu pour un paiement partiel du loyer d’octobre 2026[\s\S]*Total reçu à ce jour 400,00 € Reste à recevoir pour cette période : 260,00 €\.[\s\S]*Ce reçu annule tous les reçus/, 'le reçu');
     await bouton('Enregistrer le reçu').click(); await p.waitForSelector('#qt-pdf');
     await p.evaluate(() => { Object.assign(window.__BANC.tables.loyers_mensuels.find(x => x.id === 'q-10'), { statut: 'Payé', montant_encaisse: 600, charges_encaissees: 60, date_encaissement: '2026-10-20' }); return sfQuitDemarrer('loc-2'); });
     const octobre = net(await mois('Octobre').innerText());

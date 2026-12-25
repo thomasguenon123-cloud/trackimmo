@@ -60,24 +60,26 @@ test('la quittance reprend les mots du modèle de l’ANIL', () => {
     'Cette quittance annule tous les reçus qui auraient pu être établis précédemment en cas de paiement partiel du montant du présent terme. Elle est à conserver pendant trois ans par le locataire (loi n° 89-462 du 6 juillet 1989 : art. 7-1).'].join('\n'));
 });
 
-test('un paiement partiel : un reçu, ce qui reste dû, et la phrase de la loi, mot pour mot', () => {
+test('un paiement partiel : un reçu, ce qui reste à recevoir, et la phrase de la loi, mot pour mot', () => {
   const t = texte({ ligne: PARTIEL });
   assert.match(t, /\nReçu pour un paiement partiel du loyer de novembre 2026\n/);
   assert.match(t, /déclare avoir reçu à ce jour de Sacha Exemple la somme de quatre cents euros \(400,00 €\), au titre d’un paiement partiel du loyer et des charges pour la période de location du 1er novembre 2026 au 30 novembre 2026, sous réserve de tous mes droits\.\n/);
-  assert.match(t, /Loyer : 400,00 €\nCharges : 0,00 €\nTotal reçu à ce jour : 400,00 €\nReste dû pour cette période : 260,00 €\.\nDate du dernier paiement : 5 novembre 2026\./);
+  assert.match(t, /Loyer : 400,00 €\nCharges : 0,00 €\nTotal reçu à ce jour : 400,00 €\nReste à recevoir pour cette période : 260,00 €\.\nDate du dernier paiement : 5 novembre 2026\./);
   // La somme est cumulée : deux reçus d'affilée, 300 € puis 400 €, se liraient 700 € versés.
   assert.match(t, /\nCe reçu annule tous les reçus qui auraient pu être établis précédemment pour la même période\. «/);
   assert.doesNotMatch(t, /quittance/i, 'un reçu ne donne quittance de rien');
   const citation = t.match(/« (.+?) » \(loi n° 89-462 du 6 juillet 1989 : art\. 21\)\.$/)?.[1];
   assert.ok(citation && espaces(officiel('loi-1989-extraits.txt').split('===== Article 21 ')[1].split('=====')[1]).includes(citation), 'la loi citée n’est pas celle du dépôt : ' + citation);
-  assert.doesNotMatch(texte(), /Reste dû|à ce jour/);
+  assert.doesNotMatch(texte(), /Reste|à ce jour/);
+  // Le mois peut attendre une aide que la Caf verse au bailleur : rien ne dit que c'est le locataire qui doit.
+  assert.doesNotMatch(t, /dû/);
 });
 
 test('une aide versée au bailleur : la somme est celle du locataire, et la déduction se voit', () => {
   const t = texte({ rep: { aide: true, aideTexte: '215,40' } });
   assert.match(t, /avoir reçu de Sacha Exemple la somme de quatre cent quarante-quatre euros et soixante centimes \(444,60 €\), au titre du paiement/);
   assert.match(t, /Total : 660,00 €\nAide au logement versée directement au bailleur, déduite : − 215,40 €\nSomme versée par le locataire : 444,60 €\n/);
-  assert.match(texte({ ligne: PARTIEL, rep: { aide: true, aideTexte: '215,40' } }), /cent quatre-vingt-quatre euros et soixante centimes \(184,60 €\)[\s\S]*Total reçu à ce jour : 400,00 €\nAide [\s\S]*184,60 €\nReste dû pour cette période : 260,00 €/);
+  assert.match(texte({ ligne: PARTIEL, rep: { aide: true, aideTexte: '215,40' } }), /cent quatre-vingt-quatre euros et soixante centimes \(184,60 €\)[\s\S]*Total reçu à ce jour : 400,00 €\nAide [\s\S]*184,60 €\nReste à recevoir pour cette période : 260,00 €/);
   assert.doesNotMatch(texte(), /[Aa]ide/);
   // Au centime : 0,1 + 0,2 ne laisse pas de poussière.
   assert.equal(complet({ aide: true, aideTexte: '215,41' }, { loyer_du: 600.3, montant_encaisse: 600.3 }).verse, 444.89);
