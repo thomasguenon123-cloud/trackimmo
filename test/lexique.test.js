@@ -136,6 +136,38 @@ test('RÉGRESSION — la bulle est bornée des deux côtés du cadre', () => {
   assert.doesNotMatch(CSS, /\.sf-lex__x\{[^}]*right:\s*0/, 'right:0 pousse la bulle hors écran');
 });
 
+test('RÉGRESSION (v=127) — dans une fenêtre, la bulle se pose contre son « ? », pas à côté de l’écran', () => {
+  /* Une fenêtre au fond flouté, ou transformée, devient l'origine de tout ce qui est `fixed` dedans :
+     la bulle glissait de la marge de la fenêtre, 311 px sur ordinateur. Trouvé au banc le 25/12/2026,
+     qui ouvre depuis chaque « ? » de chaque écran (banc/banc.mjs). `origine` : ce décalage. */
+  const poser = ({ ecran = [1280, 900], bouton, taille = [320, 200], origine = [0, 0] }) => {
+    const appli = charger({ maintenant: new Date('2026-12-25T12:00:00') });
+    Object.assign(appli.window, { innerWidth: ecran[0], innerHeight: ecran[1] }); Object.assign(appli, { innerWidth: ecran[0], innerHeight: ecran[1] });
+    const style = { left: '0px', top: '0px' }, [x, y, w, h] = bouton;
+    const bulle = { style, getBoundingClientRect: () => { const left = parseFloat(style.left) + origine[0], top = parseFloat(style.top) + origine[1]; return { left, top, width: taille[0], height: taille[1], right: left + taille[0], bottom: top + taille[1] }; } };
+    appli.sfLexPlacer({ getBoundingClientRect: () => ({ left: x, top: y, right: x + w, bottom: y + h }) }, bulle);
+    const r = bulle.getBoundingClientRect(); return [r.left, r.top];
+  };
+  const bouton = [809, 251, 16, 16];
+  assert.deepEqual(poser({ bouton }), [809, 275], 'témoin : hors d’une fenêtre, sous le bouton');
+  assert.deepEqual(poser({ bouton, origine: [311, 41] }), [809, 275], 'dans une fenêtre, au même endroit');
+  // iPad : la bulle bute sur le bord droit de l'écran, à 8 px, fenêtre ou pas.
+  const ipad = { ecran: [820, 1180], bouton: [579, 271, 16, 16] };
+  assert.deepEqual([poser(ipad), poser({ ...ipad, origine: [81, 41] })], [[492, 295], [492, 295]]);
+  // En bas de l'écran, elle passe au-dessus, et le décalage ne l'y ramène pas.
+  const bas = [100, 860, 16, 16];
+  assert.deepEqual([poser({ bouton: bas }), poser({ bouton: bas, origine: [311, 41] })], [[100, 652], [100, 652]]);
+});
+
+test('RÉGRESSION (v=127) — dans une aide, un gras reste dans sa phrase ; dans le lexique, il est un titre', () => {
+  // « se / déduit / du loyer » : la règle des titres du lexique s'appliquait à toutes les aides.
+  const regle = sel => new RegExp(`(?:^|\\n)${sel.replace(/\./g, '\\.')}\\{([^}]*)\\}`).exec(CSS)?.[1] || '';
+  assert.match(regle('.sf-lex__x b'), /display:block/, 'témoin : un terme du lexique garde son titre');
+  assert.match(regle('.sf-aide .sf-lex__x b'), /display:inline; margin:0; color:inherit/);
+  assert.match(app.sfAide('Se <b>déduit</b> du loyer.', 'x'), /class="sf-lex sf-aide"/, 'la règle vise bien les aides');
+  assert.doesNotMatch(app.sfLex(CLES[0]), /sf-aide/, 'et pas le lexique');
+});
+
 test('RÉGRESSION — la définition n’hérite pas des capitales d’un libellé', () => {
   /* Les ancres sont posées dans des libellés en capitales (`.sff-kpi__l`,
      `.sff-block__t`) : trois définitions sur cinq s'affichaient EN MAJUSCULES

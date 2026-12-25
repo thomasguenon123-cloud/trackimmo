@@ -1004,6 +1004,9 @@ textarea.sf-input{ height:auto; min-height:88px; padding:var(--sf-space-4) var(-
   font-weight:var(--sf-weight-regular); font-family:var(--sf-font-ui);
 }
 .sf-lex__x b{ display:block; margin-bottom:3px; color:var(--sf-brand-vivid); }
+/* Le gras d'un terme du lexique est un TITRE ; celui d'une aide est un mot de sa phrase. Pris pour un
+   titre, « se déduit du loyer » s'affichait sur trois lignes, dans toutes les aides (v=127). */
+.sf-aide .sf-lex__x b{ display:inline; margin:0; color:inherit; font-weight:var(--sf-weight-semibold); }
 
 /* ⚠️ La cible tactile du bouton est portée À 44 px SANS l'agrandir à l'œil :
    un rond de 16 px au milieu d'une phrase ne peut pas grossir sans casser la

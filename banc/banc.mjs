@@ -10,6 +10,8 @@
    · un DÉBORDEMENT horizontal (Safari sur iPhone dézoome toute l'application
      pour un seul élément trop large) — mesuré en neutralisant le filet
      `overflow-x:clip`, sinon il masque ce qu'on cherche (sans --piege) ;
+   · une EXPLICATION illisible : chaque « ? » de l'écran s'ouvre, et sa bulle
+     doit se poser contre lui, dans la largeur de l'appareil (sans --piege) ;
    · une INJECTION : avec --piege, chaque texte libre porte un
      `"><img onerror=…>` ; s'il s'exécute, window.__xss le compte.
    Aucun réseau : tout ce qui ne vient pas du serveur local est coupé.
@@ -120,6 +122,27 @@ async function mesurer(page, largeur) {
   }, largeur);
 }
 
+/* Dans une fenêtre, la bulle d'un « ? » partait à droite de toute la marge de la fenêtre : coupée sur
+   iPad, presque hors de l'écran sur ordinateur (trouvé le 25/12, v=127). Un écran sans « ? » ne prouve
+   rien : `vues` les compte, et le banc en exige au total. */
+async function bulles(page, largeur) {
+  return page.evaluate(largeur => {
+    const defauts = []; let vues = 0;
+    for (const b of document.querySelectorAll('.sf-lex__b')) {
+      const r = b.getBoundingClientRect();
+      // Une fenêtre fermée garde sa place, transparente : ses « ? » ne se touchent pas.
+      if (!r.width || r.left < 0 || r.right > largeur || !b.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      sfLexOuvrir(b);
+      const x = b.nextElementSibling.getBoundingClientRect(), nom = (b.getAttribute('aria-label') || '').slice(0, 60);
+      vues++;
+      if (x.left < 0 || x.right > largeur) defauts.push(`« ${nom} » sort de l'écran (${Math.round(x.left)} à ${Math.round(x.right)} px)`);
+      else if (Math.min(Math.abs(x.top - r.bottom - 8), Math.abs(r.top - 8 - x.bottom)) > 2) defauts.push(`« ${nom} » loin de son bouton`);
+      sfLexOuvrir(b);
+    }
+    return { vues, defauts };
+  }, largeur);
+}
+
 async function main() {
   const vues = String(args.vues || 'bureau,ipad,iphone').split(',');
   const filtre = args.ecrans ? String(args.ecrans).split(',') : null;
@@ -151,7 +174,9 @@ async function main() {
           // Un texte piégé fait 60 caractères d'un seul tenant : la mise en page se juge sans lui.
           if (!piege && m.debord > 1) probl.push(`débordement horizontal de ${m.debord} px (${m.fautif})`);
           if (m.xss) probl.push(`injection exécutée (${m.xss})`);
-          bilan.push({ vue, ecran: ecran.nom, ...m, ok: !probl.length });
+          const aides = piege ? { vues: 0, defauts: [] } : await bulles(page, VUES[vue].viewport.width);
+          if (aides.defauts.length) probl.push(`${aides.defauts.length} aide(s) sur ${aides.vues} : ${aides.defauts[0]}`);
+          bilan.push({ vue, ecran: ecran.nom, ...m, aides: aides.vues, ok: !probl.length });
           probl.forEach(p => echecs.push(`[${vue}] ${ecran.nom} : ${p}`));
           // Une injection compte une fois : on remet le compteur à zéro.
           await page.evaluate(() => { window.__xss = 0; document.querySelectorAll('img[src="x"]').forEach(i => i.remove()); });
@@ -165,7 +190,9 @@ async function main() {
   }
   if (args.json) fs.writeFileSync(String(args.json), JSON.stringify({ piege, bilan, echecs }, null, 2));
   const ok = bilan.filter(b => b.ok).length;
-  console.log(`Banc${piege ? ' (textes piégés)' : ''} : ${ok}/${bilan.length} écrans sans défaut, ${vues.length} largeur(s).`);
+  const ouvertes = bilan.reduce((n, b) => n + b.aides, 0);
+  if (!piege && !filtre && !ouvertes) echecs.push('aucun « ? » trouvé : la sonde des aides ne regarde plus rien');
+  console.log(`Banc${piege ? ' (textes piégés)' : ''} : ${ok}/${bilan.length} écrans sans défaut, ${vues.length} largeur(s)${piege ? '' : `, ${ouvertes} aides ouvertes`}.`);
   if (echecs.length) { console.log(echecs.map(e => '  ✗ ' + e).join('\n')); process.exit(1); }
 }
 

@@ -2442,7 +2442,7 @@ function sfLexPlacer(btn, bulle) {
   const r = btn.getBoundingClientRect();
   const b = bulle.getBoundingClientRect();
   const largeurMax = Math.max(0, window.innerWidth - b.width - MARGE);
-  bulle.style.left = Math.min(Math.max(MARGE, r.left), largeurMax) + 'px';
+  const gauche = Math.min(Math.max(MARGE, r.left), largeurMax);
 
   const dessous = r.bottom + MARGE;
   const deborde = dessous + b.height > window.innerHeight - MARGE;
@@ -2450,7 +2450,16 @@ function sfLexPlacer(btn, bulle) {
   /* On ne bascule au-dessus que s'il y a VRAIMENT la place : sinon on reste
      dessous, quitte à toucher le bord — une bulle à moitié hors de l'écran en
      haut est pire qu'une bulle basse. */
-  bulle.style.top = (deborde && dessus >= MARGE ? dessus : dessous) + 'px';
+  const haut = deborde && dessus >= MARGE ? dessus : dessous;
+  bulle.style.left = gauche + 'px';
+  bulle.style.top = haut + 'px';
+  /* ⚠️ DANS UNE FENÊTRE, `fixed` NE PART PLUS DU COIN DE L'ÉCRAN mais de celui de la fenêtre : un
+     ancêtre transformé, ou au fond flouté, devient son origine. La bulle glissait de toute la marge,
+     coupée sur iPad et presque hors de l'écran sur ordinateur (v=127). On regarde où elle est
+     tombée, et on retire l'écart, quel que soit l'ancêtre qui l'a causé. */
+  const pose = bulle.getBoundingClientRect();
+  bulle.style.left = 2 * gauche - pose.left + 'px';
+  bulle.style.top = 2 * haut - pose.top + 'px';
 }
 
 /* Un défilement détacherait la bulle de son bouton : on referme plutôt que de
