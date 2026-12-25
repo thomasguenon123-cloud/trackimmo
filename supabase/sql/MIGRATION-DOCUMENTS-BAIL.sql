@@ -3,8 +3,15 @@
 -- L'archive des documents que Stonefolio fabrique (quittance, reçu, lettre de
 -- révision, puis bail et état des lieux), et la place de leur scan signé.
 --
--- STATUT : PAS JOUÉ. Écrit et relu ; il attend l'accord de Thomas.
--- Éprouvé le 25/12/2026 sur un PostgreSQL 16 jetable, aux tables et règles imitées :
+-- STATUT : JOUÉ le 25/12/2026, par une session Claude Code et non par Thomas,
+-- qui l'a délégué (migration « documents_bail_archive »). Vérifié en lecture :
+-- la table présente et vide, ses treize règles et son déclencheur actifs, ses cinq
+-- règles d'accès, aucun droit pour un visiteur, les deux colonnes présentes et
+-- vides, toutes les lignes inchangées (même empreinte avant et après sur `biens`,
+-- `loyers_mensuels`, et sur les colonnes d'avant de `locataires` et de `sci`), le
+-- texte joué identique à ce fichier, aucune alerte de sécurité nouvelle, et
+-- l'interface que lit le site connaît la table et les colonnes.
+-- Éprouvé d'abord sur un PostgreSQL 16 jetable, aux tables et règles imitées :
 -- joué, rejoué, 29 essais (deux comptes, un compte bloqué, un visiteur), puis le retour
 -- en arrière ci-dessous, qui ne laisse rien. La base réelle est en PostgreSQL 17.
 -- ═══════════════════════════════════════════════════════════════════════════
