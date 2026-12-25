@@ -62,6 +62,13 @@ const ECRANS = [
   // La lettre, d'une révision enregistrée : ses adresses, puis elle-même.
   ...['lettre', 'adresses'].map(vue => ({ nom: 'locataire-revision-' + vue, aller: `navigate('locataires'); (async () => { await sfReviserDemarrer('loc-2');
       sfRev.loc = sfRevisionAvec(sfRev.loc, ${JSON.stringify(revision(!!args.piege))}, 606.91); sfRev.bien.adresse ||= '12 rue de l’Exemple'; sfReviserLettre(${vue === 'adresses'}); })()` })),
+  // Les quittances : ses mois, les mentions d'une SCI, le document à enregistrer, puis enregistré et signé.
+  { nom: 'locataire-quittances', aller: `navigate('locataires'); sfQuitDemarrer('loc-1')` },
+  { nom: 'locataire-quittance-cadre', aller: `navigate('locataires'); sfQuitDemarrer('loc-1', { cle: '2026-10' })` },
+  { nom: 'locataire-quittance-mentions', aller: `navigate('locataires'); (async () => { await sfQuitDemarrer('loc-1', { cle: '2026-10' }); sfQuit.loc.type_bail = 'Meublé'; sfQuitRendre(); })()` },
+  { nom: 'locataire-quittance-document', aller: `navigate('locataires'); (async () => { await sfQuitDemarrer('loc-1', { cle: '2026-10' });
+      sfQuit.adresses = null; sfQuit.loc.type_bail = 'Vide'; Object.assign(sfQuit.rep, { aide: true, aideTexte: '215,40', conv: true, maxTexte: '900', accTexte: '45' }); sfQuitRendre(); })()` },
+  { nom: 'locataire-quittance-enregistree', aller: `navigate('locataires'); sfQuitDemarrer('loc-1', { cle: '2026-11' })` },
   ...['sci', 'annuaire', 'echeances', 'bilans'].map(t => ({ nom: `administration-${t}`, aller: `adminTab = '${t}'; navigate('administration')` })),
   { nom: 'simulations', aller: `navigate('simulateur')` },
   { nom: 'simulation-lecture', aller: `sfsOuvrir({ id: 'sim-1', mode: 'lecture' })` },

@@ -91,6 +91,13 @@ export function jeu({ admin = false, piege = false } = {}) {
       // Saisis en charge pour la déclaration, déjà dans la mensualité (THO-174).
       { id: 'charge-2', ...u, bien_id: F.IMMEUBLE.id, date_charge: '2026-03-31', categorie: 'Intérêts emprunt',
         libelle: 'Relevé annuel de la banque', montant: 5700, frequence: 'Annuelle', recuperable_locataire: false, lissable: false }],
+    // Une quittance de l'archive, signée, au nom de la SCI, avec une aide au logement (THO-13).
+    documents_bail: [{ id: 'doc-1', user_id: 'u1', locataire_id: F.LOCATAIRE.id, bien_id: F.IMMEUBLE.id, type: 'quittance', date_document: '2026-11-10',
+      periode_debut: '2026-11-01', periode_fin: '2026-11-30', modele: 'quittance 1', pdf_path: 'u1/doc-1/document.pdf', pdf_empreinte: '0'.repeat(64),
+      scan_path: 'u1/doc-1/signe.pdf', scan_ajoute_le: '2026-11-11T10:00:00Z', signe_le: '2026-11-11', created_at: '2026-11-10T10:00:00Z',
+      valeurs: { type: 'quittance', jour: '2026-11-10', periode: { debut: '2026-11-01', fin: '2026-11-30' }, date_paiement: '2026-11-05', loyer: 830, charges: 490, total: 1320, reste: 0,
+        aide: 215.4, verse: 1104.6, conventionne: false, convention: null, bailleur: { nom: 'SCI Exemple', lignes: ['SCI Exemple', '1 rue de l’Exemple', '75001 Paris'], societe: true },
+        locataire: { nom: 'Camille Martin', lignes: ['12 rue de l’Exemple', '75018 Paris'] }, logement: ['12 rue de l’Exemple', '75018 Paris'] } }],
     simulations_credit: [{ id: 'sim-1', ...u, bien_id: 'bien-long', retenue: true, nom_simulation: 'Offre banque A',
                            montant_emprunte: 170000, taux_interet: 3.45, duree_ans: 25, assurance_mensuelle: 30,
                            revenus_mensuels: 4200, notes: 'Frais de dossier offerts' },

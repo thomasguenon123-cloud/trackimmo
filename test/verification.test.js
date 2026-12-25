@@ -65,6 +65,10 @@ test('le workflow « Vérification » tourne sur les branches et les PR, en lect
     assert.match(FLUX, new RegExp(`run: ${commande.replace(/[.]/g, '\\.')}$`, 'm'), `absent : ${commande}`);
   }
   assert.match(FLUX, /playwright@\d+\.\d+\.\d+\b/, 'Playwright à une version exacte');
+  // Un banc que personne ne lance ne prouve rien : chacun, et pas seulement ceux qu'on a pensé à nommer ici.
+  const bancs = fs.readdirSync(path.join(RACINE, 'banc')).filter(f => /\.mjs$/.test(f) && lire('banc/' + f).startsWith('#!'));
+  assert.ok(bancs.length >= 9, `témoin : ${bancs.length} bancs`);
+  for (const f of bancs) assert.match(FLUX, new RegExp(`run: node banc/${f.replace('.', '\\.')}$`, 'm'), `jamais lancé : ${f}`);
 });
 
 test('ses actions sont celles de « Publication », épinglées par empreinte', () => {

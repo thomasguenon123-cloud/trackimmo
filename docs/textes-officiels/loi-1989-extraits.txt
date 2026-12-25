@@ -291,6 +291,11 @@ A compter du 1er septembre 2015, le bailleur transmet également, à la demande 
 Lorsque la régularisation des charges n'a pas été effectuée avant le terme de l'année civile suivant l'année de leur exigibilité, le paiement par le locataire est effectué par douzième, s'il en fait la demande.
 Pour l'application du présent article, le coût des services assurés dans le cadre d'un contrat d'entreprise ou d'un contrat d'achat d'électricité, d'énergie calorifique ou de gaz naturel combustible, distribués par réseaux correspond à la dépense, toutes taxes comprises, acquittée par le bailleur.
 
+===== Article 23-1 · en vigueur depuis le 25/08/2021 · LEGIARTI000043977449 =====
+Lorsque des travaux d'économie d'énergie sont réalisés par le bailleur dans les parties privatives d'un logement ou dans les parties communes de l'immeuble, une contribution pour le partage des économies de charge peut être demandée au locataire du logement loué, à partir de la date d'achèvement des travaux, sous réserve que ces derniers lui bénéficient directement et qu'ils lui soient justifiés. Elle ne peut toutefois être exigible qu'à la condition qu'un ensemble de travaux ait été réalisé et que le logement ait un niveau de performance compris entre la classe A et la classe E au sens de l'article L. 173-1-1 du code de la construction et de l'habitation.
+Cette participation, limitée au maximum à quinze ans, est inscrite sur l'avis d'échéance et portée sur la quittance remise au locataire. Son montant, fixe et non révisable, ne peut être supérieur à la moitié du montant de l'économie d'énergie estimée.
+Un décret en Conseil d'Etat, pris après avis de la Commission nationale de concertation, précise les conditions d'application du présent article, notamment la liste des travaux éligibles à réaliser et les niveaux minimaux de performance énergétique et en matière d'émissions de gaz à effet de serre à atteindre, ainsi que les modalités d'évaluation des économies d'énergie, de calcul du montant de la participation demandée au locataire du logement et de contrôle de ces évaluations après travaux.
+
 ===== Article 24 · en vigueur depuis le 29/07/2023 · LEGIARTI000047900019 =====
 I. - Tout contrat de bail d'habitation contient une clause prévoyant la résiliation de plein droit du contrat de location pour défaut de paiement du loyer ou des charges aux termes convenus ou pour non-versement du dépôt de garantie. Cette clause ne produit effet que six semaines après un commandement de payer demeuré infructueux.
 Le commandement de payer contient, à peine de nullité :
@@ -370,3 +375,10 @@ Les charges locatives accessoires au loyer principal sont récupérées par le b
 
 ===== Article 25-11 · en vigueur depuis le 27/03/2014 · LEGIARTI000028779197 =====
 La commission départementale de conciliation mentionnée à l'article 20 est compétente pour l'examen des litiges relatifs aux logements meublés et résultant de l'application des dispositions relatives aux loyers, aux congés, à l'état des lieux et du mobilier, au dépôt de garantie, aux charges locatives, aux réparations et aux caractéristiques du logement mentionnées aux deux premiers alinéas de l'article 6.
+
+===== Article 25-12 · en vigueur depuis le 24/08/2022 · LEGIARTI000043977073 =====
+Le bail mobilité est un contrat de location de courte durée d'un logement meublé au sens de l'article 25-4 à un locataire justifiant, à la date de la prise d'effet du bail, être en formation professionnelle, en études supérieures, en contrat d'apprentissage, en stage, en engagement volontaire dans le cadre d'un service civique prévu au II de l'article L. 120-1 du code du service national, en mutation professionnelle ou en mission temporaire dans le cadre de son activité professionnelle.
+Le bail mobilité est régi par les dispositions du présent titre, qui sont d'ordre public. Sauf disposition contraire, les dispositions du titre Ier bis ne sont pas applicables.
+Les articles 1er, 3-2, 3-3, 4, 5, 6, 6-2, 7, 7-1 et 8, les I à IV de l'article 8-1 et les articles 17, 18, 21, 22-1, 22-2, 25-4 et 25-5 sont applicables au bail mobilité.
+La commission départementale de conciliation n'est pas compétente pour l'examen des litiges résultant de l'application des dispositions du présent titre.
+Le présent titre ne s'applique ni aux logements-foyers, ni aux logements faisant l'objet d'une convention avec l'Etat portant sur leurs conditions d'occupation et leurs modalités d'attribution.

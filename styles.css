@@ -1149,6 +1149,9 @@ html, body{ overflow-x:clip; }
   z-index:999;transform:translateY(80px);opacity:0;transition:all 0.25s;
   box-shadow:var(--c-shadow-lg);
   max-width:calc(100vw - 40px); box-sizing:border-box;
+  /* v=126 : elle ne porte que du texte. Sur téléphone, elle recouvre trois secondes le bouton
+     principal d'une fenêtre : la touche doit le traverser. */
+  pointer-events:none;
 }
 .notif.show{transform:translateY(0);opacity:1;}
 .notif.error{border-color:var(--negative);color:var(--negative);}

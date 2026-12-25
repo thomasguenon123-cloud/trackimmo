@@ -39,6 +39,12 @@ test('OFFICIEL — les textes dont le document dépend disent toujours cela', ()
     'Il porte cette déduction à la connaissance de l\'allocataire.',
     'Le bailleur précise sur la quittance le montant du loyer principal dû, des loyers accessoires s\'il y a lieu, des charges locatives et le cas échéant le montant de l\'aide personnalisée au logement',
     'La quittance doit comporter le montant du loyer maximal du logement.']) assert.ok(cch.includes(phrase), phrase);
+  // Où cette quittance vaut, et les deux mentions que Stonefolio ne distingue pas : l'écran les cite.
+  const loi = officiel('loi-1989-extraits.txt'), article = n => loi.split(`===== Article ${n} `)[1].split('=====')[1];
+  assert.match(article('25-3'), /Les articles 1er, 3, [\s\S]* 7-1, [\s\S]* 21, [\s\S]*sont applicables aux logements meublés\./);
+  assert.match(article('25-12'), /Les articles 1er, [\s\S]* 7-1 [\s\S]* 21, [\s\S]*sont applicables au bail mobilité\./);
+  assert.ok(article('7').includes('Il est inscrit sur l\'avis d\'échéance et porté sur la quittance remise au locataire.'));
+  assert.ok(article('23-1').includes('est inscrite sur l\'avis d\'échéance et portée sur la quittance remise au locataire.'));
   const com = officiel('code-commerce-extraits.txt');
   for (const phrase of ['sur toutes correspondances et tous récépissés concernant son activité et signés par elle ou en son nom', 'La mention RCS suivie du nom de la ville où se trouve le greffe où elle est immatriculée']) assert.ok(com.includes(phrase), phrase);
 });
@@ -100,6 +106,10 @@ test('un logement conventionné : loyer principal, loyer accessoire et loyer max
   assert.match(texte({ rep: { conv: true, maxTexte: '712,50' } }), /Loyer principal : 600,00 €\nCharges/, 'sans accessoire, aucune ligne vide');
   assert.doesNotMatch(texte(), /maximal|principal/);
   assert.doesNotMatch(texte({ ligne: PARTIEL, rep: { conv: true, maxTexte: '712,50' } }), /maximal/);
+  // Un maximum plus bas que le loyer : on le signale, la quittance reste due.
+  const max = (maxTexte, accTexte = '') => { const c = complet({ conv: true, maxTexte, accTexte }); return [c.pret, c.depasse]; };
+  assert.deepEqual([max('599,99'), max('600'), max('560', '40'), max('559,99', '40')], [[true, true], [true, false], [true, false], [true, true]]);
+  assert.equal(complet().depasse, false);
   const e = rep => { const c = complet({ conv: true, ...rep }); assert.equal(c.pret, false, JSON.stringify(rep)); return [c.erreurs.max, c.erreurs.acc].map(espaces); };
   assert.match(e({})[0], /il est écrit dans la convention/);
   for (const v of ['0', 'x']) assert.match(e({ maxTexte: v })[0], /en chiffres/);

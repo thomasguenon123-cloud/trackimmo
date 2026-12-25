@@ -204,3 +204,15 @@ test('le seuil du sélecteur est le MÊME en CSS et en JS', () => {
   assert.equal(normalise(enJs[1]), normalise(enCss[1]),
     'le CSS et le JS ne décrivent plus le même seuil : le panneau se détachera de son champ');
 });
+
+test('la notification laisse passer le doigt, et ne porte que du texte', () => {
+  /* Trouvé au banc le 25/12/2026 (v=126) : sur téléphone, elle recouvre trois secondes le bouton
+     principal d'une fenêtre, et avalait la touche. */
+  const regles = [...CSS['styles.css'].matchAll(/^\.notif\{([\s\S]*?)\}/gm)].map(m => m[1]);
+  assert.ok(regles.length >= 1, 'témoin : la règle .notif existe');
+  assert.ok(regles.some(r => /pointer-events:\s*none/.test(r)), 'la notification couvre ce qui est dessous');
+  assert.doesNotMatch(TOUT, /\.notif(\.show)?[^{}]*\{[^}]*pointer-events:\s*(?:auto|all)/);
+  const corps = lire('app.js').split('function showNotif(')[1].split('\n}\n')[0];
+  assert.match(corps, /esc\(msg\)/, 'témoin');
+  assert.doesNotMatch(corps, /<button|<a |onclick/, 'un bouton dans une notification ne se toucherait plus');
+});

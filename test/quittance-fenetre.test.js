@@ -12,14 +12,14 @@ const vm = require('node:vm');
 const { createHash, webcrypto } = require('node:crypto');
 const { charger, injecter, lire } = require('./charger-app.js');
 
-const FAUX = fs.readFileSync(path.join(__dirname, '../banc/faux-supabase.js'), 'utf8');
+const FAUX = fs.readFileSync(path.join(__dirname, '../banc/faux-supabase.js'), 'utf8'), SOURCE = fs.readFileSync(path.join(__dirname, '../app.js'), 'utf8');
 const json = x => JSON.parse(JSON.stringify(x));
 const espaces = t => String(t).replace(/[\u00A0\u202F]/g, ' ');
 const net = h => espaces(String(h).replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
 const PDF = '%PDF-1.7 un vrai document';
 const empreinte = t => createHash('sha256').update(t).digest('hex');
 
-const LOC = { id: 'l', user_id: 'u1', prenom: 'Sacha', nom: 'Exemple', email: 'sacha@exemple.fr', bien_id: 'b', statut: 'Actif', date_entree: '2025-07-20', date_sortie: null, quittance_email_le: null, documents: [] };
+const LOC = { id: 'l', user_id: 'u1', prenom: 'Sacha', nom: 'Exemple', email: 'sacha@exemple.fr', bien_id: 'b', statut: 'Actif', type_bail: 'Vide', date_entree: '2025-07-20', date_sortie: null, quittance_email_le: null, documents: [] };
 const BIEN = { id: 'b', user_id: 'u1', titre: 'T2 Anzin', adresse: '12 rue des Lilas', code_postal: '59410', ville: 'Anzin', mode_detention: 'propre', sci_id: null };
 const loyer = (mois, plus = {}) => ({ id: 'm' + mois, user_id: 'u1', bien_id: 'b', locataire_id: 'l', annee: 2026, mois, loyer_du: 600, charges_dues: 60, statut: 'Payé', montant_encaisse: 600, charges_encaissees: 60, date_encaissement: `2026-${String(mois).padStart(2, '0')}-05`, ...plus });
 
@@ -94,9 +94,40 @@ test('douze mois, puis les autres à la demande ; sans loyer ni bien, un chemin'
   const vide = monter({ tables: { loyers_mensuels: [] } }); await vide.ouvrir();
   assert.match(net(vide.mois().corps), /Aucun loyer inscrit pour ce bail/);
   assert.match(vide.mois().pied, /sfAllerPointer\(\)/);
-  const seul = monter({ tables: { locataires: [{ ...LOC, bien_id: null }] } }); await seul.ouvrir();
-  assert.match(net(seul.mois().corps), /rattaché à aucun bien/);
-  assert.match(seul.mois().pied, /sfQuitCompleter\(\)/);
+});
+
+test('cette quittance vaut pour un logement loué vide, meublé ou en bail mobilité : ailleurs, on le dit', async () => {
+  const cas = async (loc, bien = {}, docs = []) => { const m = monter({ tables: { locataires: [{ ...LOC, ...loc }], biens: [{ ...BIEN, ...bien }], documents_bail: docs } }); await m.ouvrir(); return m; };
+  for (const type_bail of ['Vide', 'Meublé', 'Bail mobilité']) assert.match((await cas({ type_bail })).mois().corps, /Préparer la quittance/, type_bail);
+  for (const [loc, bien, dit, champ] of [[{ type_bail: 'Saisonnier' }, {}, /Ce bail suit son contrat[\s\S]*pas pour une location saisonnière\. Source : loi du 6 juillet 1989, articles 2, 25-3 et 25-12/], [{}, { type_bien: 'Parking' }, /Un parking suit son contrat[\s\S]*pas pour un parking loué seul\./],
+    [{ type_bail: null }, {}, /Quel est le type de ce bail/, 'loc-type-bail'], [{ date_entree: null }, {}, /Il manque la date d’entrée/, 'loc-date-entree'], [{ bien_id: null }, {}, /rattaché à aucun bien/, 'loc-bien']]) {
+    const m = await cas(loc, bien), v = m.mois();
+    assert.match(net(v.corps), dit);
+    assert.doesNotMatch(v.corps, /Préparer|qt-liste/);
+    assert.equal(/sfQuitCompleter\('([\w-]+)'\)/.exec(v.pied)?.[1], champ, 'le chemin pour répondre');
+    if (champ) assert.ok(SOURCE.includes(`id="${champ}"`), `${champ} n’est pas dans la fiche du locataire`);
+  }
+  // Un document déjà fait se retrouve, mais aucun autre ne se prépare.
+  const doc = monter(); await enregistre(doc);
+  const m = await cas({ type_bail: 'Saisonnier' }, {}, json(doc.docs()));
+  assert.match(net(m.mois().corps), /Quittance du 25 décembre 2026/);
+  m.t.documents_bail.length = 0; m.r().docs = [json(doc.docs()[0])]; m.r().docs[0].periode_debut = '2026-10-01';
+  m.app.sfQuitOuvrir('2026-11');
+  assert.match(m.preparer().corps, /Ce bail suit son contrat/);
+  assert.doesNotMatch(m.preparer().corps, /qt-aide/);
+});
+
+test('revenir : des adresses qu’on corrige au document ; du document à ses mois', async () => {
+  const m = monter(); await pret(m);
+  m.r().adresses = m.app.sfMentions(m.r().bien, m.r().sci, true);
+  assert.match(m.preparer().corps, /value="3 rue des Iris, 59000 Lille"/, 'témoin');
+  m.app.sfQuitRetour();
+  assert.deepEqual([m.r().vue, m.r().adresses, m.r().rep.aide], ['preparer', null, false], 'les réponses restent');
+  m.app.sfQuitRetour();
+  assert.equal(m.r().vue, 'mois');
+  // Il manque une adresse : pas de document à montrer, on revient aux mois.
+  const sans = monter({ prefs: { adresse_bailleur: null } }); await sans.ouvrir({ cle: '2026-11' }); sans.app.sfQuitRetour();
+  assert.deepEqual([sans.r().vue, sans.r().adresses], ['mois', null]);
 });
 
 test('une lecture refusée se dit et ferme ; jamais une liste vide à la place', async () => {
@@ -119,6 +150,9 @@ test('rien ne s’affiche ni ne s’enregistre avant les réponses ; l’aide se
   assert.match(m.preparer().corps, /id="qt-max"[\s\S]*id="qt-acc"/);
   Object.assign(m.r().rep, { maxTexte: '700', accTexte: '40' });
   assert.match(m.preparer().corps, /id="qt-doc"/);
+  assert.match(m.preparer().corps, /l’assurance<\/b>[\s\S]*article\u00A07\)[\s\S]*article\u00A023-1\)[\s\S]*ajoutez-les à la main/, 'ce que Stonefolio ne distingue pas se dit');
+  assert.doesNotMatch(m.preparer().corps, /dépasse ce maximum/);
+  m.r().rep.maxTexte = '70'; assert.match(net(m.preparer().corps), /Le loyer de ce mois dépasse ce maximum/); m.r().rep.maxTexte = '700';
   assert.doesNotMatch(m.preparer().pied, /id="qt-ok"[^>]*disabled/);
   await m.app.sfQuitEnregistrer();
   m.app.sfQuitOuvrir('2026-11');
@@ -313,7 +347,8 @@ test('par e-mail, seulement avec l’accord exprès du locataire', async () => {
   assert.match(net(m.document().corps), /a donné son accord le 1er décembre 2026\. Le PDF part avec le message, sans signature \./);
   await m.app.sfQuitEnvoyer();
   assert.equal(m.remis[0][0], '20261225_Quittance_novembre_2026_Exemple.pdf');
-  assert.match(decodeURIComponent(liens[0]), /^mailto:sacha@exemple\.fr\?subject=Quittance de loyer de novembre 2026&body=Bonjour,\n\nVous trouverez ci-joint votre quittance de loyer de novembre 2026\.\n\nCordialement,\nAlex Modèle$/);
+  assert.match(liens[0], /^mailto:sacha@exemple\.fr\?/, 'l’arobase reste lisible pour la messagerie');
+  assert.match(decodeURIComponent(liens[0]), /\?subject=Quittance de loyer de novembre 2026&body=Bonjour,\r\n\r\nVous trouverez ci-joint votre quittance de loyer de novembre 2026\.\r\n\r\nCordialement,\r\nAlex Modèle$/);
   await m.app.sfQuitScan(scan(Buffer.from([0x89, 0x50, 0x4E, 0x47]), 'image/png'));
   assert.match(net(m.document().corps), /L’exemplaire signé part avec le message\./);
   await m.app.sfQuitEnvoyer();

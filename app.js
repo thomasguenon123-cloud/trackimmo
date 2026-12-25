@@ -13916,16 +13916,19 @@ function sfReviserFermer() {
 /* ── Compléter ce qui manque, puis revenir ici : la fiche enregistrée rouvre la fenêtre.
    Quittée sans enregistrer, elle ne la rouvre pas (`openLocataireModal` et `editBien`
    oublient le retour, et c'est pourquoi il se pose après eux). ── */
-function sfReviserCompleter(champ) {
-  const { locId } = sfRev;
-  sfReviserFermer();
+function sfAllerLocataire(locId, champ, vers) {
   openLocataireModal(locId);
-  sfRevRetour = { locId };
+  sfRevRetour = { locId, vers };
   const el = document.getElementById(champ);
   if (el?.tagName === 'SELECT') sfSelectHabillerMaintenant(el);
   const cible = el?.closest('.sf-pick')?.querySelector('.sf-pick__btn') || (el?.matches('.sf-choix') ? el.querySelector('button') : el);
   cible?.scrollIntoView({ block: 'center' });
   cible?.focus({ preventScroll: true });
+}
+function sfReviserCompleter(champ) {
+  const { locId } = sfRev;
+  sfReviserFermer();
+  sfAllerLocataire(locId, champ);
 }
 function sfReviserBien(versDpe = false) {
   const { locId, bien } = sfRev;
@@ -14368,6 +14371,8 @@ const SF_QUITTANCE = {
   // Le pointage ne le dit pas, ou se contredit : on le demande, on ne le suppose pas.
   questions: ['montant', 'charges', 'repartition', 'date'],
   types: ['quittance', 'recu'],
+  // Où valent les articles 21 et 7-1 : loi de 1989, art. 2, 25-3 (meublé) et 25-12 (bail mobilité).
+  baux: ['Vide', 'Meublé', 'Bail mobilité'],
   // Gardé avec chaque document : la version du texte qui l'a produit. La changer si ses mots changent.
   modeles: { quittance: 'quittance 1, ANIL du 06/05/2020', recu: 'reçu 1' },
   dits: {
@@ -14382,6 +14387,7 @@ const SF_QUITTANCE = {
     date: 'Il manque la date du paiement.',
   },
   sources: {
+    cadre: { lab: 'loi du 6 juillet 1989, articles 2, 25-3 et 25-12', url: 'https://www.legifrance.gouv.fr/loda/id/JORFTEXT000000509310/' },
     regle: { lab: 'loi du 6 juillet 1989, article 21', url: 'https://www.legifrance.gouv.fr/loda/id/JORFTEXT000000509310/' },
     pratique: { lab: 'service-public.gouv.fr', url: 'https://www.service-public.gouv.fr/particuliers/vosdroits/F2066' },
     modele: { lab: 'modèle de l’ANIL', url: 'https://www.anil.org/fileadmin/ANIL/modeles_courriers/Location/modele_quittance_de_loyer_location_vide_ou_meublee.doc' },
@@ -14484,7 +14490,9 @@ function sfQuittanceComplete(q, rep) {
     convention = { loyer_max: max / 100, accessoire: acc / 100 };
   }
   const pret = rep.aide !== null && (q.type !== 'quittance' || rep.conv !== null) && !Object.values(erreurs).some(Boolean);
-  return { pret, erreurs, aide: pret ? aide / 100 : null, verse: pret ? (total - aide) / 100 : null, convention: pret ? convention : null };
+  // Pas un refus : la quittance reste due. Le plus souvent, c'est une faute de frappe.
+  const depasse = !!convention && sfCts(q.loyer) - sfCts(convention.accessoire) > sfCts(convention.loyer_max);
+  return { pret, depasse, erreurs, aide: pret ? aide / 100 : null, verse: pret ? (total - aide) / 100 : null, convention: pret ? convention : null };
 }
 
 /* TOUT CE QUE LE DOCUMENT EMPLOIE, tel que l'archive le garde. Le document se tire d'ici et de rien
@@ -14663,9 +14671,29 @@ function sfQuitRendre(garde = null) {
 const sfQuitNom = type => type === 'recu' ? 'Reçu' : 'Quittance';
 const sfQuitEtat = d => d.scan_path ? '<span class="sf-pill sf-pill--info">Signé</span>' : '<span class="sf-pill">Enregistré</span>';
 
+/* Cette quittance vaut-elle pour ce bail ? null : oui. Sinon la raison, et le champ à compléter quand
+   c'est une réponse qui manque : elle ne se suppose pas. */
+function sfQuitCadre({ loc, bien }) {
+  const vaut = 'La loi de 1989 prévoit cette quittance pour un logement loué vide, meublé ou en bail mobilité';
+  const [t, x, champ] = !bien ? ['Ce locataire n’est rattaché à aucun bien', 'Ses loyers sont inscrits avec le bien qu’il loue.', 'loc-bien']
+    : !sfDpeConcerne(bien) ? ['Un parking suit son contrat', `${vaut}, pas pour un parking loué seul.`]
+    : !loc.type_bail ? ['Quel est le type de ce bail\u00A0?', `${vaut}. Une location saisonnière suit son contrat.`, 'loc-type-bail']
+    : !SF_QUITTANCE.baux.includes(loc.type_bail) ? ['Ce bail suit son contrat', `${vaut}, pas pour une location saisonnière.`]
+    : !loc.date_entree ? ['Il manque la date d’entrée', 'C’est elle qui dit quels mois ce bail couvre.', 'loc-date-entree'] : [];
+  return !t ? null : { corps: `
+      <div class="bd-acq__q">
+        <div class="bd-acq__qic">${sfAccIcon('doc', 20)}</div>
+        <div><p class="bd-acq__qt">${t}</p><p class="bd-acq__qx">${x}</p>${x.startsWith(vaut) ? sfReviserSource(SF_QUITTANCE.sources.cadre) : ''}</div>
+      </div>`, bouton: champ ? `<button class="sf-btn sf-btn--primary" onclick="sfQuitCompleter('${champ}')">Compléter sa fiche</button>` : '' };
+}
+
 // ── 1. Ses mois ─────────────────────────────────────────────────────────────
 function sfQuitVueMois() {
-  const r = sfQuit, { loc, bien } = r, tous = sfQuitMois(), vus = r.tout ? tous : tous.slice(0, SF_QUIT_MOIS);
+  const r = sfQuit, { loc } = r, fermer = '<button class="sf-btn sf-btn--ghost" onclick="sfQuitFermer()">Fermer</button>', titre = `Quittances — ${sfReviserNom(loc)}`;
+  // Des documents déjà faits se retrouvent toujours, même si le bail a changé depuis.
+  const cadre = r.docs.length ? null : sfQuitCadre(r);
+  if (cadre) return { titre, corps: cadre.corps, pied: fermer + cadre.bouton };
+  const tous = sfQuitMois(), vus = r.tout ? tous : tous.slice(0, SF_QUIT_MOIS);
   const ligne = x => {
     const { q, fait } = x, mois = sfMoisLong(x.cle), bouton = (lab, fn) => `<button class="sf-btn sf-btn--secondary sf-btn--sm" onclick="${fn}">${lab}</button>`;
     const dit = fait ? `${sfQuitNom(fait.type)} du ${sfJourLong(fait.date_document)} · ${sfsEurCts(fait.valeurs?.verse)}`
@@ -14682,7 +14710,7 @@ function sfQuitVueMois() {
         </li>`;
   };
   const aide = 'Une quittance est due, gratuitement, au locataire qui la demande, quand le loyer et les charges sont <b>entièrement payés</b>. Un paiement partiel donne droit à un <b>reçu</b>.<br><br>Un mois apparaît ici quand son loyer est inscrit dans le Suivi mensuel.';
-  return { titre: `Quittances — ${sfReviserNom(loc)}`, corps: vus.length ? `
+  return { titre, corps: vus.length ? `
       <section class="bd-acq__s">
         <h3 class="bd-acq__st">${sfAccIcon('doc', 15)} Ses loyers${sfAide(aide, 'les quittances')}</h3>
         <ul class="qt-liste">${vus.map(ligne).join('')}</ul>
@@ -14691,17 +14719,14 @@ function sfQuitVueMois() {
       </section>` : `
       <div class="sff-empty">
         <div class="sff-empty__ic">${sfAccIcon('doc', 34)}</div>
-        <div class="sff-empty__t">${bien ? 'Aucun loyer inscrit pour ce bail' : 'Ce locataire n’est rattaché à aucun bien'}${sfAide(aide, 'les quittances')}</div>
+        <div class="sff-empty__t">Aucun loyer inscrit pour ce bail${sfAide(aide, 'les quittances')}</div>
       </div>`,
-    pied: `<button class="sf-btn sf-btn--ghost" onclick="sfQuitFermer()">Fermer</button>${vus.length ? '' : bien
-      ? `<button class="sf-btn sf-btn--primary" onclick="sfQuitFermer(); sfAllerPointer()">Ouvrir le Suivi mensuel</button>`
-      : `<button class="sf-btn sf-btn--primary" onclick="sfQuitCompleter()">Compléter sa fiche</button>`}` };
+    pied: fermer + (vus.length ? '' : '<button class="sf-btn sf-btn--primary" onclick="sfQuitFermer(); sfAllerPointer()">Ouvrir le Suivi mensuel</button>') };
 }
-function sfQuitCompleter() {
-  const { locId } = sfQuit;
+function sfQuitCompleter(champ) {
+  const { locId, cle } = sfQuit;
   sfQuitFermer();
-  openLocataireModal(locId);
-  sfRevRetour = { locId, vers: sfQuitDemarrer };
+  sfAllerLocataire(locId, champ, id => sfQuitDemarrer(id, { cle }));
 }
 function sfQuitBien() {
   const { locId, bien, cle } = sfQuit;
@@ -14734,8 +14759,11 @@ function sfQuitOuvrir(cle) {
   sfQuitRendre();
 }
 function sfQuitRetour() {
-  if (!sfQuit || sfQuit.enCours) return;
-  Object.assign(sfQuit, { vue: 'mois', cle: null, doc: null, blob: null, rep: null });
+  const r = sfQuit;
+  if (!r || r.enCours) return;
+  // Des adresses qu'on corrigeait, sans qu'il en manque : on revient au document.
+  if (r.adresses && !sfMentions(r.bien, r.sci)) r.adresses = null;
+  else Object.assign(r, { vue: 'mois', cle: null, doc: null, blob: null, rep: null, adresses: null });
   sfQuitRendre();
 }
 function sfQuitRepondre(cle, v) {
@@ -14764,13 +14792,13 @@ function sfQuitVuePreparer() {
   const r = sfQuit, { q, rep, bien, sci, loc, enCours } = r, off = enCours ? 'disabled' : '', src = SF_QUITTANCE.sources;
   const b = sfBailleur(bien, sci), le = `${sfQuitNom(q.type)} ${sfDeMois(r.cle)}`, titre = `${le} — ${sfReviserNom(loc)}`;
   const retour = `<button class="sf-btn sf-btn--ghost" onclick="sfQuitRetour()" ${off}>Retour</button>`;
-  const sans = sfSansBailleur(b, 'La quittance', "sfQuitFermer(); sfGoParam('compte')", 'sfQuitBien()');
+  const sans = sfQuitCadre(r) || sfSansBailleur(b, 'La quittance', "sfQuitFermer(); sfGoParam('compte')", 'sfQuitBien()');
   if (sans) return { titre, corps: sans.corps, pied: retour + sans.bouton };
   if (r.adresses) return { titre, corps: `
       <p class="bd-acq__intro">Ces mentions figurent sur le document. Stonefolio les garde pour vos prochains courriers.</p>${sfMentionsHtml(r, 'sfQuit', off)}`,
     pied: `${retour}<button class="sf-btn sf-btn--primary" id="rv-ad-ok" onclick="sfQuitMentions()" ${off}>${enCours ? 'Enregistrement…' : 'Continuer'}</button>` };
 
-  const { erreurs } = sfQuittanceComplete(q, rep), pret = sfQuitCourrier();
+  const { erreurs, depasse } = sfQuittanceComplete(q, rep), pret = sfQuitCourrier();
   const question = (cle, texte, aide, champs) => {
     const o = (v, lab) => `<button type="button" class="sf-choix__o" id="qt-${cle}-${v ? 'oui' : 'non'}" aria-pressed="${rep[cle] === v}" onclick="sfQuitRepondre('${cle}', ${v})" ${off}>${lab}</button>`;
     return `<div class="rv-q"><p class="rv-q__t"><span id="qt-${cle}-q">${texte}</span>${sfAide(aide, 'cette question')}</p>
@@ -14797,12 +14825,13 @@ function sfQuitVuePreparer() {
           champ('aide', 'Aide reçue pour ce mois (€)'))}
         ${quittance ? question('conv', 'Ce logement est-il conventionné, avec l’Anah ou avec l’État\u00A0?',
           'Loc’Avantages, par exemple. La quittance d’un logement conventionné porte aussi son <b>loyer maximal</b>.',
-          champ('max', 'Loyer maximal de la convention, par mois (€)') + champ('acc', 'Loyer accessoire compris dans le loyer, s’il y en a un (€)', 'Un garage ou un jardin loué avec le logement, par exemple.')) : ''}
+          champ('max', 'Loyer maximal de la convention, par mois (€)') + champ('acc', 'Loyer accessoire compris dans le loyer, s’il y en a un (€)', 'Un garage ou un jardin loué avec le logement, par exemple.')
+          + (pret && depasse ? '<p class="bd-acq__note">Le loyer de ce mois dépasse ce maximum\u00A0: vérifiez les deux montants.</p>' : '')) : ''}
         ${sfReviserSource(rep.aide && src.aide, quittance && rep.conv && src.convention)}
       </section>
       ${pret ? `
       <section class="bd-acq__s">
-        <h3 class="bd-acq__st">${sfAccIcon('doc', 15)} Le document</h3>
+        <h3 class="bd-acq__st">${sfAccIcon('doc', 15)} Le document${sfAide('La loi veut aussi voir à part, s’il y en a\u00A0: <b>l’assurance</b> que vous prenez pour le compte du locataire (article\u00A07) et sa <b>contribution à des travaux d’économie d’énergie</b> (article\u00A023-1). Stonefolio ne les distingue pas encore\u00A0: ajoutez-les à la main avant de signer.', 'ce document')}</h3>
         ${sfCourrierHtml(pret.courrier)}
         ${sfReviserSource(src.regle, quittance && src.modele)}
         <div class="bd-acq__sous"><button type="button" class="sf-btn sf-btn--ghost sf-btn--sm rv-lien" onclick="sfQuit.adresses = sfMentions(sfQuit.bien, sfQuit.sci, true); sfQuitRendre()" ${off}>${sfAccIcon('crayon', 14)} Modifier les adresses</button></div>
@@ -15005,7 +15034,7 @@ function sfQuitEnvoyer() {
       return;
     }
     sfTelechargerFichier(nom, blob);
-    Object.assign(document.createElement('a'), { href: `mailto:${encodeURIComponent(r.loc.email || '')}?subject=${encodeURIComponent(sujet)}&body=${encodeURIComponent(texte)}` }).click();
+    Object.assign(document.createElement('a'), { href: `mailto:${encodeURIComponent(r.loc.email || '').replace(/%40/g, '@')}?subject=${encodeURIComponent(sujet)}&body=${encodeURIComponent(texte.replace(/\n/g, '\r\n'))}` }).click();
     showNotif('Document téléchargé : joignez-le au message');
   }, 'Envoi impossible');
 }

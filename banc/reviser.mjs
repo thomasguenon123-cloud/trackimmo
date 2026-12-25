@@ -38,7 +38,7 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
   const base = () => p.evaluate(() => { const l = window.__BANC.tables.locataires.find(x => x.id === 'loc-2');
     return { loyer: l.loyer_bail_hc, revisions: l.revisions, lignes: window.__BANC.tables.loyers_mensuels.filter(x => x.locataire_id === 'loc-2').map(x => x.loyer_du) }; });
   const bouton = nom => fenetre.getByRole('button', { name: nom, exact: true });
-  const deborde = async ou => { const x = await p.evaluate(() => { const z = document.getElementById('detail-content'); return z.scrollWidth - z.clientWidth; }); attendre(x <= 0, `${ou} déborde de ${x} px`); };
+  const deborde = async ou => { const x = await p.evaluate(() => { return Math.max(...[...document.querySelectorAll('#detail-content, #detail-content .bd-acq__corps')].map(z => z.scrollWidth - z.clientWidth)); }); attendre(x <= 0, `${ou} déborde de ${x} px`); };
   const carte = p.locator('.mfx-loccard', { hasText: 'Sacha' });
   const ouvrir = async () => { await carte.getByRole('button', { name: 'Réviser le loyer' }).click(); await p.waitForSelector('#modal-detail .bd-step-pied'); await p.waitForFunction(() => sfRev?.vue !== 'lecture'); };
   // Un PDF relu par pdf.js, celui du site : ses mots dans l'ordre, ses pages, ses polices.
