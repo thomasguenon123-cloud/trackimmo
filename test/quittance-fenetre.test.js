@@ -56,7 +56,7 @@ test('chaque mois dit ce qu’il permet, le dernier d’abord ; l’avenir et ce
     loyer(5, { loyer_du: 0, charges_dues: 0 }), { ...loyer(1, { statut: 'En attente', montant_encaisse: null, charges_encaissees: null, date_encaissement: null }), id: 'futur', annee: 2027 }, { ...loyer(1), id: 'avant', annee: 2025 }] } });
   await m.ouvrir();
   const lignes = m.mois().corps.match(/<li class="qt-mois">[\s\S]*?<\/li>/g).map(net);
-  assert.deepEqual(lignes, ['Décembre 2026 Aucun paiement pointé. Pointer', 'Novembre 2026 660,00 € reçus le 5 novembre 2026 Préparer la quittance', 'Octobre 2026 400,00 € reçus sur 660,00 € le 5 octobre 2026 Préparer le reçu',
+  assert.deepEqual(lignes, ['Décembre 2026 Aucun paiement pointé. Pointer', 'Novembre 2026 660,00 € reçus · 5 novembre 2026 Préparer la quittance', 'Octobre 2026 400,00 € reçus sur 660,00 € · 5 octobre 2026 Préparer le reçu',
     'Septembre 2026 Il manque les charges reçues. Pointer', 'Août 2026 Le total y est, mais mal réparti entre le loyer et les charges. Pointer', 'Juillet 2026 Il manque la date du paiement. Pointer', 'Juin 2026 Les montants pointés ne disent pas tout ce qui a été reçu. Pointer']);
 });
 
@@ -141,7 +141,7 @@ test('rien ne s’affiche ni ne s’enregistre avant les réponses ; l’aide se
   const m = monter({ tables: { loyers_mensuels: [loyer(10), loyer(11)] } });
   await m.ouvrir({ cle: '2026-10' });
   const { corps, pied } = m.preparer();
-  assert.match(net(corps), /600,00 € de loyer et 60,00 € de charges, reçus le 5 octobre 2026[\s\S]*une partie de ces 660,00 €[\s\S]*Ce logement est-il conventionné/);
+  assert.match(net(corps), /600,00 € de loyer et 60,00 € de charges\. Dernier versement : 5 octobre 2026 \.[\s\S]*une partie de ces 660,00 €[\s\S]*Ce logement est-il conventionné/);
   assert.doesNotMatch(corps, /qt-doc|aria-pressed="true"/);
   assert.match(pied, /id="qt-ok"[^>]*disabled/);
   await m.app.sfQuitEnregistrer();
@@ -430,6 +430,20 @@ test('la fenêtre s’ouvre de la carte et de l’encaissement ; pointer y ramè
   // Payé sans date : on ne propose pas celle du jour, la quittance la recopierait.
   assert.match(ouvrirPopup(loyer(11, { date_encaissement: null })), /id="enc-date" value=""/);
   assert.match(ouvrirPopup(loyer(11, { statut: 'En attente', montant_encaisse: null, date_encaissement: null })), /id="enc-date" value="2026-12-25"/);
+  // Solder un paiement partiel, c'est un nouveau versement : la date du premier ne reste pas.
+  assert.match(ouvrirPopup(loyer(11)), /Date d'encaissement · dernier versement/);
+  const change = (ligne, statuts, tapee) => {
+    ouvrirPopup(ligne);
+    const date = { value: tapee ?? ligne.date_encaissement }, avant = app.document.getElementById;
+    app.document.getElementById = id => ({ 'mfs-popup': { ...popup, querySelectorAll: () => [] }, 'enc-date': date, 'enc-montant-row': { style: {} }, 'enc-date-row': { style: {} } })[id] || null;
+    for (const value of statuts) app.mfPopupStatutChange({ value, closest: () => ({ classList: { add() {} } }) });
+    app.document.getElementById = avant;
+    return date.value;
+  };
+  const partiel = loyer(11, { statut: 'Partiel', montant_encaisse: 300, charges_encaissees: 0 });
+  assert.deepEqual([change(partiel, ['Payé']), change(partiel, ['Payé', 'En retard', 'Partiel']), change(loyer(11), ['Partiel', 'Payé'])], ['2026-12-25', '2026-11-05', '2026-11-05']);
+  // Une date tapée à la main reste, celle du jour comprise.
+  for (const tapee of ['2026-11-20', '2026-12-25']) assert.equal(change(partiel, ['Payé', 'Partiel'], tapee), tapee);
   // Confirmer, la fenêtre ouverte dessous : elle se relit sur ce mois, et la page reste la sienne.
   m.t.loyers_mensuels[0].charges_encaissees = null; await m.ouvrir();
   const rendus = [], el = { classList: { contains: () => true, remove() {}, add() {} }, dataset: {}, querySelector: () => null };
@@ -437,6 +451,34 @@ test('la fenêtre s’ouvre de la carte et de l’encaissement ; pointer y ramè
   app.document.getElementById = id => ({ 'mfs-popup': { dataset: { bienId: 'b', mois: '11', annee: '2026', loyerId: 'm11' }, querySelector: () => ({ value: 'Payé' }) }, 'enc-date': { value: '2026-11-05' }, 'mf-content': {}, qt: {}, 'modal-detail': el })[id] || null;
   await app.mfPopupConfirm(); await new Promise(ok => setTimeout(ok, 40));
   assert.deepEqual([rendus, m.t.loyers_mensuels[0].charges_encaissees, m.r().vue, m.r().cle], [['locataires'], 60, 'preparer', '2026-11']);
+});
+
+/* Un loyer pointé d'un geste (Suivi mensuel, accueil) porte la date du geste, pas celle du paiement :
+   elle se corrige d'ici, sans redonner ses réponses. */
+test('la date du paiement se corrige sur place, et les réponses déjà données restent', async () => {
+  const m = monter({ tables: { loyers_mensuels: [loyer(11, { date_encaissement: '2026-12-24' }), loyer(10)] } });
+  await m.ouvrir({ cle: '2026-11' });
+  const v = m.preparer().corps;
+  assert.match(net(v), /Dernier versement : 24 décembre 2026 ?\. Corriger ce pointage/);
+  assert.match(v, /onclick="sfQuitPointer\('2026-11'\)"/);
+  assert.match(espaces(v), /porte la <b>date du jour où vous l’avez pointé<\/b>/);
+  m.app.sfQuitRepondre('aide', true); m.r().rep.aideTexte = '215,40'; m.app.sfQuitRepondre('conv', false);
+  assert.match(net(m.preparer().corps), /Date du dernier paiement : 24 décembre 2026\./, 'témoin');
+  m.t.loyers_mensuels[0].date_encaissement = '2026-11-05';
+  await m.ouvrir({ cle: '2026-11' });
+  assert.deepEqual(json([m.r().rep.aide, m.r().rep.aideTexte, m.r().rep.conv]), [true, '215,40', false]);
+  assert.match(net(m.preparer().corps), /Dernier versement : 5 novembre 2026 ?\.[\s\S]*Somme versée par le locataire 444,60 €[\s\S]*Date du dernier paiement : 5 novembre 2026\./);
+  // Un autre mois n'hérite de rien, même après un passage par la liste.
+  await m.ouvrir({ cle: '2026-10' }); assert.deepEqual([m.r().cle, m.r().rep.aide, m.r().rep.aideTexte], ['2026-10', null, '']);
+  m.app.sfQuitRepondre('aide', false);
+  Object.assign(m.t.loyers_mensuels[1], { statut: 'En retard', montant_encaisse: null, charges_encaissees: null });
+  await m.ouvrir({ cle: '2026-10' }); assert.equal(m.r().vue, 'mois');
+  m.app.sfQuitOuvrir('2026-11'); assert.equal(m.r().rep.aide, null);
+  // Fermée d'une croix, la fenêtre garde son brouillon : un autre locataire, au même mois, n'en hérite pas.
+  const deux = monter({ tables: { locataires: [LOC, { ...LOC, id: 'x', bien_id: 'b2' }], biens: [BIEN, { ...BIEN, id: 'b2' }], loyers_mensuels: [loyer(11), { ...loyer(11), id: 'x11', bien_id: 'b2', locataire_id: 'x' }] } });
+  await pret(deux); assert.equal(deux.r().rep.aide, false, 'témoin');
+  await deux.app.sfQuitDemarrer('x', { cle: '2026-11' });
+  assert.deepEqual([deux.r().loc.id, deux.r().vue, deux.r().rep.aide, deux.r().rep.conv], ['x', 'preparer', null, null]);
 });
 
 test('des textes piégés ne s’exécutent dans aucune des trois vues', async () => {

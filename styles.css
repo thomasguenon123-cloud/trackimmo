@@ -2749,6 +2749,8 @@ body:has(.sfn-barre) .sf-topnav__tests{ bottom:calc(84px + env(safe-area-inset-b
 .qt-doc p.qt-doc__s{ margin-top:var(--sf-space-7); }
 .qt-doc__t{ font-size:var(--sf-font-body); font-weight:var(--sf-weight-semibold); }
 .qt-doc p.qt-doc__p{ margin:var(--sf-space-7) 0 0; font-size:var(--sf-font-label); color:var(--sf-text-2); }
+/* « Corriger ce pointage » tient à la phrase qu'il corrige, pas au titre qui suit. */
+.qt-corriger{ margin:calc(-1 * var(--sf-space-6)) 0 var(--sf-space-6); }
 .qt-alerte{ display:flex; align-items:flex-start; gap:var(--sf-space-4); margin:0 0 var(--sf-space-6); color:var(--sf-alert); }
 .qt-alerte svg{ flex-shrink:0; margin-top:3px; }
 @media (max-width: 560px){

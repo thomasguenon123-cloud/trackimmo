@@ -354,7 +354,11 @@ transcription.
 - **Quittances** (v=126, THO-13) : bouton « Quittances » sur la carte du locataire, « Quittance »
   dans l'encaissement d'un mois payé. **Les montants reçus décident, jamais le libellé** : quittance
   si loyer ET charges sont entièrement reçus, sinon un reçu ; ce qui manque au pointage se pointe
-  par-dessus la fenêtre, qui revient sur ce mois. ⚠️ **Deux choses se demandent avant le document** :
+  par-dessus la fenêtre, qui revient sur ce mois. ⚠️ **Un mois ne garde qu'une somme CUMULÉE et une
+  date, celle du dernier versement** : le document dit « à ce jour », « dernier paiement », et un reçu
+  annule les précédents (300 € puis 400 € se liraient 700 €). **Un loyer pointé d'un geste porte la date
+  du geste**, pas celle du paiement : « Corriger ce pointage » est à côté de la date, et corriger garde
+  les réponses déjà données. ⚠️ **Deux choses se demandent avant le document** :
   une aide au logement versée directement au bailleur (elle se déduit et se dit, CCH L832-2 et
   L842-1 ; la somme écrite est celle que le locataire a versée LUI-MÊME ; redemandée chaque mois) et
   un logement conventionné (loyer maximal et accessoire, D321-28 ; repris de la dernière quittance).

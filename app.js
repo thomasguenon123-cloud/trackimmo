@@ -11748,6 +11748,7 @@ function mfOpenEncaissementPopup(event, bienId, mois, annee) {
   popup.dataset.mois = mois;
   popup.dataset.annee = annee;
   popup.dataset.loyerId = l?.id || '';
+  popup.dataset.partielLe = l?.statut === 'Partiel' ? dateEnc : '';
 
   // ⚠️ Les identifiants (`enc-montant`, `enc-date`, `enc-notes`,
   // `enc-montant-row`, `enc-date-row`), le nom de groupe `enc-statut` et la
@@ -11792,7 +11793,7 @@ function mfOpenEncaissementPopup(event, bienId, mois, annee) {
         <p class="mfx-champ__aide" id="enc-total-aide"></p>
       </div>` : ''}
       <div class="mfx-champ" id="enc-date-row" style="${(statutActuel === 'Payé' || statutActuel === 'Partiel') ? '' : 'display:none'}">
-        <label for="enc-date">Date d'encaissement</label>
+        <label for="enc-date">Date d'encaissement · dernier versement</label>
         <input type="date" id="enc-date" value="${esc(dateEnc)}">
       </div>
       <div class="mfx-champ">
@@ -11844,6 +11845,13 @@ function mfPopupStatutChange(input) {
   montantRow.style.display = statut === 'Partiel' ? '' : 'none';
   if(chargesRow) chargesRow.style.display = statut === 'Partiel' ? '' : 'none';
   dateRow.style.display = (statut === 'Payé' || statut === 'Partiel') ? '' : 'none';
+  /* v=126 : solder un paiement partiel, c'est un nouveau versement. Garder la date du premier daterait
+     la quittance d'un jour où le compte n'y était pas. Une date déjà changée à la main reste. */
+  const champ = document.getElementById('enc-date'), d = popup.dataset;
+  if(champ && d.partielLe) {
+    if(statut === 'Payé' && champ.value === d.partielLe) champ.value = d.datePropose = sfAujourdhuiIso();
+    else if(statut === 'Partiel' && champ.value === d.datePropose) champ.value = d.partielLe;
+  }
   if(statut === 'Partiel') mfPopupTotalChange();
 }
 
@@ -14509,7 +14517,10 @@ const sfDeMois = cle => { const t = sfMoisLong(cle); return (/^[ao]/i.test(t) ? 
 
 /* LE DOCUMENT, d'après le modèle de l'ANIL (relu dans l'original le 25/12/2026). Ses mots sont repris
    tels quels ; la somme est celle que le locataire a versée lui-même. Pour un reçu, l'ANIL n'a pas de
-   modèle : la loi demande la somme versée, on n'affirme rien de plus. */
+   modèle : la loi demande la somme versée, on n'affirme rien de plus.
+   ⚠️ La ligne d'un mois ne garde qu'une somme CUMULÉE et une seule date, celle du dernier versement
+   noté : 300 € le 5 puis 100 € le 20 y sont « 400 € » et « le 20 ». D'où « à ce jour », « dernier
+   paiement », et un reçu qui annule les précédents : 300 € puis 400 € se liraient 700 € versés. */
 function sfQuittanceDocument(v) {
   const quittance = v.type === 'quittance', nous = v.bailleur.societe, mois = sfDeMois(v.periode.debut.slice(0, 7));
   const bailleur = v.bailleur.nom, soc = sfSocieteNom(bailleur), locataire = v.locataire.nom;
@@ -14520,7 +14531,7 @@ function sfQuittanceDocument(v) {
     [v.convention ? 'Loyer principal' : 'Loyer', sfsEurCts((sfCts(v.loyer) - sfCts(acc)) / 100)],
     ...(acc ? [['Loyer accessoire', sfsEurCts(acc)]] : []),
     ['Charges', sfsEurCts(v.charges)],
-    [quittance ? 'Total' : 'Total reçu', sfsEurCts(v.total)],
+    [quittance ? 'Total' : 'Total reçu à ce jour', sfsEurCts(v.total)],
     ...(v.aide ? [['Aide au logement versée directement au bailleur, déduite', `−\u00A0${sfsEurCts(v.aide)}`], ['Somme versée par le locataire', chiffres]] : [])];
   return {
     de: v.bailleur.lignes, a: [locataire, ...v.locataire.lignes],
@@ -14528,15 +14539,15 @@ function sfQuittanceDocument(v) {
     titre: quittance ? `Quittance de loyer du mois ${mois}` : `Reçu pour un paiement partiel du loyer ${mois}`,
     corps: [
       `Adresse de la location\u00A0: ${v.logement.join(', ')}`,
-      `${qui}, propriétaire du logement désigné ci-dessus, déclare avoir reçu de ${locataire} la somme de ${lettres ? `${lettres} (${chiffres})` : chiffres}, au titre ${objet}${quittance ? ` et lui en donne quittance, ${droits}.` : `, ${droits}.`}`,
+      `${qui}, propriétaire du logement désigné ci-dessus, déclare avoir reçu${quittance ? '' : ' à ce jour'} de ${locataire} la somme de ${lettres ? `${lettres} (${chiffres})` : chiffres}, au titre ${objet}${quittance ? ` et lui en donne quittance, ${droits}.` : `, ${droits}.`}`,
       'Détail du règlement\u00A0:', detail,
       ...(v.reste ? [`Reste dû pour cette période\u00A0: ${sfsEurCts(v.reste)}.`] : []),
-      `Date du paiement\u00A0: ${sfJourLong(v.date_paiement)}.`,
+      `Date du dernier paiement\u00A0: ${sfJourLong(v.date_paiement)}.`,
       ...(v.convention ? [`Loyer maximal du logement\u00A0: ${sfsEurCts(v.convention.loyer_max)} par mois.`] : []),
     ].map(p => Array.isArray(p) ? p : sfInsecable(p)),
     signature: nous ? `Pour ${soc}` : bailleur,
     pied: quittance ? 'Cette quittance annule tous les reçus qui auraient pu être établis précédemment en cas de paiement partiel du montant du présent terme. Elle est à conserver pendant trois ans par le locataire (loi n°\u00A089-462 du 6\u00A0juillet 1989\u00A0: art.\u00A07-1).'
-      : '«\u00A0Si le locataire effectue un paiement partiel, le bailleur est tenu de délivrer un reçu.\u00A0» (loi n°\u00A089-462 du 6\u00A0juillet 1989\u00A0: art.\u00A021).',
+      : 'Ce reçu annule tous les reçus qui auraient pu être établis précédemment pour la même période. «\u00A0Si le locataire effectue un paiement partiel, le bailleur est tenu de délivrer un reçu.\u00A0» (loi n°\u00A089-462 du 6\u00A0juillet 1989\u00A0: art.\u00A021).',
   };
 }
 
@@ -14607,6 +14618,8 @@ function sfQuitOuverte() {
 function sfQuitFermer() { sfFenetreBailFermer(); sfQuit = null; }
 
 async function sfQuitDemarrer(locId, { cle = null } = {}) {
+  // Ce même mois, relu parce que son pointage vient de changer : les réponses déjà données restent.
+  const repondu = sfQuit?.locId === locId && sfQuit.cle === cle ? sfQuit.rep : null;
   const moi = sfQuit = { locId, vue: 'lecture' };
   sfQuitRendre();
   openModal('modal-detail');
@@ -14624,7 +14637,7 @@ async function sfQuitDemarrer(locId, { cle = null } = {}) {
     return;
   }
   Object.assign(moi, { vue: 'mois', loc: l.data, bien: b.data || null, sci: s.data || null, lignes: m.data || [], docs: d.data || [], jour: sfAujourdhuiIso(), enCours: null, tout: false });
-  if (cle) sfQuitOuvrir(cle); else sfQuitRendre();
+  if (cle) sfQuitOuvrir(cle, repondu); else sfQuitRendre();
 }
 
 // Ce document dit-il toujours ce que dit le pointage ?
@@ -14697,7 +14710,7 @@ function sfQuitVueMois() {
   const ligne = x => {
     const { q, fait } = x, mois = sfMoisLong(x.cle), bouton = (lab, fn) => `<button class="sf-btn sf-btn--secondary sf-btn--sm" onclick="${fn}">${lab}</button>`;
     const dit = fait ? `${sfQuitNom(fait.type)} du ${sfJourLong(fait.date_document)} · ${sfsEurCts(fait.valeurs?.verse)}`
-      : q.type ? `${sfsEurCts(q.total)} reçus${q.reste ? ` sur ${sfsEurCts(q.total + q.reste)}` : ''} le ${sfJourLong(q.date)}` : SF_QUITTANCE.dits[q.question || q.refus];
+      : q.type ? `${sfsEurCts(q.total)} reçus${q.reste ? ` sur ${sfsEurCts(q.total + q.reste)}` : ''} · ${sfJourLong(q.date)}` : SF_QUITTANCE.dits[q.question || q.refus];
     const autres = x.docs.filter(d => d !== fait);
     return `<li class="qt-mois">
           <div class="qt-mois__c">
@@ -14743,7 +14756,7 @@ function sfQuitPointer(cle) {
 }
 
 // ── 2. Un mois à préparer ───────────────────────────────────────────────────
-function sfQuitOuvrir(cle) {
+function sfQuitOuvrir(cle, repondu = null) {
   const r = sfQuit, x = sfQuitMois().find(m => m.cle === cle);
   if (x?.fait) return sfQuitDocument(x.fait.id);
   r.vue = 'mois';
@@ -14752,7 +14765,7 @@ function sfQuitOuvrir(cle) {
     // à l'écran. Une aide, elle, change en cours d'année : elle se redemande chaque mois.
     const avant = [...r.docs].reverse().find(d => typeof d.valeurs?.conventionne === 'boolean')?.valeurs, c = avant?.convention;
     Object.assign(r, { vue: 'preparer', cle, ligne: x.ligne, q: x.q, adresses: r.bien && sfMentions(r.bien, r.sci),
-      rep: { aide: null, aideTexte: '', conv: avant ? avant.conventionne : null, maxTexte: c ? sfValeurChamp(c.loyer_max) : '', accTexte: c?.accessoire ? sfValeurChamp(c.accessoire) : '', vus: {} } });
+      rep: repondu || { aide: null, aideTexte: '', conv: avant ? avant.conventionne : null, maxTexte: c ? sfValeurChamp(c.loyer_max) : '', accTexte: c?.accessoire ? sfValeurChamp(c.accessoire) : '', vus: {} } });
     // Chargés d'avance : l'enregistrement suit le geste de près. Un échec se dira en le demandant.
     Promise.all([sfPolicePdf(), sfChargerBiblio('jspdf')]).catch(() => {});
   }
@@ -14816,8 +14829,10 @@ function sfQuitVuePreparer() {
   };
   const quittance = q.type === 'quittance';
   return { titre, corps: `
-      <p class="bd-acq__intro">Pointés pour ce mois\u00A0: <strong>${sfsEurCts(q.loyer)}</strong> de loyer et <strong>${sfsEurCts(q.charges)}</strong> de charges, reçus le <strong>${sfJourLong(q.date)}</strong>.${
+      <p class="bd-acq__intro">Pointés pour ce mois\u00A0: <strong>${sfsEurCts(q.loyer)}</strong> de loyer et <strong>${sfsEurCts(q.charges)}</strong> de charges. Dernier versement\u00A0: <strong>${sfJourLong(q.date)}</strong>.${
         q.surplus ? ` Les ${sfsEurCts(q.surplus)} versés en plus n’y figurent pas.` : ''}</p>
+      <div class="sf-tete qt-corriger"><button type="button" class="sf-btn sf-btn--ghost sf-btn--sm rv-lien" onclick="sfQuitPointer('${r.cle}')" ${off}>${sfAccIcon('crayon', 14)} Corriger ce pointage</button>${
+        sfAide('Un loyer pointé d’un seul geste porte la <b>date du jour où vous l’avez pointé</b>. Si l’argent est arrivé un autre jour, corrigez-la\u00A0: c’est elle qui figure sur le document.', 'la date du paiement')}</div>
       <section class="bd-acq__s">
         <h3 class="bd-acq__st">${sfAccIcon('info', 15)} Avant de l’écrire</h3>
         ${question('aide', `La Caf ou la MSA vous a-t-elle versé directement une partie de ces ${sfsEurCts(q.total)}\u00A0?`,

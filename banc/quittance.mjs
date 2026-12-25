@@ -64,7 +64,7 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
     const carte = p.locator('.mfx-loccard', { hasText: 'Sacha' });
     await carte.getByRole('button', { name: 'Quittances' }).click();
     await p.waitForSelector('.qt-mois');
-    await dit(/Décembre 2026 Aucun paiement pointé\. Pointer Novembre 2026 660,00 € reçus le 5 novembre 2026 Préparer la quittance Octobre 2026 400,00 € reçus sur 660,00 € le 5 octobre 2026 Préparer le reçu Septembre 2026 Il manque les charges reçues\. Pointer Août 2026/, 'les mois');
+    await dit(/Décembre 2026 Aucun paiement pointé\. Pointer Novembre 2026 660,00 € reçus · 5 novembre 2026 Préparer la quittance Octobre 2026 400,00 € reçus sur 660,00 € · 5 octobre 2026 Préparer le reçu Septembre 2026 Il manque les charges reçues\. Pointer Août 2026/, 'les mois');
     attendre(!await p.locator('#adm-modal.open, #loc-nom').first().isVisible().catch(() => false), 'la carte a aussi ouvert sa fiche');
     await deborde('la liste'); await cibles('la liste'); await photo('mois');
 
@@ -126,7 +126,7 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
       const o = new Uint8Array(await (await new Promise(ok => t.toBlob(ok, 'image/png'))).arrayBuffer()); let x = ''; for (const n of o) x += String.fromCharCode(n); return btoa(x);
     }), 'base64');
     await p.setInputFiles('#qt-scan', { name: 'IMG_0042.png', mimeType: 'image/png', buffer: grande });
-    await p.waitForSelector('#qt-signe');
+    await p.waitForSelector('#qt-signe', { timeout: 20000 });   // réduire 7,7 millions de points : long sur une machine chargée
     const signe = (await docs())[0], image = await fichier(signe.scan_path);
     attendre(/\/signe-[0-9a-f-]{36}\.jpg$/.test(signe.scan_path) && image.type === 'image/jpeg' && image.octets.length < grande.length && signe.scan_ajoute_le, 'l’exemplaire signé : ' + signe.scan_path);
     const [onglet] = await Promise.all([p.waitForEvent('popup'), bouton('Ouvrir').click()]);
@@ -156,9 +156,20 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
     attendre(devant, 'l’encaissement s’ouvre derrière la fenêtre, ou une notification couvre son bouton'); await photo('pointer');
     await p.locator('#mfs-popup').getByRole('button', { name: 'Confirmer' }).click();
     await p.waitForSelector('#qt-aide-non');
-    await dit(/60,00 € de charges, reçus le 5 septembre 2026/, 'le mois pointé');
+    await dit(/60,00 € de charges\. Dernier versement : 5 septembre 2026\./, 'le mois pointé');
     attendre(await p.evaluate(() => currentPage === 'locataires' && !!document.querySelector('.mfx-loccard')), 'la page derrière n’est plus celle des locataires');
     attendre(await p.getAttribute('#qt-conv-non', 'aria-pressed') === 'true' && await p.getAttribute('#qt-aide-non', 'aria-pressed') === 'false', 'la convention ne se reprend pas, ou l’aide se suppose');
+    // Pointé d'un geste, un loyer porte la date du geste : elle se corrige d'ici, et la réponse donnée reste.
+    await p.click('#qt-aide-non');
+    await bouton('Corriger ce pointage').click();
+    await p.waitForSelector('#mfs-popup.open'); await p.waitForTimeout(250);
+    attendre(await p.inputValue('#enc-date') === '2026-09-05' && !await p.locator('#mfs-popup').getByRole('button', { name: 'Quittance' }).isVisible(), 'le pointage à corriger');
+    await p.fill('#enc-date', '2026-09-08'); await photo('corriger');
+    await p.locator('#mfs-popup').getByRole('button', { name: 'Confirmer' }).click();
+    await p.waitForFunction(() => /8 septembre 2026/.test(document.querySelector('#qt .bd-acq__intro')?.innerText));
+    await dit(/Dernier versement : 8 septembre 2026\. Corriger ce pointage[\s\S]*Date du dernier paiement : 8 septembre 2026\./, 'la date corrigée');
+    attendre(await p.getAttribute('#qt-aide-non', 'aria-pressed') === 'true', 'corriger la date fait redonner les réponses');
+    await deborde('la date corrigée'); await cibles('la date corrigée'); await photo('date-corrigee');
     await bouton('Retour').click();
 
     // Un reçu, puis la quittance quand le reste arrive.
@@ -171,11 +182,11 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
     await serre.evaluate(e => e.remove());
     attendre(!await p.locator('#qt-conv-oui').isVisible(), 'le reçu demande le loyer maximal');
     await p.click('#qt-aide-non');
-    await dit(/Reçu pour un paiement partiel du loyer d’octobre 2026[\s\S]*Total reçu 400,00 € Reste dû pour cette période : 260,00 €\./, 'le reçu');
+    await dit(/Reçu pour un paiement partiel du loyer d’octobre 2026[\s\S]*Total reçu à ce jour 400,00 € Reste dû pour cette période : 260,00 €\.[\s\S]*Ce reçu annule tous les reçus/, 'le reçu');
     await bouton('Enregistrer le reçu').click(); await p.waitForSelector('#qt-pdf');
     await p.evaluate(() => { Object.assign(window.__BANC.tables.loyers_mensuels.find(x => x.id === 'q-10'), { statut: 'Payé', montant_encaisse: 600, charges_encaissees: 60, date_encaissement: '2026-10-20' }); return sfQuitDemarrer('loc-2'); });
     const octobre = net(await mois('Octobre').innerText());
-    attendre(/660,00 € reçus le 20 octobre 2026 Reçu du 25 décembre 2026, 400,00 € Préparer la quittance/.test(octobre), 'le reçu ne laisse pas place à la quittance : ' + octobre);
+    attendre(/660,00 € reçus · 20 octobre 2026 Reçu du 25 décembre 2026, 400,00 € Préparer la quittance/.test(octobre), 'le reçu ne laisse pas place à la quittance : ' + octobre);
     await photo('mois-apres');
 
     // Supprimer : la question, puis plus rien, ni ligne ni fichier.
