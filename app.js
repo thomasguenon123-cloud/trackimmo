@@ -14277,6 +14277,98 @@ async function sfReviserPdf() {
   }
 }
 
+/* ── LA QUITTANCE DE LOYER : LA RÈGLE (THO-13, v=126) ──────────────────────────
+   Loi du 6 juillet 1989, article 21 (texte exact : docs/textes-officiels/), relu le 25/12/2026 et
+   recoupé avec service-public (F2066) et le modèle de l'ANIL. Quatre choses :
+   · la quittance distingue le loyer et les charges ;
+   · un paiement partiel donne droit à un REÇU de la somme versée, jamais à une quittance ;
+   · elle est gratuite ; · elle part par e-mail seulement avec l'accord exprès du locataire.
+   Le mot « charges » est celui de la loi : la fiche ne dit pas s'il s'agit d'une provision ou d'un forfait. */
+const SF_QUITTANCE = {
+  verifie: '2026-12-25',
+  conserverAns: 3,             // article 7-1, et le modèle de l'ANIL
+  // Rien à délivrer.
+  refus: ['pas_de_ligne', 'autre_locataire', 'hors_bail', 'rien_du', 'rien_recu'],
+  // Le pointage ne le dit pas, ou se contredit : on le demande, on ne le suppose pas.
+  questions: ['montant', 'charges', 'repartition', 'date'],
+  sources: {
+    regle: { lab: 'loi du 6 juillet 1989, article 21', url: 'https://www.legifrance.gouv.fr/loda/id/JORFTEXT000000509310/' },
+    pratique: { lab: 'service-public.gouv.fr', url: 'https://www.service-public.gouv.fr/particuliers/vosdroits/F2066' },
+    modele: { lab: 'ANIL', url: 'https://www.anil.org/fileadmin/ANIL/modeles_courriers/Location/modele_quittance_de_loyer_location_vide_ou_meublee.doc' },
+  },
+};
+
+// La période d'un mois de loyer, bornée par le bail. null : le bail ne couvre pas ce mois.
+function sfQuittancePeriode(loc, mois, annee) {
+  if (!loc?.date_entree || !mfDaysOccupiedInMonth(mois, annee, loc.date_entree, loc.date_sortie)) return null;
+  const debut = sfDateIso(new Date(annee, mois - 1, 1)), fin = sfDateIso(new Date(annee, mois, 0));
+  return { debut: loc.date_entree > debut ? loc.date_entree : debut, fin: loc.date_sortie && loc.date_sortie < fin ? loc.date_sortie : fin };
+}
+
+/* CE QU'UNE LIGNE DE LOYER PERMET DE DÉLIVRER. Rend, au choix :
+   { type: 'quittance' | 'recu', periode, date, loyer, charges, total, reste, surplus } ; { refus } ; { question }.
+   ⚠️ Ce sont les MONTANTS reçus qui décident, jamais le libellé seul : signer « Payé » sur une ligne
+   où il manque de l'argent, ce serait reconnaître une somme jamais reçue.
+   ⚠️ `charges_encaissees` vide veut dire « non suivi » : ni zéro, ni « tout est rentré ».
+   Une quittance porte ce qui était dû pour ce mois ; ce qui a été versé en plus est rendu dans
+   `surplus`, à dire à l'écran, sans être attribué à un autre mois. Tout se compare en centimes. */
+function sfQuittanceCalcul(ligne, loc, jour = sfAujourdhuiIso()) {
+  if (!ligne || !loc) return { refus: 'pas_de_ligne' };
+  if (ligne.locataire_id && ligne.locataire_id !== loc.id) return { refus: 'autre_locataire' };
+  const periode = sfQuittancePeriode(loc, Number(ligne.mois), Number(ligne.annee));
+  if (!periode) return { refus: 'hors_bail' };
+  // En centimes ; null : vide, illisible ou négatif, donc inconnu.
+  const cts = v => { const n = v == null || v === '' ? NaN : Number(v); return n >= 0 ? Math.round(n * 100) : null; };
+  const loyerDu = cts(ligne.loyer_du), chargesDues = cts(ligne.charges_dues ?? 0);
+  if (loyerDu === null || chargesDues === null) return { question: 'montant' };
+  if (loyerDu + chargesDues === 0) return { refus: 'rien_du' };
+
+  const paye = ligne.statut === 'Payé', loyer = cts(ligne.montant_encaisse), lues = cts(ligne.charges_encaissees);
+  const touche = paye || ligne.statut === 'Partiel' || loyer > 0 || lues > 0;
+  if (!touche) return { refus: 'rien_recu' };
+  if (loyer === null) return { question: 'montant' };
+  if (lues === null && chargesDues > 0) return { question: 'charges' };
+  const charges = lues ?? 0;
+  if (loyer + charges === 0) return paye ? { question: 'montant' } : { refus: 'rien_recu' };
+
+  const complet = loyer >= loyerDu && charges >= chargesDues, somme = loyer + charges, du = loyerDu + chargesDues;
+  // Le compte y est, mais pas au bon endroit : la loi veut le loyer et les charges distingués.
+  if (!complet && somme >= du) return { question: 'repartition' };
+  if (!complet && paye) return { question: 'montant' };
+  const date = ligne.date_encaissement;
+  if (!sfDateEntre(date, 1990, 2100) || date > jour) return { question: 'date' };
+
+  const [l, c] = complet ? [loyerDu, chargesDues] : [loyer, charges];
+  return { type: complet ? 'quittance' : 'recu', periode, date, loyer: l / 100, charges: c / 100, total: (l + c) / 100,
+    reste: complet ? 0 : (du - somme) / 100, surplus: complet ? (somme - du) / 100 : 0 };
+}
+
+/* Une somme en toutes lettres, comme le modèle de l'ANIL : « six cent soixante euros et cinquante
+   centimes ». Vide au-delà de 999 999,99 € ou si ce n'est pas une somme : on n'écrit rien de faux. */
+function sfSommeEnLettres(v) {
+  const cts = v == null || v === '' ? NaN : Math.round(Number(v) * 100);
+  if (!(cts >= 0 && cts < 1e8)) return '';
+  const petits = ['zéro', 'un', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf', 'dix', 'onze', 'douze', 'treize', 'quatorze', 'quinze', 'seize', 'dix-sept', 'dix-huit', 'dix-neuf'];
+  const dizaines = ['', '', 'vingt', 'trente', 'quarante', 'cinquante', 'soixante', 'soixante', 'quatre-vingt', 'quatre-vingt'];
+  // `final` : rien ne suit dans le nombre ; « quatre-vingts » et « deux cents » ne prennent leur « s » que là.
+  const cent = (n, final) => {
+    if (n < 20) return petits[n];
+    if (n < 100) {
+      const d = Math.floor(n / 10), reste = d === 7 || d === 9 ? n % 20 : n % 10;
+      if (!reste) return dizaines[d] + (d === 8 && final ? 's' : '');
+      return dizaines[d] + (d < 8 && n % 10 === 1 ? ' et ' : '-') + petits[reste];
+    }
+    const c = Math.floor(n / 100), reste = n % 100, tete = c === 1 ? 'cent' : petits[c] + ' cent';
+    return reste ? `${tete} ${cent(reste, final)}` : tete + (c > 1 && final ? 's' : '');
+  };
+  const entier = n => {
+    const m = Math.floor(n / 1000), reste = n % 1000;
+    return [m > 1 ? cent(m, false) + ' mille' : m ? 'mille' : '', reste || !m ? cent(reste, true) : ''].filter(Boolean).join(' ');
+  };
+  const euros = Math.floor(cts / 100), c = cts % 100;
+  return `${entier(euros)} euro${euros > 1 ? 's' : ''}${c ? ` et ${entier(c)} centime${c > 1 ? 's' : ''}` : ''}`;
+}
+
 /* LE DÉPÔT EST RENDU — le dernier acte, celui qui referme le bail.
 
    ⚠️ Sans lui, la liste « Baux qui se terminent » ne se vide JAMAIS : un dépôt
