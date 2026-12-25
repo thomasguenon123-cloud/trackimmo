@@ -3,8 +3,13 @@
 -- Le logement loué, distinct du bien : ce que le bail exige et que Stonefolio ne
 -- sait pas encore. Un appartement a un logement, un immeuble en a plusieurs.
 --
--- STATUT : ÉCRIT, PAS JOUÉ. Il attend l'accord de Thomas.
--- Éprouvé sur un PostgreSQL 16 jetable par test/sql/logements.sh. La base réelle est en 17.
+-- STATUT : JOUÉ le 25/12/2026, par une session Claude Code et non par Thomas, qui l'a
+-- délégué (migration « logements_du_bien »). Vérifié en lecture : la table présente et vide,
+-- ses dix-sept règles, ses cinq règles d'accès, ses deux déclencheurs actifs, aucun droit pour un
+-- visiteur (refus constaté de l'extérieur), les neuf colonnes présentes et vides, toutes les
+-- lignes inchangées (même empreinte avant et après sur `biens`, `locataires`, `sci` et
+-- `loyers_mensuels`), le texte joué identique à ce fichier, aucune alerte de sécurité nouvelle.
+-- Éprouvé d'abord sur un PostgreSQL 16 jetable par test/sql/logements.sh. La base réelle est en 17.
 -- ═══════════════════════════════════════════════════════════════════════════
 --
 -- D'OÙ VIENNENT LES QUESTIONS : du contrat type en vigueur depuis le 01/10/2026, parties I

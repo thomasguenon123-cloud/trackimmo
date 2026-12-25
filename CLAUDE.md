@@ -90,8 +90,9 @@
    revenir en arrière), une étape à la fois — puis **vérifiée en lecture** de
    notre côté, sans le croire sur parole. Lecture SQL libre pour vérifier.
    Quand il délègue UN script (24/12, `MIGRATION-MAISON-ET-FRAIS.sql` ; 25/12,
-   `MIGRATION-DPE-ET-REVISION.sql`, puis `MIGRATION-DOCUMENTS-BAIL.sql`), la session le joue par `apply_migration`, sans
-   ses `begin`/`commit` (l'outil les pose) : relevé avant (empreinte des lignes),
+   `MIGRATION-DPE-ET-REVISION.sql`, `MIGRATION-DOCUMENTS-BAIL.sql`, puis `MIGRATION-LOGEMENTS.sql`), la session le joue par `apply_migration`, sans
+   ses `begin`/`commit` (l'outil les pose). Le connecteur demande alors à Thomas une confirmation, qui expire en
+   moins de quatre minutes : le lancer quand il est devant l'application. Autour : relevé avant (empreinte des lignes),
    lecture après, en-tête du script en « JOUÉ ». L'accord vaut pour ce script-là.
    ⚠️ **Le connecteur MCP Supabase sert aussi TrackTrading** : le 18/10, Thomas
    l'a reconnecté au projet de TrackTrading. Avant toute requête, vérifier le
@@ -394,6 +395,19 @@ transcription.
   `sfCourrierPdf()`). L'inventaire
   appartient au LOGEMENT, jamais au modèle. Une SCI familiale a un bail vide de trois ans, pas
   six : `mfEcheancesBail` se trompe encore (THO-185).
+  **Décidé par Thomas le 25/12** : le logement, le bail, puis l'inventaire et l'état des lieux (la loi les
+  place à la remise des clés, art. 25-5) ; **aucune mention « Projet » sur le PDF**, le rappel se dit à l'écran ;
+  la fonction reste réservée à son compte jusqu'à la relecture par une ADIL, qu'il demande lui-même.
+  ⚠️ Le contrat type décrit entre crochets la clause de solidarité et les autres motifs de résiliation, il ne
+  les rédige pas : leur texte se cherche à une source officielle.
+- **Le logement et l'immeuble** (THO-182, THO-186 ; en base depuis le 25/12, aucun écran encore) : Thomas vise
+  un immeuble de plusieurs lots. Table `logements` : un appartement en a un, un immeuble en a plusieurs. Ce qui vaut
+  pour tout l'immeuble est sur `biens` (`habitat`, `regime_juridique`, `periode_construction`, `parties_communes`,
+  `acces_tic`), dit une seule fois. **NULL : pas répondu ; texte vide : « aucun »**, et c'est une réponse. DPE : celui
+  du logement dans un immeuble, celui du bien sinon. `locataires.logement_id` suit le bien (changer de bien le
+  vide) ; `cotitulaires` : les autres signataires ; `bail` : les réponses en attendant le document.
+  ⚠️ **Un bien n'a toujours qu'un loyer par mois** (contrainte UNIQUE, et l'application s'appuie dessus) : plusieurs
+  loyers demandent un script ET une version, ensemble. Éprouvé par `bash test/sql/logements.sh`.
 - **Frais de notaire et d'agence** (v=114, demande du 23/12) : ceux de l'annonce
   remplissent la fiche. Un prix affiché par une agence COMPREND ses honoraires :
   `biens.frais_agence_inclus` (vrai : lus, jamais ajoutés ; faux ou vide : en plus,
@@ -559,7 +573,7 @@ transcription.
 - **Inscription libre** (arbitrage du 17/10, v=102) : elle reste ouverte.
   Donc : aucun message ne dit si une adresse a déjà un compte ; un compte non
   validé ou bloqué n'accède à AUCUNE donnée, en base (`sf_compte_actif()`,
-  règle restrictive `compte_actif` sur 17 tables et le stockage,
+  règle restrictive `compte_actif` sur 18 tables et le stockage,
   `GARDE-COMPTES-ACTIFS.sql`, jouée et éprouvée le 17/10) et aux
   fonctions serveur (`compteActif`) ; l'administrateur voit le nombre de
   comptes en attente sur l'icône « Utilisateurs » (`sfMajAttente`) et peut
