@@ -9,6 +9,7 @@
    c'est le balayage qui, le 16/10, a trouvé la ville des cartes du kanban. Les
    champs qui portent une énumération, un identifiant ou une date ne sont pas
    piégés (ils casseraient la logique, pas l'affichage). */
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const F = require('../test/donnees.js');
@@ -31,15 +32,18 @@ function bailRevisable() {
   const iso = `${e.getFullYear()}-${String(e.getMonth() + 1).padStart(2, '0')}-10`;
   return { date_entree: iso, clause_revision: true, irl_trimestre: t || 4, irl_annee: t ? e.getFullYear() : e.getFullYear() - 1, revision_jour: null, revisions: null };
 }
-// Les indices de l'Insee relevés le 24/12/2026, et une suite fictive pour les autres trimestres.
+/* Les vrais indices de l'Insee (test/irl-insee.xml, relevés le 25/12/2026), puis une suite fictive
+   jusqu'au dernier trimestre fini : le banc doit calculer quel que soit le jour où il tourne. */
 export function indices() {
-  const vrais = { '2025-T2': 146.68, '2025-T3': 145.77, '2025-T4': 145.78, '2026-T1': 146.6, '2026-T2': 148.37, '2026-T3': 148.06 };
-  const serie = [], fin = new Date();
-  for (let a = 2022, k = 0; a <= fin.getFullYear(); a++) for (let t = 1; t <= 4; t++, k++) {
-    if (new Date(a, t * 3, 16) > fin) break;
-    serie.push({ trimestre: `${a}-T${t}`, valeur: vrais[`${a}-T${t}`] ?? 130 + k, paru: `${t === 4 ? a + 1 : a}-${String(t === 4 ? 1 : t * 3 + 1).padStart(2, '0')}-16` });
+  const xml = fs.readFileSync(new URL('../test/irl-insee.xml', import.meta.url), 'utf8').split('</Series>')[0];
+  const serie = [...xml.matchAll(/TIME_PERIOD="(\d{4})-Q(\d)" OBS_VALUE="([\d.]+)"[^>]*?(?:DATE_JO="([\d-]+)")?\/>/g)]
+    .map(m => ({ trimestre: `${m[1]}-T${m[2]}`, valeur: Number(m[3]), paru: m[4] || null })).reverse();
+  for (let [a, t] = serie[serie.length - 1].trimestre.split('-T').map(Number); ;) {
+    if (++t > 4) { t = 1; a++; }
+    if (new Date(a, t * 3, 16) > new Date()) break;
+    serie.push({ trimestre: `${a}-T${t}`, valeur: serie[serie.length - 1].valeur + 0.4, paru: null });
   }
-  return { series: { metropole: serie } };
+  return { series: { metropole: serie }, maj: '2026-10-15' };
 }
 
 export function jeu({ admin = false, piege = false } = {}) {

@@ -183,12 +183,32 @@ test('un indice absent : pas encore paru, indisponible, ou pas lu', () => {
 
 test('les indices venus du réseau : au format, plausibles, ou écartés', () => {
   const lu = x => { const r = app.sfIndicesValides(x); return r && json(r); };
-  assert.deepEqual(lu({ series: { metropole: [{ trimestre: '2026-T2', valeur: 148.37, paru: '2026-07-16' }], corse: [{ trimestre: '2026-T2', valeur: '146.22' }] } }),
-    { valeurs: { metropole: { '2026-T2': 148.37 }, corse: { '2026-T2': 146.22 } }, parutions: { metropole: { '2026-T2': '2026-07-16' } } });
+  assert.deepEqual(lu({ series: { metropole: [{ trimestre: '2026-T2', valeur: 148.37, paru: '2026-07-12' }], corse: [{ trimestre: '2026-T2', valeur: '146.22' }] }, maj: '2026-10-15' }),
+    { valeurs: { metropole: { '2026-T2': 148.37 }, corse: { '2026-T2': 146.22 } }, parutions: { metropole: { '2026-T2': '2026-07-12' } }, maj: '2026-10-15' });
+  assert.equal(lu({ series: { metropole: [{ trimestre: '2026-T2', valeur: 148.37 }] }, maj: '<img>' }).maj, null);
   for (const x of [null, {}, { series: null }, { series: { metropole: 'x' } }, { series: { ailleurs: [{ trimestre: '2026-T2', valeur: 148 }] } },
     { series: { metropole: [{ trimestre: '2026-T5', valeur: 148 }, { trimestre: '2026-T1', valeur: 14.8 }, { trimestre: '2026-T1', valeur: 1480 }, { trimestre: '<img>', valeur: 148 }, null] } }])
     assert.equal(lu(x), null, JSON.stringify(x));
   assert.deepEqual(lu({ series: { metropole: [{ trimestre: '2026-T2', valeur: 148.37, paru: '2026-02-31' }] } }).parutions, {}, 'une date qui n’existe pas ne se cite pas');
+});
+
+test('de la vraie réponse de l’Insee au loyer révisé : la fonction serveur et la fenêtre se comprennent', async () => {
+  let servir;
+  const avant = [globalThis.Deno, globalThis.fetch, console.log];
+  globalThis.Deno = { serve: h => { servir = h; }, env: { get: () => 'x' } };
+  globalThis.fetch = async url => String(url).includes('/rest/v1/') ? { ok: true, json: async () => [{ status: 'active' }] } : new Response(source('test/irl-insee.xml'));
+  console.log = () => {};
+  try {
+    await import('data:text/javascript;base64,' + Buffer.from(source('supabase/functions/indice-loyer/index.ts')).toString('base64'));
+    const jeton = 'x.' + Buffer.from(JSON.stringify({ sub: '11111111-1111-1111-1111-111111111111' })).toString('base64url') + '.x';
+    const rep = await servir(new Request('http://x/', { method: 'POST', headers: { Authorization: 'Bearer ' + jeton } }));
+    const indices = app.sfIndicesValides(await rep.json());
+    assert.equal(plan({ ...OUI, indices }).loyer, 606.91);
+    assert.deepEqual(json(plan({ ...OUI, indices }).apres.revisions[0].indice), { zone: 'metropole', avant: { trimestre: '2025-T2', valeur: 146.68, paru: '2025-07-13' }, apres: { trimestre: '2026-T2', valeur: 148.37, paru: '2026-07-12' } });
+    assert.match(net(app.sfReviserVueSaisie(plan({ ...OUI, indices })).corps), /France métropolitaine\. Source : Insee, mise à jour du 15 octobre 2026\./);
+    // Trois mille euros en Corse, à La Réunion : chacun son indice.
+    for (const [code_postal, attendu] of [['20000', 3034.45], ['97400', 3034.49]]) assert.equal(plan({ ...OUI, indices }, { loyer_bail_hc: 3000 }, { code_postal }).loyer, attendu, code_postal);
+  } finally { [globalThis.Deno, globalThis.fetch, console.log] = avant; }
 });
 
 /* Une base qui note l'ordre des écritures, et peut refuser ou ne rien rendre. */

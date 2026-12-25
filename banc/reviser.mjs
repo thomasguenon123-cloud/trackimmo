@@ -106,7 +106,7 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
     const apres = await base(), r = apres.revisions?.[0] || {};
     attendre(JSON.stringify([apres.loyer, apres.lignes, apres.revisions?.length]) === '[605,[600,600,600,600,605],1]', 'en base : ' + JSON.stringify(apres));
     attendre(JSON.stringify([r.date_revision, r.demande, r.premier_mois, r.loyer_avant, r.loyer_apres, r.loyer_max, r.passoire, r.dpe?.numero, r.indice?.apres])
-      === '["2026-07-20","2026-09-09","2026-10",600,605,606.91,false,"2369E0000000A",{"trimestre":"2026-T2","valeur":148.37,"paru":"2026-07-16"}]', 'l’historique : ' + JSON.stringify(r));
+      === '["2026-07-20","2026-09-09","2026-10",600,605,606.91,false,"2369E0000000A",{"trimestre":"2026-T2","valeur":148.37,"paru":"2026-07-12"}]', 'l’historique : ' + JSON.stringify(r));
     await bouton('Fermer').click();
     await p.waitForTimeout(500);
     attendre(/665 €/.test((await carte.innerText()).replace(/[\u00A0\u202F]/g, ' ')) && !/Révision possible/.test(await carte.innerText()), 'la carte ne suit pas : ' + await carte.innerText());

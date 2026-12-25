@@ -53,6 +53,14 @@ Deux pièges rencontrés, à connaître avant d'écrire un test :
 - ⚠️ **Comparer des tableaux venus du contexte échoue en `deepStrictEqual`** :
   ils portent le prototype de l'autre realm. Passer par `Array.from(...)`.
 
+## Une donnée réelle au dépôt
+
+`irl-insee.xml` est la réponse de l'Insee à la fonction `indice-loyer`, relevée le
+25/12/2026 : vingt trimestres de l'indice de référence des loyers, pour la France
+métropolitaine, la Corse et l'outre-mer. Source : Insee, mise à jour du 15 octobre 2026,
+Licence Ouverte 2.0. Elle sert aux essais de la fonction, de la fenêtre de révision et
+du banc. On ne la retouche pas : un essai qui a besoin d'une valeur fausse l'abîme en mémoire.
+
 ## Ce qui n'est pas couvert
 
 Le rendu, les gestionnaires d'événements et les écritures en base. Ils se

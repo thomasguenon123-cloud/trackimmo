@@ -13465,7 +13465,7 @@ function sfIndicesValides(data) {
       if (sfDateEntre(p.paru, 2000, 2100)) parutions[zone] = { ...parutions[zone], [p.trimestre]: p.paru };
     }
   }
-  return Object.keys(valeurs).length ? { valeurs, parutions } : null;
+  return Object.keys(valeurs).length ? { valeurs, parutions, maj: sfDateEntre(data.maj, 2000, 2100) ? data.maj : null } : null;
 }
 let sfIrlPromesse = null;
 function sfIndicesLoyer(relire = false) {
@@ -13645,7 +13645,6 @@ function sfReviserVueSaisie(p) {
       <div class="sf-choix" role="group" aria-labelledby="rv-${cle}-q">${bouton(true, 'Oui')}${bouton(false, 'Non')}</div></div>`;
   };
   const ligne = (lab, val) => `<div><dt>${lab}</dt><dd>${val}</dd></div>`;
-  const paru = p.repondu && r.indices.parutions[c.zone]?.[c.indiceApres.trimestre];
 
   return { titre: `Réviser le loyer — ${sfReviserNom(loc)}`, corps: `
     <div class="bd-acq">
@@ -13677,7 +13676,7 @@ function sfReviserVueSaisie(p) {
                  aria-describedby="rv-loyer-err" ${attente ? 'disabled' : ''}>
           <p class="sf-hint sf-hint--error" id="rv-loyer-err" hidden></p>
         </div>
-        <em class="sf-source">Indice de référence des loyers, ${esc(SF_IRL.zones[c.zone])}. Source : <a href="${esc(safeUrl(SF_REVISION.sources.indice.url))}" target="_blank" rel="noopener noreferrer">Insee</a>${paru ? `, paru le ${sfJourLong(paru)}` : ''}.</em>
+        <em class="sf-source">Indice de référence des loyers, ${esc(SF_IRL.zones[c.zone])}. Source : <a href="${esc(safeUrl(SF_REVISION.sources.indice.url))}" target="_blank" rel="noopener noreferrer">Insee</a>${r.indices.maj ? `, mise à jour du ${sfJourLong(r.indices.maj)}` : ''}.</em>
       </section>
 
       <section class="bd-acq__s">

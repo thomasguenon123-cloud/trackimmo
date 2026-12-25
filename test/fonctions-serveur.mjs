@@ -210,5 +210,91 @@ verifie(r.status === 400 && /bloqué/.test(ji.error) && !etat.journal.includes('
   verifie(journal.length > 5 && !journal.some(l => /https?:|leboncoin|bienici|exemple/.test(l)), 'photo : les journaux disent la raison, jamais l\'adresse');
   verifie((await photo(new Request('http://x/', { method: 'OPTIONS' }))).status === 200 && (await photo(new Request('http://x/'))).status === 405, 'photo : méthodes');
 }
+// ── 5. indice-loyer (v=125) : l'indice des loyers, définitif et plausible, ou rien ──
+{
+  // La vraie réponse de l'Insee, relevée le 25/12/2026 (Licence Ouverte, source : Insee).
+  const VRAIE = fs.readFileSync(R + '/test/irl-insee.xml', 'utf8');
+  const demandes = [], journal = [], consoleLog = console.log, horloge = Date.now;
+  let insee = () => new Response(VRAIE);
+  globalThis.fetch = async (url, opt = {}) => {
+    url = String(url);
+    if (url.includes('/rest/v1/profiles')) {
+      const sub = (url.match(/user_id=eq\.([0-9a-f-]+)/) || [])[1];
+      return { ok: true, json: async () => (STATUTS[sub] ? [{ status: STATUTS[sub] }] : []) };
+    }
+    demandes.push({ url, opt });
+    return insee(opt);
+  };
+  // Une fonction neuve à chaque cas : son cache est vide.
+  const neuve = () => charger('indice-loyer/index.ts', []);
+  const appeler = async (fonction, sub = ACTIF) => {
+    demandes.length = 0;
+    console.log = (...a) => journal.push(a.join(' '));
+    try {
+      const r = await fonction(new Request('http://x/', { method: 'POST', headers: sub ? { Authorization: 'Bearer ' + jwt(sub) } : {} }));
+      return { statut: r.status, ...(await r.json()), demandes: demandes.length };
+    } finally { console.log = consoleLog; }
+  };
+  const avec = async (xml) => { insee = () => new Response(xml); const r = await appeler(await neuve()); insee = () => new Response(VRAIE); return r; };
+  const de = (r, zone, t) => (r.series?.[zone] || []).find(p => p.trimestre === t);
+
+  let f = await neuve();
+  verifie((await appeler(f, ATTENTE)).statut === 403 && demandes.length === 0, 'indice : un compte en attente est refusé, rien n\'est demandé');
+  verifie((await appeler(f, null)).statut === 403, 'indice : sans jeton, refusé');
+  let r = await appeler(f);
+  verifie(r.statut === 200 && JSON.stringify(de(r, 'metropole', '2026-T2')) === '{"trimestre":"2026-T2","valeur":148.37,"paru":"2026-07-12"}', 'indice : la valeur officielle ' + JSON.stringify(de(r, 'metropole', '2026-T2')));
+  verifie(de(r, 'metropole', '2025-T2').valeur === 146.68 && de(r, 'corse', '2026-T3').valeur === 143.8 && de(r, 'outremer', '2026-T2').valeur === 146.94, 'indice : chaque zone a le sien, zéros tombés compris');
+  verifie(r.series.metropole.length === 20 && r.series.metropole[0].trimestre === '2021-T4' && r.series.metropole[19].trimestre === '2026-T3' && r.maj === '2026-10-15', 'indice : vingt trimestres, dans l\'ordre, et leur mise à jour');
+  verifie(de(r, 'corse', '2022-T2').paru === null, 'indice : une parution absente se dit absente');
+  verifie(demandes[0].url === 'https://bdm.insee.fr/series/sdmx/data/SERIES_BDM/001515333+010760507+010760509?lastNObservations=20'
+    && !JSON.stringify(demandes[0].opt.headers).match(/authorization|apikey|1111/i), 'indice : rien sur l\'utilisateur ne part à l\'Insee');
+  r = await appeler(f);
+  verifie(r.statut === 200 && r.demandes === 0, 'indice : gardé en mémoire, l\'Insee n\'est pas redemandé');
+  verifie((await appeler(f, ATTENTE)).statut === 403, 'indice : refusé AVANT la mémoire');
+
+  // L'Insee se tait : une valeur définitive d'hier reste juste, et on ne le harcèle pas.
+  insee = () => { throw new TypeError('réseau'); };
+  Date.now = () => horloge() + 7 * 3600 * 1000;
+  r = await appeler(f);
+  verifie(r.statut === 200 && de(r, 'metropole', '2026-T2').valeur === 148.37 && r.demandes === 1, 'indice : l\'Insee muet, les valeurs connues restent servies');
+  verifie((await appeler(f)).demandes === 0, 'indice : après un silence, on attend avant de redemander');
+  Date.now = horloge;
+  r = await appeler(await neuve());
+  verifie(r.statut === 502 && !r.series, 'indice : sans mémoire, un silence se dit');
+  insee = () => new Response(VRAIE, { status: 503 });
+  verifie((await appeler(await neuve())).statut === 502, 'indice : une erreur de l\'Insee aussi');
+  const minuterie = globalThis.setTimeout;
+  globalThis.setTimeout = (g, ms, ...a) => minuterie(g, ms === 8000 ? 20 : ms, ...a);
+  insee = (opt) => new Promise((_, non) => opt.signal.addEventListener('abort', () => non(new DOMException('x', 'AbortError'))));
+  verifie((await appeler(await neuve())).statut === 502, 'indice : un service qui ne répond pas ne retient personne');
+  globalThis.setTimeout = minuterie;
+
+  // Une valeur provisoire n'entre pas ; une valeur folle écarte sa série, et elle seule.
+  const T2 = 'TIME_PERIOD="2026-Q2" OBS_VALUE="148.37" OBS_STATUS="A" OBS_QUAL="DEF"';
+  verifie(VRAIE.split(T2).length === 2, 'témoin : la valeur à abîmer');
+  r = await avec(VRAIE.replace(T2, T2.replace('DEF', 'P')));
+  verifie(!de(r, 'metropole', '2026-T2') && de(r, 'metropole', '2026-T3').valeur === 148.06, 'indice : une valeur provisoire est écartée, pas ses voisines');
+  for (const [faux, quoi] of [['184.37', 'deux chiffres inversés'], ['139.37', 'une chute de six pour cent']]) {
+    r = await avec(VRAIE.replace(T2, T2.replace('148.37', faux)));
+    verifie(!r.series.metropole && r.series.corse.length === 20, 'indice : ' + quoi + ', la série part en entier et les autres restent');
+  }
+  for (const faux of ['1483.7', '14.837', 'NaN', '', '-148.37']) {
+    r = await avec(VRAIE.replace(T2, T2.replace('148.37', faux)));
+    verifie(!de(r, 'metropole', '2026-T2'), 'indice : valeur refusée : « ' + faux + ' »');
+  }
+  r = await avec(VRAIE.replace('TIME_PERIOD="2026-Q1" OBS_VALUE="146.6"', 'TIME_PERIOD="2026-Q2" OBS_VALUE="146.6"'));
+  verifie(!r.series.metropole, 'indice : deux valeurs pour un trimestre, aucune n\'est choisie');
+  r = await avec(VRAIE.replace('IDBANK="001515333"', 'IDBANK="001515334"'));
+  verifie(Object.keys(r.series).sort().join() === 'corse,outremer', 'indice : une autre série ne prend pas la place');
+  const [une, ...suite] = VRAIE.split('</Series>');
+  r = await avec([une.replaceAll('"DEF"', '"P"'), ...suite].join('</Series>'));
+  verifie(r.statut === 200 && Object.keys(r.series).sort().join() === 'corse,outremer', 'indice : une série sans valeur définitive se tait, les autres restent');
+  r = await avec(VRAIE.replace('DATE_JO="2026-10-16"', 'DATE_JO="bientôt"'));
+  verifie(de(r, 'metropole', '2026-T3').paru === null, 'indice : une date de parution illisible ne se cite pas');
+  for (const illisible of ['', '<html>maintenance</html>', '{"series":1}']) verifie((await avec(illisible)).statut === 502, 'indice : réponse illisible : ' + illisible.slice(0, 20));
+  f = await neuve();
+  verifie((await f(new Request('http://x/', { method: 'OPTIONS' }))).status === 200 && (await f(new Request('http://x/', { method: 'DELETE' }))).status === 405, 'indice : méthodes');
+  verifie(journal.length > 5 && !journal.some(l => /1111|2222|Bearer|https?:/.test(l)), 'indice : les journaux ne disent rien de l\'utilisateur');
+}
 console.log(`${ok} vérifications passées, ${ko} en échec`);
 process.exit(ko ? 1 : 0);
