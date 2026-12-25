@@ -14659,8 +14659,10 @@ function sfQuitMois() {
     let q = sfQuittanceCalcul(l, loc, jour);
     if (['hors_bail', 'rien_du'].includes(q.refus) || (q.refus && cle > jour.slice(0, 7))) continue;
     // Une ligne sans nom, dans un mois que deux locataires se partagent : on ne sait pas qui a payé.
-    const autre = mfLocataireForBienMonth(bien.id, Number(l.mois), Number(l.annee));
-    if (autre && autre.id !== loc.id && (!l.locataire_id || !q.type)) q = { refus: 'autre_locataire' };
+    const partage = !l.locataire_id && allLocataires.some(x => x.id !== loc.id && x.bien_id === bien.id && sfQuittancePeriode(x, Number(l.mois), Number(l.annee)));
+    // Et « Pointer » inscrirait le loyer au nom de celui que le Suivi mensuel retient pour ce mois.
+    const retenu = mfLocataireForBienMonth(bien.id, Number(l.mois), Number(l.annee));
+    if (partage || (!q.type && retenu && retenu.id !== loc.id)) q = { refus: 'autre_locataire' };
     mois.set(cle, { cle, ligne: l, q, docs: [] });
   }
   for (const d of docs) {

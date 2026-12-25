@@ -80,6 +80,24 @@ test('un mois que deux locataires se partagent : rien ne s’attribue au hasard'
     assert.doesNotMatch(t, /Préparer|Pointer/);
   }
   assert.match(await dit(loyer(11)), /Préparer la quittance/, 'pointé à son nom, il est à lui');
+  // Présents tous les deux le mois entier : sans nom, le loyer n'est ni au premier trouvé, ni au second.
+  for (const id of ['l', 'x']) {
+    const m = monter({ tables: { locataires: [{ ...autre, date_sortie: null }, LOC], loyers_mensuels: [loyer(11, { locataire_id: null }), loyer(10), loyer(9, { locataire_id: 'x' })] } });
+    await m.app.sfQuitDemarrer(id);
+    const t = net(m.mois().corps);
+    assert.match(t, /Novembre 2026 Ce mois est partagé/, id);
+    assert.equal((t.match(/Préparer la quittance/g) || []).length, 1, `${id} : le mois à son nom, et lui seul`);
+  }
+  // Ni le locataire d'un autre bien, ni un ancien parti avant ne partagent ce mois : sans nom, il est à lui.
+  for (const ailleurs of [{ ...autre, bien_id: 'b2', date_sortie: null }, { ...autre, date_sortie: '2026-10-31' }]) {
+    const m = monter({ tables: { locataires: [LOC, ailleurs], loyers_mensuels: [loyer(11, { locataire_id: null })] } });
+    await m.ouvrir();
+    assert.match(net(m.mois().corps), /Préparer la quittance/);
+  }
+  // À son nom mais pas encore pointé : « Pointer » ne le retirerait pas à celui qu'il porte.
+  const m = monter({ tables: { locataires: [{ ...autre, date_sortie: null }, LOC], loyers_mensuels: [loyer(11, { charges_encaissees: null })] } });
+  await m.app.sfQuitDemarrer('l');
+  assert.doesNotMatch(net(m.mois().corps), /Pointer/);
 });
 
 test('les mois du locataire précédent ne sont pas dans la fenêtre du suivant', async () => {
