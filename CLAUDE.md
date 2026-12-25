@@ -308,6 +308,14 @@ transcription.
   classe à la fiche, elle ne la remplace jamais d'un geste. Les colonnes viennent de
   `MIGRATION-DPE-ET-REVISION.sql` (joué le 25/12) : sans elles, rien ne se propose ni ne
   s'envoie (`sfBiensV120()`). Garde : `dpe.test.js`, `dpe-annonce.test.js`, et `banc/dpe.mjs`.
+- **Révision du loyer, la règle** (v=122, THO-12 ; aucun écran encore) : une fois par an,
+  au jour convenu au bail (qui peut tomber avant un an) ou à son anniversaire ; un an pour
+  la demander, rien en arrière. ⚠️ **L'indice est celui ÉCRIT AU BAIL, avancé d'un an à chaque
+  révision** : ni « l'année de la révision », ni le dernier paru (exemple officiel : révision du
+  1er janvier 2027 sur le T2 2026). Une demande tardive n'en change pas, une révision perdue ne
+  se rattrape pas. F et G refusés pour tous les baux ; DPE non vérifié ou périmé : refusé.
+  Chaque entrée de `revisions` porte `date_revision` (la date visée, « AAAA-MM-JJ »),
+  `premier_mois` et `loyer_avant`. Garde : `revision-loyer.test.js`.
 - **Frais de notaire et d'agence** (v=114, demande du 23/12) : ceux de l'annonce
   remplissent la fiche. Un prix affiché par une agence COMPREND ses honoraires :
   `biens.frais_agence_inclus` (vrai : lus, jamais ajoutés ; faux ou vide : en plus,
@@ -608,6 +616,7 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 | Ville du bien dans un texte · son quartier ôté · page de résultats · lien gardé | `sfAnnonceLieu()` · `sfAnnonceSansQuartier()`, puis `sfnGeoVerifierVille()` · `sfPaquetEstListe()` · `sfPaquetLien()` |
 | Séparer le bien des annonces voisines · écarter un montant invraisemblable | `sfAnnonceSansVoisines()` · `sfAnnonceVraisemblable()` |
 | Frais de notaire et d'agence d'une annonce · nom du bien (maison ou non) | `sfAnnonceFrais()` · `sfAnnonceNom()` |
+| Loyer d'un bail à une date · la révision : possible ou refusée, et jusqu'à combien · ses dates | `sfLoyerBail()` · `sfRevisionCalcul()` (`SF_REVISION`) · `sfRevisionDates()` |
 | Règles du DPE (location, gel du loyer, validité, format du numéro, sources) | `SF_DPE` — jamais une date ni une classe recopiée · zone d'un code postal : `sfDpeZone()` |
 | À partir de quand une classe ne se loue plus · la ligne de loi et sa source · validité d'un DPE | `sfDpeLocation()`, `sfDpeLocationTexte()` · `sfDpeLoiHtml()` · `sfDpeValidite()` |
 | DPE saisi dans la fiche → ses colonnes · ce qui empêche de l'enregistrer · y mener | `sfnDpe()` · `sfnDpeErreurs()` · `sfAllerDpe()` |
