@@ -204,7 +204,7 @@ test('l’archive : la ligne d’abord, puis le fichier, au chemin annoncé, ave
 
 test('l’envoi du fichier échoue : la ligne repart, et rien n’est dit enregistré', async () => {
   const m = monter({ banc: { refusEnvoi: true } }); await pret(m); await m.app.sfQuitEnregistrer();
-  assert.deepEqual([m.journal.map(x => x.split(' ').slice(0, 2).join(' ')), m.docs().length], [['insert documents_bail', 'envoi locataires-documents', 'delete documents_bail'], 0]);
+  assert.deepEqual([m.journal.map(x => x.split(' ').slice(0, 2).join(' ').replace(/ u1.*/, '')), m.docs().length], [['insert documents_bail', 'envoi locataires-documents', 'delete documents_bail', 'efface'], 0]);
   assert.deepEqual(m.messages, [['Le PDF n’a pas pu être envoyé : rien n’est enregistré. Réessayez', true]]);
   assert.deepEqual([m.r().vue, m.r().enCours, m.r().rep.aide], ['preparer', null, false], 'les réponses restent');
   // La ligne ne repart pas non plus : on le dit, et la liste relue la montre.
@@ -257,6 +257,9 @@ test('un document fait se retrouve ; un reçu laisse place à la quittance ; un 
   assert.doesNotMatch(m.mois().corps, /Préparer/, 'une seule quittance par mois : on ouvre celle-ci');
   m.app.sfQuitOuvrir('2026-11');
   assert.match(net(m.document().corps), /Le pointage de ce mois a changé depuis/);
+  m.app.sfQuitDocument(m.docs()[0].id);
+  assert.equal(m.r().doc.type, 'recu', 'témoin');
+  assert.doesNotMatch(net(m.document().corps), /a changé depuis/, 'le reçu du même mois, lui, reste vrai');
   // Le loyer supprimé avec le bien : le document reste, sans fausse alerte.
   m.t.loyers_mensuels.length = 0; await m.ouvrir();
   assert.match(net(m.mois().corps), /Quittance du 25 décembre 2026/);
@@ -275,7 +278,11 @@ test('le PDF remis est celui qui a été enregistré, sinon il ne sort pas', asy
   assert.match(m.messages.at(-1)[0], /n’est plus celui qui a été enregistré : ne le remettez pas/);
   delete m.fichiers()[d.pdf_path];
   await m.ouvrir({ cle: '2026-11' }); await m.app.sfQuitTelecharger();
-  assert.match(m.messages.at(-1)[0], /n’a pas pu être lu/);
+  assert.match(m.messages.at(-1)[0], /Ce document n’a pas de PDF : supprimez-le, puis refaites-le/);
+  const st = lire(m.app, 'db').storage, de = st.from;
+  st.from = s => ({ ...de(s), download: async () => ({ data: null, error: { message: 'Failed to fetch' } }) });
+  await m.app.sfQuitTelecharger();
+  assert.match(m.messages.at(-1)[0], /n’a pas pu être lu\. Vérifiez votre connexion/);
   assert.deepEqual([m.remis.length, m.r().enCours], [1, null]);
 });
 
@@ -330,11 +337,16 @@ test('la date de signature : un jour possible, enregistré en quittant le champ'
   assert.equal(m.docs()[0].signe_le, '2026-12-25', 'une date à moitié tapée n’efface pas la précédente');
   m.app.__BANC.refus = { documents_bail: true }; await dire('');
   assert.deepEqual([m.r().doc.signe_le, m.messages.at(-1)[1]], ['2026-12-25', true], 'refusée, l’ancienne date revient');
+  // Deux changements d'affilée, tous deux refusés : celle de la base revient, pas la première saisie.
+  m.r().doc.date_document = '2026-12-01'; const deux = [];
+  for (const v of ['2026-12-10', '2026-12-11']) { champ.value = v; deux.push(m.app.sfQuitSigneLe(champ, true)); }
+  await Promise.all(deux);
+  assert.equal(m.r().doc.signe_le, '2026-12-25');
 });
 
 test('par e-mail, seulement avec l’accord exprès du locataire', async () => {
   const m = monter(), liens = []; await enregistre(m);
-  m.app.document.createElement = () => ({ click() { liens.push(this.href); }, style: {}, remove() {} });
+  m.app.document.createElement = () => ({ click() { liens.push(this.href); }, style: {}, remove() {} }); m.app.document.body.appendChild = () => {};
   assert.match(net(m.document().corps), /Il faut l’accord exprès du locataire\. Sans lui, remettez le document sur papier\./);
   assert.doesNotMatch(m.document().corps, /sfQuitEnvoyer/);
   await m.app.sfQuitEnvoyer();
@@ -359,10 +371,25 @@ test('par e-mail, seulement avec l’accord exprès du locataire', async () => {
   assert.equal(m.remis.length, 2);
 });
 
+test('d’un mois à l’autre, c’est l’exemplaire de ce mois-là qui part', async () => {
+  const m = monter({ tables: { locataires: [{ ...LOC, quittance_email_le: '2026-12-01' }], loyers_mensuels: [loyer(10), loyer(11)] } });
+  m.app.document.createElement = () => ({ click() {}, remove() {} }); m.app.document.body.appendChild = () => {};
+  for (const [cle, t] of [['2026-10', '%PDF-1 octobre'], ['2026-11', '%PDF-1 novembre']]) { await enregistre(m, cle); await m.app.sfQuitScan(scan(t)); m.app.sfQuitRetour(); }
+  for (const [cle, t] of [['2026-10', '%PDF-1 octobre'], ['2026-11', '%PDF-1 novembre']]) {
+    m.app.sfQuitOuvrir(cle); await m.app.sfQuitEnvoyer();
+    assert.equal(await m.remis.at(-1)[1].text(), t);
+    m.app.sfQuitRetour();
+  }
+});
+
 test('au doigt, la feuille de partage reçoit le fichier ; la refermer n’est pas une erreur', async () => {
   const m = monter({ tables: { locataires: [{ ...LOC, quittance_email_le: '2026-12-01' }] } }), partages = []; await enregistre(m);
   m.app.matchMedia = () => ({ matches: true });
   Object.assign(m.app.navigator, { canShare: d => d.files.length === 1, share: async d => { partages.push(d); if (partages.length === 2) throw Object.assign(new Error(), { name: 'AbortError' }); if (partages.length === 3) throw Object.assign(new Error(), { name: 'NotAllowedError' }); } });
+  // Rouvert, l'exemplaire signé se lit d'avance : le partage n'attend pas le réseau.
+  await m.app.sfQuitScan(scan(Buffer.from([0x89, 0x50, 0x4E, 0x47]), 'image/png')); await m.ouvrir({ cle: '2026-11' }); await new Promise(ok => setTimeout(ok, 20));
+  assert.equal(m.r().scan?.chemin, m.docs()[0].scan_path);
+  await m.app.sfQuitRetirerScan();
   m.messages.length = 0;
   await m.app.sfQuitEnvoyer(); await m.app.sfQuitEnvoyer();
   assert.deepEqual([partages[0].files[0].name, partages[0].files[0].type, m.remis, m.messages], ['20261225_Quittance_novembre_2026_Exemple.pdf', 'application/pdf', [], []]);

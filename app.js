@@ -14365,7 +14365,6 @@ async function sfReviserPdf() {
    Le mot « charges » est celui de la loi : la fiche ne dit pas s'il s'agit d'une provision ou d'un forfait. */
 const SF_QUITTANCE = {
   verifie: '2026-12-25',
-  conserverAns: 3,             // article 7-1, et le modèle de l'ANIL
   // Rien à délivrer.
   refus: ['pas_de_ligne', 'autre_locataire', 'hors_bail', 'rien_du', 'rien_recu'],
   // Le pointage ne le dit pas, ou se contredit : on le demande, on ne le suppose pas.
@@ -14563,6 +14562,7 @@ async function sfArchiver({ type, loc, bien, jour, periode, modele, valeurs, blo
     await TI_STORAGE.upload(SF_DOC_BUCKET, id, blob, 'document.pdf', { cacheControl: '0', chemin: pdf_path });
   } catch (e) {
     const { error: reste } = await db.from('documents_bail').delete().eq('id', id);
+    if (!reste) await TI_STORAGE.remove(SF_DOC_BUCKET, pdf_path);   // arrivé, peut-être, sans qu'on l'ait su
     throw reste ? sfErreurDite('Le PDF n’a pas pu être envoyé, et sa ligne n’a pas pu être retirée\u00A0: supprimez ce document, puis refaites-le', { relire: true })
       : sfErreurDite('Le PDF n’a pas pu être envoyé\u00A0: rien n’est enregistré. Réessayez');
   }
@@ -14571,7 +14571,7 @@ async function sfArchiver({ type, loc, bien, jour, periode, modele, valeurs, blo
 // Le PDF archivé, vérifié : son empreinte dit s'il est toujours celui qui a été enregistré.
 async function sfDocLirePdf(doc) {
   const { data, error } = await db.storage.from(SF_DOC_BUCKET).download(doc.pdf_path);
-  if (error || !data) throw sfErreurDite('Le PDF n’a pas pu être lu. Vérifiez votre connexion, puis réessayez');
+  if (error || !data) throw sfErreurDite(/not.?found/i.test(error?.message || '') ? 'Ce document n’a pas de PDF\u00A0: supprimez-le, puis refaites-le' : 'Le PDF n’a pas pu être lu. Vérifiez votre connexion, puis réessayez');
   if (await sfEmpreinte(data) !== doc.pdf_empreinte) throw sfErreurDite('Ce fichier n’est plus celui qui a été enregistré\u00A0: ne le remettez pas, supprimez ce document et refaites-le');
   return data;
 }
@@ -14859,6 +14859,7 @@ async function sfQuitEnregistrer() {
     // Une seule quittance par période, en base : celle qui existe s'ouvre.
     const deja = e?.code === '23505';
     relire = deja || !!e?.relire;
+    if (!deja && !e?.dit) console.warn('[quittance] enregistrement', e?.code || e?.name);
     showNotif(deja ? 'Une quittance existe déjà pour ce mois : la voici' : e?.dit || 'Le document n’a pas pu être enregistré. Réessayez.', true);
   } finally {
     r.enCours = null;
@@ -14872,13 +14873,22 @@ function sfQuitDocument(id) {
   if (!doc || r.enCours) return;
   Object.assign(r, { vue: 'document', doc, blob: null, rep: null, cle: doc.periode_debut.slice(0, 7), accord: '' });
   sfQuitRendre();
-  // Lu d'avance : un partage doit suivre le geste de près. Un échec se dira en le demandant.
+  // Lus d'avance : un partage doit suivre le geste de près. Un échec se dira en le demandant.
   sfDocLirePdf(doc).then(b => { if (sfQuit === r && r.doc === doc) r.blob = b; }).catch(() => {});
+  if (doc.scan_path && r.loc.quittance_email_le) sfQuitLireScan(r, doc).catch(() => {});
+}
+async function sfQuitLireScan(r, doc) {
+  if (r.scan?.chemin !== doc.scan_path) {
+    const chemin = doc.scan_path, { data, error } = await db.storage.from(SF_DOC_BUCKET).download(chemin);
+    if (error || !data) throw sfErreurDite('L’exemplaire signé n’a pas pu être lu. Vérifiez votre connexion, puis réessayez');
+    r.scan = { chemin, blob: data };
+  }
+  return r.scan.blob;
 }
 
 function sfQuitVueDocument() {
   const r = sfQuit, { doc, loc, enCours, jour } = r, v = doc.valeurs || {}, off = enCours ? 'disabled' : '', src = SF_QUITTANCE.sources;
-  const e = doc.type === 'recu' ? '' : 'e', change = sfQuitMois().find(x => x.cle === r.cle)?.change;
+  const e = doc.type === 'recu' ? '' : 'e', change = doc.type === 'quittance' && sfQuitMois().find(x => x.cle === r.cle)?.change;
   const bouton = (lab, icone, fn, type = 'secondary') => `<button type="button" class="sf-btn sf-btn--${type} sf-btn--sm" id="qt-b-${icone}" onclick="${fn}" ${off}>${sfAccIcon(icone, 14)} ${lab}</button>`;
   return { titre: `${sfQuitNom(doc.type)} ${sfDeMois(r.cle)} — ${sfReviserNom(loc)}`, corps: `
       <p class="bd-acq__intro"><strong>${sfsEurCts(v.verse)}</strong> ${v.aide ? `versés par le locataire, après ${sfsEurCts(v.aide)} d’aide au logement,` : 'reçus'} pour la période du <strong>${sfJourLong(doc.periode_debut)}</strong> au <strong>${sfJourLong(doc.periode_fin)}</strong>. Fait${e} le <strong>${sfJourLong(doc.date_document)}</strong>.</p>
@@ -14890,16 +14900,16 @@ function sfQuitVueDocument() {
         <div class="bd-acq__sous sf-field"><label class="sf-label" for="qt-signe">Date de signature</label>
           <input type="date" class="sf-input" id="qt-signe" value="${esc(doc.signe_le || '')}" min="${doc.date_document}" max="${jour}" onchange="sfQuitSigneLe(this)" onblur="sfQuitSigneLe(this, true)" aria-describedby="qt-signe-err" ${off}>
           <p class="sf-hint sf-hint--error" id="qt-signe-err" hidden></p></div>` : `
-        <p class="bd-acq__sx">Imprimez le PDF, signez-le, puis gardez ici l’exemplaire signé, en PDF ou en photo.</p>
+        <p class="bd-acq__intro">Imprimez le PDF, signez-le, puis gardez ici l’exemplaire signé, en PDF ou en photo.</p>
         <div class="rv-actions">${enCours === 'scan' ? '<button type="button" class="sf-btn sf-btn--secondary sf-btn--sm" disabled>Envoi…</button>' : bouton('Ajouter l’exemplaire signé', 'trombone', "document.getElementById('qt-scan').click()")}</div>`}
         <input type="file" id="qt-scan" accept="application/pdf,image/*" hidden onchange="sfQuitScan(this)">
       </section>
       <section class="bd-acq__s">
         <h3 class="bd-acq__st">${sfAccIcon('envoi', 15)} Remise par e-mail</h3>
         ${loc.quittance_email_le ? `
-        <p class="bd-acq__sx">${esc(sfReviserNom(loc))} a donné son accord le ${sfJourLong(loc.quittance_email_le)}. ${doc.scan_path ? 'L’exemplaire signé part avec le message.' : 'Le PDF part avec le message, <strong>sans signature</strong>.'}</p>
+        <p class="bd-acq__intro">${esc(sfReviserNom(loc))} a donné son accord le ${sfJourLong(loc.quittance_email_le)}. ${doc.scan_path ? 'L’exemplaire signé part avec le message.' : 'Le PDF part avec le message, <strong>sans signature</strong>.'}</p>
         <div class="rv-actions">${bouton('Envoyer par e-mail', 'envoi', 'sfQuitEnvoyer()')}${bouton('Retirer cet accord', 'croix', 'sfQuitAccord(null)', 'ghost')}</div>` : `
-        <p class="bd-acq__sx">Il faut l’accord exprès du locataire. Sans lui, remettez le document sur papier.</p>
+        <p class="bd-acq__intro">Il faut l’accord exprès du locataire. Sans lui, remettez le document sur papier.</p>
         <div class="sf-field"><label class="sf-label" for="qt-accord">Date de son accord</label>
           <input type="date" class="sf-input" id="qt-accord" value="${esc(r.accord || '')}" min="${SF_BAIL_ANNEE_MIN}-01-01" max="${jour}" onchange="sfQuitAccordDate(this)" onblur="sfQuitAccordDate(this, true)" aria-describedby="qt-accord-err" ${off}>
           <p class="sf-hint sf-hint--error" id="qt-accord-err" hidden></p></div>
@@ -14953,6 +14963,7 @@ async function sfQuitScan(champ) {
     const valeur = { scan_path: chemin, scan_ajoute_le: new Date().toISOString() };
     try { await sfQuitEcrire('documents_bail', doc.id, valeur); } catch (e) { await TI_STORAGE.remove(SF_DOC_BUCKET, chemin); throw e; }
     Object.assign(doc, valeur);
+    r.scan = { chemin, blob };
     if (avant) await TI_STORAGE.remove(SF_DOC_BUCKET, avant);
     showNotif('Exemplaire signé ajouté');
   }, 'Exemplaire signé non ajouté');
@@ -14985,16 +14996,19 @@ function sfQuitDate(champ, quitte, min) {
   return ok ? v || null : undefined;
 }
 /* Enregistrée en quittant le champ, sans rien redessiner : il garde la main, et le clic qui suit n'est
-   pas mangé. L'un après l'autre : deux envois rapprochés pourraient arriver dans le désordre. */
+   pas mangé. L'un après l'autre : deux envois rapprochés pourraient arriver dans le désordre. `enBase` :
+   la dernière date que la base a acceptée, celle qui revient après un refus. */
 function sfQuitSigneLe(champ, quitte = false) {
   const r = sfQuit, doc = r?.doc;
   if (!doc?.scan_path || r.enCours) return;
-  const v = sfQuitDate(champ, quitte, doc.date_document), avant = doc.signe_le;
-  if (!quitte || v === undefined || v === avant) return;
+  const v = sfQuitDate(champ, quitte, doc.date_document);
+  if (!quitte || v === undefined || v === doc.signe_le) return;
+  const enBase = r.signes ??= new Map();
+  if (!enBase.has(doc)) enBase.set(doc, doc.signe_le);
   doc.signe_le = v;
   r.file = (r.file || Promise.resolve()).then(() => sfQuitEcrire('documents_bail', doc.id, { signe_le: v })).then(
-    () => showNotif(v ? 'Date de signature enregistrée' : 'Date de signature retirée'),
-    e => { doc.signe_le = avant; showNotif('Date non enregistrée : ' + (e.message || 'réessayez'), true); if (sfQuit === r) sfQuitRendre(); });
+    () => { enBase.set(doc, v); doc.signe_le = v; showNotif(v ? 'Date de signature enregistrée' : 'Date de signature retirée'); },
+    e => { doc.signe_le = enBase.get(doc); showNotif('Date non enregistrée : ' + (e.message || 'réessayez'), true); if (sfQuit === r) sfQuitRendre(); });
   return r.file;
 }
 function sfQuitAccordDate(champ, quitte = false) {
@@ -15018,13 +15032,7 @@ function sfQuitAccord(jour) {
 function sfQuitEnvoyer() {
   return sfQuitGeste('lecture', async (r, doc) => {
     if (!r.loc.quittance_email_le) return;
-    let blob = r.scan?.chemin === doc.scan_path ? r.scan?.blob : null;
-    if (doc.scan_path && !blob) {
-      const { data, error } = await db.storage.from(SF_DOC_BUCKET).download(doc.scan_path);
-      if (error || !data) throw sfErreurDite('L’exemplaire signé n’a pas pu être lu. Vérifiez votre connexion, puis réessayez');
-      r.scan = { chemin: doc.scan_path, blob: blob = data };
-    }
-    blob = blob || r.blob || (r.blob = await sfDocLirePdf(doc));
+    const blob = doc.scan_path ? await sfQuitLireScan(r, doc) : r.blob = r.blob || await sfDocLirePdf(doc);
     const nom = sfQuitNomPdf(doc, r.loc).replace(/pdf$/, doc.scan_path ? doc.scan_path.split('.').pop() : 'pdf'), fichier = new File([blob], nom, { type: blob.type || 'application/pdf' });
     const quoi = `${doc.type === 'recu' ? 'reçu' : 'quittance'} de loyer ${sfDeMois(r.cle)}`, sujet = quoi[0].toUpperCase() + quoi.slice(1);
     const signature = doc.valeurs?.bailleur?.nom || '', texte = `Bonjour,\n\nVous trouverez ci-joint votre ${quoi}.\n\nCordialement,\n${signature}`;
@@ -15034,7 +15042,8 @@ function sfQuitEnvoyer() {
       return;
     }
     sfTelechargerFichier(nom, blob);
-    Object.assign(document.createElement('a'), { href: `mailto:${encodeURIComponent(r.loc.email || '').replace(/%40/g, '@')}?subject=${encodeURIComponent(sujet)}&body=${encodeURIComponent(texte.replace(/\n/g, '\r\n'))}` }).click();
+    const a = Object.assign(document.createElement('a'), { href: `mailto:${encodeURIComponent(r.loc.email || '').replace(/%40/g, '@')}?subject=${encodeURIComponent(sujet)}&body=${encodeURIComponent(texte.replace(/\n/g, '\r\n'))}` });
+    document.body.appendChild(a); a.click(); a.remove();
     showNotif('Document téléchargé : joignez-le au message');
   }, 'Envoi impossible');
 }
