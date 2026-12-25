@@ -69,10 +69,11 @@
    de CSS ou de JS — sinon le navigateur mêle nouvel HTML et anciens assets.
 2. Branche de travail → commit détaillé → fusion dans `main` → push →
    **attendre la fin du workflow « Publication »** (ses deux jobs, construire
-   et publier) avant d'annoncer que c'est en ligne. En session cloud,
-   `github.io` et le stockage des artefacts sont bloqués par le proxy : suivre
-   par l'API GitHub Actions, et lire le journal de la construction (tailles,
-   avertissements). L'adresse Supabase du projet est ouverte depuis le 24/12 : une
+   et publier) avant d'annoncer que c'est en ligne. En session cloud : suivre
+   par l'API GitHub Actions, lire le journal de la construction (tailles,
+   avertissements), puis contrôler la vraie page, ouverte depuis le 25/12 :
+   `RACINE="$PWD" SORTIE=<dossier neuf> node scripts/construire.mjs`, et comparer
+   chaque fichier à celui du site (`curl`, `cmp`). L'adresse Supabase du projet est ouverte depuis le 24/12 : une
    fonction en service se contrôle (sans jeton : 401 ; clé publique seule : 403).
 3. **`npm test` avant tout commit** (`node --test`, aucune dépendance).
 4. ⚠️ **Toute garde de régression se valide PAR MUTATION** : réintroduire
@@ -308,14 +309,20 @@ transcription.
   classe à la fiche, elle ne la remplace jamais d'un geste. Les colonnes viennent de
   `MIGRATION-DPE-ET-REVISION.sql` (joué le 25/12) : sans elles, rien ne se propose ni ne
   s'envoie (`sfBiensV120()`). Garde : `dpe.test.js`, `dpe-annonce.test.js`, et `banc/dpe.mjs`.
-- **Révision du loyer, la règle** (v=122, THO-12 ; aucun écran encore) : une fois par an,
-  au jour convenu au bail (qui peut tomber avant un an) ou à son anniversaire ; un an pour
-  la demander, rien en arrière. ⚠️ **L'indice est celui ÉCRIT AU BAIL, avancé d'un an à chaque
-  révision** : ni « l'année de la révision », ni le dernier paru (exemple officiel : révision du
-  1er janvier 2027 sur le T2 2026). Une demande tardive n'en change pas, une révision perdue ne
-  se rattrape pas. F et G refusés pour tous les baux ; DPE non vérifié ou périmé : refusé.
+- **Révision du loyer, la règle** (v=122 et v=123, THO-12 ; aucun écran encore) : une fois
+  par an, au jour convenu au bail (qui peut tomber avant un an) ou à son anniversaire ; un an
+  pour la demander, rien en arrière ; l'écrire avant la date est permis, la hausse attend la
+  date. ⚠️ **L'indice est celui ÉCRIT AU BAIL, avancé d'un an à chaque révision** : ni
+  « l'année de la révision », ni le dernier paru (exemple officiel : révision du 1er janvier
+  2027 sur le T2 2026). Une demande tardive n'en change pas, une révision perdue ne se rattrape
+  pas. F et G refusés pour tous les baux. ⚠️ **Un logement classé F ou G PENDANT ce bail reste
+  bloqué, même sorti de ces classes**, jusqu'à un renouvellement SIGNÉ (ministère du Logement,
+  question 12551, 11/08/2026) : `sfRevisionPassoire()` dit quand le demander au bailleur.
+  **DPE périmé : refusé** (Thomas, 25/12, « si c'est une obligation légale » : la loi ne parle
+  pas de validité, l'ANIL et le ministère exigent un DPE valide pour justifier la classe).
   Chaque entrée de `revisions` porte `date_revision` (la date visée, « AAAA-MM-JJ »),
-  `premier_mois` et `loyer_avant`. Garde : `revision-loyer.test.js`.
+  `premier_mois`, `loyer_avant`, `passoire` et `dpe: { numero, classe }`. Garde :
+  `revision-loyer.test.js`.
 - **Frais de notaire et d'agence** (v=114, demande du 23/12) : ceux de l'annonce
   remplissent la fiche. Un prix affiché par une agence COMPREND ses honoraires :
   `biens.frais_agence_inclus` (vrai : lus, jamais ajoutés ; faux ou vide : en plus,
@@ -616,7 +623,7 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 | Ville du bien dans un texte · son quartier ôté · page de résultats · lien gardé | `sfAnnonceLieu()` · `sfAnnonceSansQuartier()`, puis `sfnGeoVerifierVille()` · `sfPaquetEstListe()` · `sfPaquetLien()` |
 | Séparer le bien des annonces voisines · écarter un montant invraisemblable | `sfAnnonceSansVoisines()` · `sfAnnonceVraisemblable()` |
 | Frais de notaire et d'agence d'une annonce · nom du bien (maison ou non) | `sfAnnonceFrais()` · `sfAnnonceNom()` |
-| Loyer d'un bail à une date · la révision : possible ou refusée, et jusqu'à combien · ses dates | `sfLoyerBail()` · `sfRevisionCalcul()` (`SF_REVISION`) · `sfRevisionDates()` |
+| Révision d'un loyer : possible ou refusée, et jusqu'à combien · laquelle demander, et quand · classé F ou G pendant ce bail ? | `sfRevisionCalcul()` (`SF_REVISION`) · `sfRevisionVisee()` · `sfRevisionPassoire()` |
 | Règles du DPE (location, gel du loyer, validité, format du numéro, sources) | `SF_DPE` — jamais une date ni une classe recopiée · zone d'un code postal : `sfDpeZone()` |
 | À partir de quand une classe ne se loue plus · la ligne de loi et sa source · validité d'un DPE | `sfDpeLocation()`, `sfDpeLocationTexte()` · `sfDpeLoiHtml()` · `sfDpeValidite()` |
 | DPE saisi dans la fiche → ses colonnes · ce qui empêche de l'enregistrer · y mener | `sfnDpe()` · `sfnDpeErreurs()` · `sfAllerDpe()` |
@@ -900,6 +907,9 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
   « 1 kWh » : la lettre ne se déduit jamais des kWh (relevé du 24/12).
 - **Une fiche officielle peut se tromper** : F2042 (service-public) donne « A à E » outre-mer
   pour 2028-2030, la loi dit « A à F ». Remonter à l'article, puis citer l'article.
+  Légifrance refuse les lectures automatiques (403) ; sont ouverts service-public, l'Insee,
+  l'ANIL, le ministère de l'Écologie et les questions de l'Assemblée (25/12). Une réponse
+  ministérielle récente peut changer la règle : la chercher AVANT d'écrire le code (v=123).
 - **Dans un motif, `\s` traverse les lignes** : « Lagny-sur-Marne 77400 » suivi, à
   la ligne, de « Frais de notaire » donnait la ville « Frais » (v=113). Sur le
   texte d'une page, écrire l'espace attendue, pas `\s`.

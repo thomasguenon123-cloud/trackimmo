@@ -9690,7 +9690,8 @@ function sfProrataBail(loc, mois, annee) {
 function sfRevisionsBail(loc) {
   return (Array.isArray(loc?.revisions) ? loc.revisions : [])
     .filter(r => /^\d{4}-(0[1-9]|1[0-2])$/.test(r?.premier_mois || '') && parseFloat(r.loyer_avant) > 0)
-    .sort((a, b) => a.premier_mois < b.premier_mois ? -1 : a.premier_mois > b.premier_mois ? 1 : 0);
+    .map(r => [r.premier_mois + (r.date_revision || ''), r])   // au même loyer : la plus ancienne d'abord
+    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, r]) => r);
 }
 function sfLoyerBail(loc, mois, annee) {
   const n = new Date();
@@ -9715,10 +9716,21 @@ function sfLoyerBail(loc, mois, annee) {
      le T4 de l'année précédente « sera utilisé, chaque année ». Une demande tardive
      ne change donc pas l'indice, et une révision perdue ne se rattrape pas.
 
+   · DÈS QUAND L'ÉCRIRE : avant la date si l'on veut, l'ANIL le conseille ; la hausse
+     ne prend effet qu'à la date. Après elle, seuls les loyers dus ensuite changent.
+
    ⚠️ DANS LE DOUTE, PAS DE RÉVISION : un refus, avec sa raison, jamais un montant
    supposé. Classe F ou G : refusée pour tous les baux, même ceux d'avant le gel
-   (décision de Thomas du 24/12/2026). Une classe lue dans une annonce, ou un DPE
-   qui n'est plus valable, n'autorise rien.
+   (décision de Thomas du 24/12/2026). Une classe lue dans une annonce n'autorise rien.
+   · UN DPE PÉRIMÉ NON PLUS (réponse de Thomas du 25/12/2026, si la règle l'exige). La
+     loi interdit la hausse en F et G sans parler de validité ; mais l'ANIL écrit que la
+     classe « est justifiée par la production d'un DPE en cours de validité », et le
+     ministère demande au bailleur de pouvoir la justifier (question n° 9946).
+   · UN LOGEMENT SORTI DES CLASSES F ET G NON PLUS, tant que court le bail pendant lequel
+     il y était : « la révision du loyer en cours de bail n'est donc pas possible, même si
+     le logement n'est plus une passoire ». Il faut un renouvellement SIGNÉ, une
+     reconduction tacite ne suffit pas (ministère du Logement, question n° 12551,
+     11 août 2026). La classe d'aujourd'hui ne dit donc pas tout : on le demande.
 
    Hors de cette règle : logement social ou conventionné, qui suit la sienne. */
 const SF_REVISION = {
@@ -9727,13 +9739,20 @@ const SF_REVISION = {
   // L'indice d'un bail était paru à sa signature : son trimestre est fini avant
   // l'entrée, et depuis dix-huit mois au plus. Sinon, c'est une erreur de saisie.
   indiceMoisMax: 18,
+  avanceJours: 60,             // l'horizon des « Prochaines échéances » : ce qu'elles annoncent peut se faire
+  // Avant ce jour, la classe d'un DPE a pu changer sans nouveau diagnostic, sur une
+  // attestation gratuite de l'ADEME (petites surfaces en 2024, électricité en 2026).
+  attestations: '2026-01-01',
   // Toutes les raisons d'un refus : la fenêtre devra dire chacune.
-  refus: ['bail_fini', 'hors_loi', 'type_bail', 'bail_non_revisable', 'clause_inconnue', 'sans_clause', 'dates', 'loyer',
-    'dpe_interdit', 'dpe_a_verifier', 'dpe_perime', 'trop_tot', 'deja_revise', 'indice_du_bail', 'indice_incoherent', 'zone', 'indice_absent'],
+  refus: ['bail_fini', 'hors_loi', 'type_bail', 'bail_non_revisable', 'clause_inconnue', 'sans_clause', 'dates', 'loyer', 'demande',
+    'dpe_interdit', 'dpe_a_verifier', 'dpe_perime', 'passoire_a_dire', 'bail_passoire', 'trop_tot', 'deja_revise',
+    'indice_du_bail', 'indice_incoherent', 'zone', 'indice_absent'],
   sources: {
     regle: { lab: 'loi du 6 juillet 1989, article 17-1', url: 'https://www.legifrance.gouv.fr/loda/id/JORFTEXT000000509310/' },
     calcul: { lab: 'service-public.gouv.fr', url: 'https://www.service-public.gouv.fr/particuliers/vosdroits/F13723' },
     indice: { lab: 'Insee', url: 'https://www.insee.fr/fr/information/1300612' },
+    dpe: { lab: 'ANIL', url: 'https://www.anil.org/aj-irl-revision-loyers/' },
+    passoire: { lab: 'ministère du Logement, 11 août 2026', url: 'https://questions.assemblee-nationale.fr/q17/17-12551QE.htm' },
   },
 };
 
@@ -9767,7 +9786,21 @@ function sfRevisionFaite(loc, dates) {
       : /^\d{4}-(0[1-9]|1[0-2])$/.test(r?.premier_mois || '') && r.premier_mois >= dates.date.slice(0, 7));
 }
 
-// Le premier loyer qui change : le premier dû à partir de la demande. Rien en arrière, pas de prorata.
+/* La révision à demander ce jour-là : celle qui est ouverte et pas encore faite, sinon la
+   prochaine, deux mois avant sa date au plus tôt (`avance`). Rien à demander : `refus`,
+   et `prochaine` dit quand. */
+function sfRevisionVisee(loc, jour = sfAujourdhuiIso()) {
+  const d = sfRevisionDates(loc, jour);
+  if (!d) return { refus: 'dates' };
+  if (d.date && !sfRevisionFaite(loc, d)) return { ...d, avance: false };
+  const suite = sfRevisionDates(loc, d.prochaine);
+  if (sfRevisionFaite(loc, suite)) return { ...suite, refus: 'deja_revise' };
+  const auPlusTot = sfPretLitDate(d.prochaine);
+  auPlusTot.setDate(auPlusTot.getDate() - SF_REVISION.avanceJours);
+  return jour >= sfDateIso(auPlusTot) ? { ...suite, avance: true } : { ...d, refus: d.date ? 'deja_revise' : 'trop_tot' };
+}
+
+// Le premier loyer qui change : le premier dû à partir de l'effet. Rien en arrière, pas de prorata.
 function sfRevisionPremierMois(loc, jour) {
   let [annee, mois, j] = jour.split('-').map(Number);
   if (j > sfJourEcheance(loc, mois, annee) && ++mois > 12) { mois = 1; annee++; }
@@ -9798,24 +9831,38 @@ function sfRevisionDpe(bien, jour) {
   return !validite ? 'dpe_a_verifier' : jour <= validite.jusquau ? null : 'dpe_perime';
 }
 
-/* LA RÉVISION D'UN LOYER, demandée un jour donné. `indices` : { metropole: { '2026-T2': 148.37 } },
-   des valeurs parues et définitives. Rend { possible: true, … } ou { possible: false, refus, … } ;
-   `dates` accompagne tout refus dès qu'elles sont connues.
+/* Le logement a-t-il été classé F ou G pendant ce bail ? false : on sait que non. null : à
+   demander. Le DPE ne répond que s'il était déjà là à l'entrée et qu'aucune attestation n'a pu
+   changer sa classe. Une réponse gardée avec une révision vaut tant que le DPE est le même. */
+function sfRevisionPassoire(loc, bien) {
+  if (bien.dpe_non_soumis === true) return false;
+  const dite = (Array.isArray(loc.revisions) ? loc.revisions : []).some(r =>
+    r?.passoire === false && r.dpe?.numero === bien.dpe_numero && r.dpe?.classe === bien.dpe_classe);
+  return dite || (bien.dpe_date >= SF_REVISION.attestations && bien.dpe_date <= loc.date_entree) ? false : null;
+}
+
+/* LA RÉVISION D'UN LOYER. `jour` : aujourd'hui ; `demande` : le jour où le bailleur l'a écrite
+   au locataire. `indices` : { metropole: { '2026-T2': 148.37 } }, des valeurs parues et
+   définitives. `passoire` : la réponse du bailleur (sfRevisionPassoire).
+   Rend { possible: true, … } ou { possible: false, refus, … } ; `dates` accompagne le refus.
    `loyerMax` est un plafond : le bailleur peut demander moins. `nonSoumis` : à faire confirmer. */
-function sfRevisionCalcul(loc, bien, { indices = {}, jour = sfAujourdhuiIso() } = {}) {
-  const dates = sfRevisionDates(loc, jour);
+function sfRevisionCalcul(loc, bien, { indices = {}, jour = sfAujourdhuiIso(), demande = jour, passoire = null } = {}) {
+  const dates = sfRevisionVisee(loc, jour);
   const non = refus => ({ possible: false, refus, dates });
   if (!sfEstOccupant(loc)) return non('bail_fini');
   if (!bien || !sfDpeConcerne(bien)) return non('hors_loi');
   if (!loc.type_bail) return non('type_bail');
   if (!SF_REVISION.baux.includes(loc.type_bail)) return non('bail_non_revisable');
   if (loc.clause_revision !== true) return non(loc.clause_revision === false ? 'sans_clause' : 'clause_inconnue');
-  if (!dates) return non('dates');
-  const dpe = sfRevisionDpe(bien, jour);
+  const effet = dates.date && dates.date > demande ? dates.date : demande;
+  const dpe = sfRevisionDpe(bien, effet);
+  if (dpe === 'dpe_interdit') return non(dpe);
+  if (dates.refus) return non(dates.refus);
+  if (!sfDateEntre(demande, 1950, 2100) || demande > jour || demande <= dates.precedente || demande < loc.date_entree) return non('demande');
   if (dpe) return non(dpe);
-  if (!dates.date) return non('trop_tot');
-  if (sfRevisionFaite(loc, dates)) return non('deja_revise');
-  const premierMois = sfRevisionPremierMois(loc, jour);
+  if (passoire === true) return non('bail_passoire');
+  if (passoire !== false && sfRevisionPassoire(loc, bien) !== false) return non('passoire_a_dire');
+  const premierMois = sfRevisionPremierMois(loc, effet);
   if (loc.date_sortie && premierMois > String(loc.date_sortie).slice(0, 7)) return non('bail_fini');
   const loyerAvant = sfLoyerBail(loc, Number(premierMois.slice(5)), Number(premierMois.slice(0, 4)));
   if (!(loyerAvant > 0)) return non('loyer');
@@ -9826,7 +9873,7 @@ function sfRevisionCalcul(loc, bien, { indices = {}, jour = sfAujourdhuiIso() } 
   const avant = indices?.[zone]?.[t.avant], apres = indices?.[zone]?.[t.apres];
   const loyerMax = sfRevisionMontant(loyerAvant, avant, apres);
   if (loyerMax === null) return { ...non('indice_absent'), zone, trimestres: t };
-  return { possible: true, dates, premierMois, loyerAvant, loyerMax, zone,
+  return { possible: true, dates, demande, effet, premierMois, loyerAvant, loyerMax, zone,
     indiceAvant: { trimestre: t.avant, valeur: Number(avant) }, indiceApres: { trimestre: t.apres, valeur: Number(apres) },
     nonSoumis: bien.dpe_non_soumis === true };
 }
