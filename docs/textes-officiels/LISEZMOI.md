@@ -31,7 +31,7 @@ mémoire. Ces fichiers ne sont pas publiés avec le site.
 
 - ⚠️ **Le contrat type change.** Six versions depuis 2015 : 01/08/2015, 01/07/2021, 01/01/2022,
   01/01/2024, 01/01/2025 et 01/10/2026. La notice : quatre, la dernière du 18/10/2026. Un bail
-  suit la version en vigueur **le jour de sa signature**.
+  suit la version en vigueur **le jour où il est conclu ou renouvelé**.
 - L'état des lieux (2016) et la liste du mobilier (2015) n'ont jamais été modifiés.
 - Les numéros d'appel (1) à (44) des contrats types renvoient aux notes en fin d'annexe : ce
   sont des consignes de rédaction, pas des clauses.

@@ -19,6 +19,7 @@
   `app.js` est un script unique (~19 000 lignes) ; CSS en couches :
   `tokens.css` → `components.css` → `styles.css` → `financier.css` → `tactile.css`.
 - **Dépôt rangé** (v=103) : le site à la racine, `logos/` (v=116) compris ; `docs/` (audits, cadrages,
+  `textes-officiels/`,
   notes) ; `supabase/sql/` (scripts joués à la main) ; `supabase/functions/` ;
   `maquettes/` (HTML de référence, non chargés par le site) ; `scripts/`.
 - **Publication** (activée le 18/10, v=104) : Settings › Pages › Source est
@@ -309,7 +310,7 @@ transcription.
   classe à la fiche, elle ne la remplace jamais d'un geste. Les colonnes viennent de
   `MIGRATION-DPE-ET-REVISION.sql` (joué le 25/12) : sans elles, rien ne se propose ni ne
   s'envoie (`sfBiensV120()`). Garde : `dpe.test.js`, `dpe-annonce.test.js`, et `banc/dpe.mjs`.
-- **Révision du loyer, la règle** (v=122 et v=123, THO-12 ; aucun écran encore) : une fois
+- **Révision du loyer, la règle** (v=122 et v=123, THO-12) : une fois
   par an, au jour convenu au bail (qui peut tomber avant un an) ou à son anniversaire ; un an
   pour la demander, rien en arrière ; l'écrire avant la date est permis, la hausse attend la
   date. ⚠️ **L'indice est celui ÉCRIT AU BAIL, avancé d'un an à chaque révision** : ni
@@ -322,7 +323,21 @@ transcription.
   pas de validité, l'ANIL et le ministère exigent un DPE valide pour justifier la classe).
   Chaque entrée de `revisions` porte `date_revision` (la date visée, « AAAA-MM-JJ »),
   `premier_mois`, `loyer_avant`, `passoire` et `dpe: { numero, classe }`. Garde :
-  `revision-loyer.test.js`.
+  `revision-loyer.test.js`. **Dans la fiche du locataire** (v=124) : ce que dit le
+  BAIL et rien d'autre (la clause, son indice, sa date si elle n'est pas l'anniversaire). Une
+  clause n'est jamais présumée ; la liste des indices suit la date d'entrée et ne propose que
+  ceux que la règle accepte ; `revisions` ne part jamais de cette fiche. Restent à faire : la
+  fenêtre « Réviser le loyer », les rappels, l'indice de l'Insee, la lettre. Garde :
+  `revision-fiche.test.js`, et au clavier `banc/revision.mjs`.
+- **Documents du bail** (demande du 25/12, THO-180 ; cadrage dans Linear, rien de construit) :
+  bail, état des lieux, quittance. ⚠️ **Un texte légal se COPIE, il ne s'écrit jamais** : les
+  textes exacts sont dans `docs/textes-officiels/`, verrouillés par `textes-officiels.test.js`.
+  Un bail suit la version en vigueur le jour où il est CONCLU OU RENOUVELÉ (contrat type du
+  01/10/2026, notice du 18/10/2026 ; un modèle trouvé sur Internet peut être périmé). Chaque
+  règle se vérifie deux fois, dans le texte puis chez service-public ou à l'ANIL. Ce qui manque
+  se dit ; un document définitif ne bouge plus ; tout se fabrique sur l'appareil. L'inventaire
+  appartient au LOGEMENT, jamais au modèle. Une SCI familiale a un bail vide de trois ans, pas
+  six : `mfEcheancesBail` se trompe encore (THO-185).
 - **Frais de notaire et d'agence** (v=114, demande du 23/12) : ceux de l'annonce
   remplissent la fiche. Un prix affiché par une agence COMPREND ses honoraires :
   `biens.frais_agence_inclus` (vrai : lus, jamais ajoutés ; faux ou vide : en plus,
@@ -624,6 +639,8 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 | Séparer le bien des annonces voisines · écarter un montant invraisemblable | `sfAnnonceSansVoisines()` · `sfAnnonceVraisemblable()` |
 | Frais de notaire et d'agence d'une annonce · nom du bien (maison ou non) | `sfAnnonceFrais()` · `sfAnnonceNom()` |
 | Révision d'un loyer : possible ou refusée, et jusqu'à combien · laquelle demander, et quand · classé F ou G pendant ce bail ? | `sfRevisionCalcul()` (`SF_REVISION`) · `sfRevisionVisee()` · `sfRevisionPassoire()` |
+| Révision, ce que dit le bail : indices possibles d'après la date d'entrée · « 2e trimestre 2025 » · la saisie → ses quatre colonnes, ou son erreur | `sfRevisionTrimestres()` · `sfTrimestreLong()` · `sfRevisionSaisie()` |
+| Texte exact d'un contrat type, de la notice, d'un article du bail | `docs/textes-officiels/` — jamais de mémoire |
 | Règles du DPE (location, gel du loyer, validité, format du numéro, sources) | `SF_DPE` — jamais une date ni une classe recopiée · zone d'un code postal : `sfDpeZone()` |
 | À partir de quand une classe ne se loue plus · la ligne de loi et sa source · validité d'un DPE | `sfDpeLocation()`, `sfDpeLocationTexte()` · `sfDpeLoiHtml()` · `sfDpeValidite()` |
 | DPE saisi dans la fiche → ses colonnes · ce qui empêche de l'enregistrer · y mener | `sfnDpe()` · `sfnDpeErreurs()` · `sfAllerDpe()` |
@@ -869,6 +886,10 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
   À spécificité égale, `styles.css` gagne — une règle `.sf-x` de components.css
   peut perdre contre `.modal-overlay` de styles.css. Vérifier dans un vrai
   navigateur, pas seulement que la règle existe.
+- **Une liste habillée s'ouvrait DERRIÈRE la fenêtre** (v=124, en ligne depuis le 15/10 au
+  moins) : son panneau, téléporté dans `<body>`, était à 500, les fenêtres du locataire et
+  d'une SCI à 2000-2001. Il est à `--sf-z-confirm` moins un. Au doigt, rien ne se voyait (liste
+  du système) : une liste s'essaie à la souris, à 1 280 px, dans la fenêtre où elle vit.
 - **Plans de superposition** : les fenêtres d'ancienne charte sont à 2000-2001,
   les popups jusqu'à 9999, `modal-detail` à 200. Rien d'interactif ne doit
   s'ouvrir depuis l'une d'elles dans une couche plus basse.
@@ -907,7 +928,9 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
   « 1 kWh » : la lettre ne se déduit jamais des kWh (relevé du 24/12).
 - **Une fiche officielle peut se tromper** : F2042 (service-public) donne « A à E » outre-mer
   pour 2028-2030, la loi dit « A à F ». Remonter à l'article, puis citer l'article.
-  Légifrance refuse les lectures automatiques (403) ; sont ouverts service-public, l'Insee,
+  Légifrance refuse les lectures automatiques (403), mais sa base est en données ouvertes à la
+  DILA (`echanges.dila.gouv.fr/OPENDATA/LEGI/`, ouvert le 25/12 ; méthode dans le LISEZMOI de
+  `docs/textes-officiels/`). Sont aussi ouverts service-public, l'Insee,
   l'ANIL, le ministère de l'Écologie et les questions de l'Assemblée (25/12). Une réponse
   ministérielle récente peut changer la règle : la chercher AVANT d'écrire le code (v=123).
 - **Dans un motif, `\s` traverse les lignes** : « Lagny-sur-Marne 77400 » suivi, à
@@ -951,7 +974,8 @@ erreurs, CSP, écran vide, débordement), le même avec `--piege` (injections), 
 `node banc/favori.mjs` (l'import d'une annonce de bout en bout, en fenêtre
 visible, sur les fausses annonces de `banc/annonces.mjs`) et `node banc/photos.mjs`
 (les photos de l'annonce, à l'écran, trois largeurs) et `node banc/pret.mjs` (la date du
-prêt tapée au clavier, de la déclaration à la fiche et retour) et `node banc/dates-locataire.mjs` (les quatre
+prêt tapée au clavier, de la déclaration à la fiche et retour) et `node banc/revision.mjs` (la
+révision dans la fiche du locataire) et `node banc/dates-locataire.mjs` (les quatre
 dates d'un départ, tapées) et `node banc/dpe.mjs` (de la fiche vide au DPE vérifié). Une page ajoutée à
 `navigate()` s'ajoute au banc (garde `verification.test.js`). Un portail qui
 trompe la lecture devient un cas de `annonces.mjs` AVANT d'être corrigé. Le
