@@ -3,7 +3,12 @@
 -- Le DPE d'un bien, son étage et son adresse ; la révision annuelle du loyer
 -- d'un locataire, et l'adresse du bailleur pour la lettre.
 --
--- STATUT : À JOUER.
+-- STATUT : JOUÉ le 25/12/2026, par une session Claude Code et non par Thomas,
+-- qui l'a délégué (migration « dpe_et_revision_du_loyer »). Vérifié en lecture :
+-- les dix-sept colonnes présentes et vides, les dix-sept règles actives, toutes
+-- les lignes inchangées (même empreinte avant et après sur les colonnes d'avant :
+-- 41 sur `biens`, 34 sur `locataires`, 15 sur `user_preferences`), le texte joué
+-- identique à ce fichier, et l'interface que lit le site connaît les colonnes.
 -- ═══════════════════════════════════════════════════════════════════════════
 --
 -- POURQUOI UN SEUL SCRIPT. La hausse annuelle d'un loyer est interdite en classe

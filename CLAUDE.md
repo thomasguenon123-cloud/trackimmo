@@ -84,13 +84,15 @@
    bloc prêt à coller, ce qu'il doit voir, quoi faire en cas d'erreur, comment
    revenir en arrière), une étape à la fois — puis **vérifiée en lecture** de
    notre côté, sans le croire sur parole. Lecture SQL libre pour vérifier.
-   Quand il délègue UN script (24/12, `MIGRATION-MAISON-ET-FRAIS.sql`), la session
-   le joue par `apply_migration` : relevé avant (empreinte des lignes), lecture
-   après, en-tête du script en « JOUÉ ». L'accord vaut pour ce script-là.
+   Quand il délègue UN script (24/12, `MIGRATION-MAISON-ET-FRAIS.sql` ; 25/12,
+   `MIGRATION-DPE-ET-REVISION.sql`), la session le joue par `apply_migration`, sans
+   ses `begin`/`commit` (l'outil les pose) : relevé avant (empreinte des lignes),
+   lecture après, en-tête du script en « JOUÉ ». L'accord vaut pour ce script-là.
    ⚠️ **Le connecteur MCP Supabase sert aussi TrackTrading** : le 18/10, Thomas
    l'a reconnecté au projet de TrackTrading. Avant toute requête, vérifier le
    projet visé (`get_project_url` doit rendre l'URL de Stonefolio, celle de la
-   CSP d'`index.html`) ; sinon, ne rien lire ni écrire, et le dire à Thomas.
+   CSP d'`index.html`) ; sinon, ne rien lire ni écrire, et le dire à Thomas. Les
+   outils demandent un `project_id` (25/12) : le prendre dans cette même adresse.
 6. **Jamais de chiffre recopié** d'une note précédente : on le re-mesure sur le
    code ou la base du jour, et on livre la méthode qui le produit. Plusieurs
    chiffres du backlog se sont révélés faux exactement de cette façon.
@@ -303,9 +305,9 @@ transcription.
   est au Parlement au 24/12/2026 (THO-177) : ne pas le devancer, relire dès sa
   promulgation. « A0 » (01/01/2027) est une mention sur l'étiquette d'un logement classé
   A, pas une classe. Pas de couleurs d'étiquette énergie (charte). La visite propose sa
-  classe à la fiche, elle ne la remplace jamais d'un geste. Tant que
-  `MIGRATION-DPE-ET-REVISION.sql` n'est pas joué (`sfBiensV120()`), rien ne se propose ni ne
-  s'envoie. Garde : `dpe.test.js`, `dpe-annonce.test.js`, et `banc/dpe.mjs`.
+  classe à la fiche, elle ne la remplace jamais d'un geste. Les colonnes viennent de
+  `MIGRATION-DPE-ET-REVISION.sql` (joué le 25/12) : sans elles, rien ne se propose ni ne
+  s'envoie (`sfBiensV120()`). Garde : `dpe.test.js`, `dpe-annonce.test.js`, et `banc/dpe.mjs`.
 - **Frais de notaire et d'agence** (v=114, demande du 23/12) : ceux de l'annonce
   remplissent la fiche. Un prix affiché par une agence COMPREND ses honoraires :
   `biens.frais_agence_inclus` (vrai : lus, jamais ajoutés ; faux ou vide : en plus,
