@@ -1892,6 +1892,8 @@ const SF_DPE = {
   // Observatoire DPE-Audit de l'ADEME : 4 chiffres, 1 lettre, 7 chiffres, 1 lettre.
   // La Corse peut écrire son département 2A ou 2B.
   numero: /^\d{2}(?:\d{2}|2[AB])[A-Z]\d{7}[A-Z]$/,
+  // Qui n'a pas de DPE (service-public F16096) : dit sur la fiche, et redemandé avant une hausse de loyer.
+  nonSoumis: 'Peu de logements sont dans ce cas : un logement indépendant de moins de 50 m², un monument historique, ou, en location, un logement occupé moins de quatre mois par an.',
   sources: {
     location: { lab: 'loi du 6 juillet 1989, article 6', url: 'https://www.legifrance.gouv.fr/loda/id/JORFTEXT000000509310/' },
     gel: { lab: 'loi du 6 juillet 1989, article 17-1', url: 'https://www.legifrance.gouv.fr/loda/id/JORFTEXT000000509310/' },
@@ -6463,6 +6465,7 @@ async function saveBien() {
     // Une création revient ensuite, par « ← », à l'écran d'où elle partait.
     if(creation){ bienDetailBack = sfnRetour.page; bienDetailTab = 'bien'; }
     sfnAller({ page: 'bien-detail', id: bienId });
+    sfReviserRevenir('bienId', bienId);
   } catch(error) {
     showNotif('Erreur : '+error.message,true);
   } finally {
@@ -6982,7 +6985,7 @@ function sfDpeBlocHtml(b) {
       <div class="sff-f__v">${val || sfAbsent('Non renseigné')}${sous ? `<small class="sf-dpe__s">${sous}</small>` : ''}</div></div>`;
   // D'où viennent ces informations : une annonce peut se tromper, le document non.
   const annonce = b.dpe_origine === 'annonce';
-  if (b.dpe_non_soumis) return bloc(`<div class="sff-fields">${champ(`Diagnostic${sfAide('Peu de logements sont dans ce cas : un logement indépendant de moins de 50 m², un monument historique, ou, en location, un logement occupé moins de quatre mois par an.', 'un logement non soumis')}`,
+  if (b.dpe_non_soumis) return bloc(`<div class="sff-fields">${champ(`Diagnostic${sfAide(SF_DPE.nonSoumis, 'un logement non soumis')}`,
     'Non soumis au DPE', annonce ? 'd’après l’annonce, à vérifier' : '')}</div>`);
 
   const pastille = (l, nom) => `<span class="sf-dpe__c">${l ? `<span class="sf-dpe__l">${esc(l)}</span>` : ''}${nom}${l ? '' : ' non renseigné'}</span>`;
@@ -7544,7 +7547,7 @@ async function renderBienDetail(el) {
                     <div class="bd-loc-av">${((locActif.prenom?.[0]||'')+(locActif.nom?.[0]||'')||'?').toUpperCase()}</div>
                     <div style="min-width:0">
                       <div class="bd-loc-name">${esc([locActif.prenom,locActif.nom].filter(Boolean).join(' ')||'—')}</div>
-                      <div class="bd-loc-sub">${esc(locActif.email||locActif.telephone||'')}${sfLoyerBail(locActif)?` · ${sfEur(sfLoyerBail(locActif))} /mois HC`:''}</div>
+                      <div class="bd-loc-sub">${esc(locActif.email||locActif.telephone||'')}${sfLoyerBail(locActif)?` · ${sfEurJuste(sfLoyerBail(locActif))} /mois HC`:''}</div>
                     </div>
                     <span class="bd-occ ${occupation.type}">${occupation.label}</span>
                   </div>` : `
@@ -8269,6 +8272,7 @@ function openDoc(dataUrl) {
 function editBien(id) {
   const b=allBiens.find(x=>x.id===id);
   if(!b)return;
+  sfRevRetour = null;
   sfnEnAttente = b;
   navigate('nouveau');
 }
@@ -9699,6 +9703,9 @@ function sfLoyerBail(loc, mois, annee) {
   const suivante = sfRevisionsBail(loc).find(r => r.premier_mois > cle);
   return parseFloat(suivante ? suivante.loyer_avant : loc?.loyer_bail_hc) || 0;
 }
+// Le DERNIER loyer convenu, même s'il ne vaut que le mois prochain : pour l'écrire, jamais
+// pour dire ce qu'un mois doit.
+function sfLoyerConvenu(loc) { return parseFloat(loc?.loyer_bail_hc) || 0; }
 
 /* ═══ LA RÉVISION ANNUELLE DU LOYER : LA RÈGLE (THO-12, v=122) ═══════════════
    Loi du 6 juillet 1989, art. 17-1 (bail vide) et 25-9 (meublé). Aucun écran :
@@ -9747,6 +9754,8 @@ const SF_REVISION = {
   refus: ['bail_fini', 'hors_loi', 'type_bail', 'bail_non_revisable', 'clause_inconnue', 'sans_clause', 'dates', 'loyer', 'demande',
     'dpe_interdit', 'dpe_a_verifier', 'dpe_perime', 'passoire_a_dire', 'bail_passoire', 'trop_tot', 'deja_revise',
     'indice_du_bail', 'indice_incoherent', 'zone', 'indice_absent'],
+  // Ceux qu'aucune fiche à compléter ne lève : rien à rappeler. Un type de bail inconnu aussi : on n'affirme pas.
+  jamais: ['bail_fini', 'hors_loi', 'type_bail', 'bail_non_revisable', 'sans_clause', 'dpe_interdit'],
   sources: {
     regle: { lab: 'loi du 6 juillet 1989, article 17-1', url: 'https://www.legifrance.gouv.fr/loda/id/JORFTEXT000000509310/' },
     calcul: { lab: 'service-public.gouv.fr', url: 'https://www.service-public.gouv.fr/particuliers/vosdroits/F13723' },
@@ -12462,7 +12471,7 @@ function renderMfLocataires(c) {
                           ? `<span class="mfp-jour__s">${esc(e.detail)}</span>`
                           : (e.bien ? `<span class="mfp-jour__s">${esc(e.bien.titre || 'Bien')}</span>` : '')}
                       </span>
-                      ${e.montant ? `<span class="mfp-jour__v">${sfEur(e.montant)}</span>` : ''}
+                      ${e.montant ? `<span class="mfp-jour__v">${sfEurJuste(e.montant)}</span>` : ''}
                     </li>`).join('')}
                 </ul>
                 ${col.total ? `<p class="mfp-mois__f">${sfEur(col.total)} attendus</p>` : ''}`
@@ -12506,6 +12515,9 @@ function mfCarteLocataire(l) {
   const impayes = sfEstOccupant(l)
     ? mfLoyersNonSoldes(mfExercice).filter(x => x.locataire?.id === l.id) : [];
   const dus = impayes.reduce((s, x) => s + (x.reste || 0), 0);
+  // La révision du loyer : la date quand elle est ouverte, et la fenêtre tant que ce bail peut se réviser.
+  const revisable = bien && sfBiensV120() && sfDpeConcerne(bien) && (!l.type_bail || SF_REVISION.baux.includes(l.type_bail));
+  const rev = revisable ? sfRevisionOuverte(l, bien) : null, paie = sfLoyerBail(l) + (parseFloat(l.charges_bail) || 0);
 
   return `
     <article class="mfx-loccard${dus > 0 ? ' est-en-retard' : ''}"
@@ -12529,10 +12541,11 @@ function mfCarteLocataire(l) {
             et la réponse inclut les charges.
             Le montant hors charges reste dans la fenêtre, où il se saisit — et
             il continue d'alimenter les calculs, qui distinguent les deux. */''}
-      ${sfLoyerBail(l) + (parseFloat(l.charges_bail) || 0) > 0 ? `
-      <div class="mfx-li">${sfAccIcon('euro', 15)}${sfEur(sfLoyerBail(l) + (parseFloat(l.charges_bail) || 0))} <em>par mois, charges comprises${(parseFloat(l.depot_garantie) || 0) > 0 ? ` · dépôt ${sfEur(l.depot_garantie)}` : ''}</em></div>` : ''}
+      ${paie > 0 ? `
+      <div class="mfx-li">${sfAccIcon('euro', 15)}${sfEurJuste(paie)} <em>par mois, charges comprises${(parseFloat(l.depot_garantie) || 0) > 0 ? ` · dépôt ${sfEur(l.depot_garantie)}` : ''}</em></div>` : ''}
       <div class="mfx-li">${sfAccIcon('agenda', 15)}${entree || '—'}${sortie ? ` <em>→ ${sortie}</em>` : (l.statut === 'Actif' ? ' <em>· en cours</em>' : '')}</div>
       ${docs ? `<div class="mfx-li">${sfAccIcon('trombone', 15)}${docs} <em>document${docs > 1 ? 's' : ''}</em></div>` : ''}
+      ${rev && l.statut === 'Actif' ? `<div class="mfx-li">${sfAccIcon('graph', 15)}<span>${rev.sure ? 'Révision possible' : 'Révision à vérifier'} <em>· ${rev.avance ? `dès le ${sfJourLong(rev.date)}` : `jusqu’au ${sfJourLong(rev.limite)}`}</em></span></div>` : ''}
       ${sfEstOccupant(l) ? (dus > 0 ? `
         <p class="mfx-loccard__paie mfx-loccard__paie--du">
           ${sfAccIcon('alerte', 14)}
@@ -12545,7 +12558,10 @@ function mfCarteLocataire(l) {
             statut dans un formulaire, qui posait une date sans dire laquelle.
             `event.stopPropagation()` : la carte entière ouvre déjà la fiche. */''}
       ${l.statut === 'Actif' ? `
-        <div class="mfx-loccard__pied">
+        <div class="mfx-loccard__pied${revisable ? ' mfx-loccard__pied--deux' : ''}">
+          ${revisable ? `<button class="sf-btn sf-btn--${rev ? 'secondary' : 'ghost'} sf-btn--sm" onclick="event.stopPropagation();sfReviserDemarrer('${l.id}')">
+            ${sfAccIcon('graph', 14)} Réviser le loyer
+          </button>` : ''}
           <button class="sf-btn sf-btn--ghost sf-btn--sm" onclick="event.stopPropagation();sfCongeDemarrer('${l.id}')">
             ${sfAccIcon('agenda', 14)} Enregistrer un congé
           </button>
@@ -12682,8 +12698,7 @@ function sfCongeReprise(lignes, dateSortie, loyerHc, dateEntree, chargesBail) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateSortie || '');
   if(!m || !Array.isArray(lignes)) return vide;
   const anS = +m[1], moisS = +m[2];
-  const encaissee = l => l.statut === 'Payé' || l.statut === 'Partiel'
-                      || (parseFloat(l.montant_encaisse) || 0) > 0;
+  const encaissee = sfLigneEncaissee;
   const out = { prorata: null, aSupprimer: [], encaissees: [] };
 
   for (const l of lignes) {
@@ -13371,9 +13386,7 @@ async function sfCongeRevoquer(locId) {
     const an = +mS[1], mo = +mS[2];
     const { data: ligne } = await db.from('loyers_mensuels').select('*')
       .eq('locataire_id', loc.id).eq('annee', an).eq('mois', mo).maybeSingle();
-    const encaissee = ligne && (ligne.statut === 'Payé' || ligne.statut === 'Partiel'
-                             || (parseFloat(ligne.montant_encaisse) || 0) > 0);
-    if(ligne && !encaissee) {
+    if(ligne && !sfLigneEncaissee(ligne)) {
       // La date de sortie vient d'être effacée : le mois redevient entier —
       // loyer ET charges. Rendre l'un sans l'autre laisserait une provision
       // amputée sur un mois pourtant complet.
@@ -13396,6 +13409,568 @@ async function sfCongeRevoquer(locId) {
   const c = document.getElementById('mf-content');
   if(c && currentPage === 'locataires') renderMfLocataires(c);
   if(currentPage === 'bien-detail') bdRefresh();
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   RÉVISER LE LOYER : LA FENÊTRE (THO-12, v=125).
+
+   Le patron du congé : la fenêtre COLLECTE, « Enregistrer la révision » écrit d'un bloc,
+   « Annuler » n'a rien à défaire. Elle n'interprète rien : ce qui est permis ou refusé vient
+   de `sfRevisionCalcul`, et chaque refus dit sa raison, sa source et où y répondre.
+
+   · Le bail, le bien et les loyers sont RELUS EN BASE à l'ouverture : un DPE corrigé sur un
+     autre appareil décide d'une hausse interdite.
+   · Un loyer encaissé, ou inscrit à un autre montant que celui du bail, est signalé, jamais
+     touché.
+   · Ce que Stonefolio ne peut pas savoir se demande AVANT d'afficher un montant : le logement
+     classé F ou G pendant ce bail, une révision déjà faite ailleurs. */
+let sfRev = null;        // le brouillon ; null : la fenêtre est fermée
+let sfRevRetour = null;  // { locId, bienId } : la fiche partie se faire compléter, pour revenir
+
+/* L'indice de référence des loyers, lu par la fonction serveur `indice-loyer` (Insee). Une
+   donnée venue du réseau : on n'en garde que des trimestres au bon format, des valeurs
+   plausibles et des dates qui existent. null : pas lu. */
+const SF_IRL = { zones: { metropole: 'France métropolitaine', corse: 'Corse', outremer: 'outre-mer' }, min: 90, max: 400 };
+function sfIndicesValides(data) {
+  const valeurs = {}, parutions = {};
+  for (const zone of Object.keys(SF_IRL.zones)) {
+    const serie = data?.series?.[zone];
+    for (const p of Array.isArray(serie) ? serie.slice(0, 60) : []) {
+      const v = Number(p?.valeur);
+      if (!/^20\d\d-T[1-4]$/.test(p?.trimestre) || !(v >= SF_IRL.min && v <= SF_IRL.max)) continue;
+      valeurs[zone] = { ...valeurs[zone], [p.trimestre]: Math.round(v * 100) / 100 };
+      if (sfDateEntre(p.paru, 2000, 2100)) parutions[zone] = { ...parutions[zone], [p.trimestre]: p.paru };
+    }
+  }
+  return Object.keys(valeurs).length ? { valeurs, parutions } : null;
+}
+let sfIrlPromesse = null;
+function sfIndicesLoyer(relire = false) {
+  if (relire) sfIrlPromesse = null;
+  if (!sfIrlPromesse) {
+    sfIrlPromesse = (async () => {
+      try {
+        const { data, error } = await db.functions.invoke('indice-loyer');
+        return error ? null : sfIndicesValides(data);
+      } catch (e) { return null; }
+    })().then(r => { if (!r) sfIrlPromesse = null; return r; });
+  }
+  return sfIrlPromesse;
+}
+
+// Un loyer au centime près quand il en a : « 600 € », « 606,91 € ». `sfEur` arrondit à 607.
+function sfEurJuste(v) { return Math.round(Number(v) * 100) % 100 ? sfsEurCts(v) : sfEur(v); }
+const sfCts = v => Math.round((parseFloat(v) || 0) * 100);
+
+// De l'argent reçu ne se réécrit pas, même sans le libellé « Payé ».
+function sfLigneEncaissee(l) {
+  return l.statut === 'Payé' || l.statut === 'Partiel' || (parseFloat(l.montant_encaisse) || 0) > 0;
+}
+
+// « août, septembre 2026, janvier 2027 »
+function sfMoisDits(lignes) {
+  return lignes.map((l, i) => MOIS_LONGS[l.mois - 1].toLowerCase() + (lignes[i + 1]?.annee === l.annee ? '' : ` ${l.annee}`)).join(', ');
+}
+
+/* Une révision est-elle à faire ? Ses dates, ou null : trop tôt, déjà faite, ou jamais. Ce qui
+   manque encore (un DPE, un indice) n'empêche pas de la rappeler : la fenêtre le demandera.
+   `sure` : le bail la prévoit. Sans réponse, on ne dit pas qu'elle est possible. */
+function sfRevisionOuverte(loc, bien, jour) {
+  const { refus, dates } = sfRevisionCalcul(loc, bien, { jour });
+  return dates.refus || SF_REVISION.jamais.includes(refus) ? null : { ...dates, sure: refus !== 'clause_inconnue' };
+}
+
+/* CE QU'UN CHANGEMENT DE LOYER FAIT AUX LOYERS DÉJÀ INSCRITS — fonction pure. `avant` et
+   `apres` : le bail dans ses deux états. Une ligne suit si elle porte encore le montant que le
+   bail donnait ; encaissée, ou à un autre montant, elle est signalée et rien d'autre. */
+function sfRevisionReprise(lignes, avant, apres) {
+  const out = { aChanger: [], encaissees: [], autres: [] };
+  for (const l of [...(lignes || [])].sort((a, b) => a.annee - b.annee || a.mois - b.mois)) {
+    const ancien = sfProrataBail(avant, l.mois, l.annee).loyer, nouveau = sfProrataBail(apres, l.mois, l.annee).loyer;
+    if (sfCts(ancien) === sfCts(nouveau) || sfCts(l.loyer_du) === sfCts(nouveau)) continue;
+    if (sfLigneEncaissee(l)) out.encaissees.push(l);
+    else if (sfCts(l.loyer_du) === sfCts(ancien)) out.aChanger.push({ ligne: l, ancien, nouveau });
+    else out.autres.push(l);
+  }
+  return out;
+}
+
+// Le bail à un nouveau loyer, l'historique complété.
+function sfRevisionAvec(loc, entree, loyer) {
+  return { ...loc, loyer_bail_hc: loyer, revisions: [...(Array.isArray(loc.revisions) ? loc.revisions : []), entree] };
+}
+// Le bail sans sa dernière révision, pour l'annuler ou finir de l'appliquer. null : aucune.
+function sfRevisionSansDerniere(loc) {
+  const liste = Array.isArray(loc?.revisions) ? loc.revisions : [], r = liste[liste.length - 1];
+  return r ? { ...loc, loyer_bail_hc: parseFloat(r.loyer_avant) || sfLoyerConvenu(loc), revisions: liste.slice(0, -1) } : null;
+}
+
+/* Ce que Stonefolio ne peut pas savoir. `attendu` : la seule réponse qui laisse réviser. */
+const SF_REVISER_QUESTIONS = {
+  passoire: { attendu: false, sujet: 'cette question',
+    q: () => 'Depuis la signature du bail, ou son dernier renouvellement signé, ce logement a-t-il été classé F\u00A0ou\u00A0G\u00A0?',
+    aide: 'Un logement classé F ou G pendant le bail garde son loyer jusqu’à un <b>renouvellement signé</b>, même s’il a été amélioré depuis. Une reconduction automatique ne suffit pas.' },
+  nonSoumis: { attendu: true, sujet: 'cette question',
+    q: () => 'La fiche du bien dit qu’il n’est pas soumis au DPE. Est-ce bien le cas\u00A0?',
+    aide: SF_DPE.nonSoumis },
+  ailleurs: { attendu: false, sujet: 'cette question',
+    q: d => `Ce loyer a-t-il déjà été révisé depuis le ${sfJourLong(d.date)}, en dehors de Stonefolio\u00A0?`,
+    aide: 'Un loyer se révise <b>une fois par an</b>. Stonefolio ne connaît que les révisions enregistrées ici.' },
+};
+
+/* Tout ce que la fenêtre affiche et écrit, recalculé d'un bloc à partir du brouillon : ce
+   qu'on voit est ce qui partira. `refus` : rien n'est possible, et pourquoi. */
+function sfReviserPlan() {
+  const r = sfRev, { loc, bien } = r;
+  const calcul = demande => sfRevisionCalcul(loc, bien, { indices: r.indices?.valeurs, jour: r.jour, demande, passoire: r.passoire });
+  // Une date de demande à corriger ne cache pas le calcul, qui n'en dépend pas.
+  const dit = calcul(r.demande), dateOk = dit.refus !== 'demande', c = dateOk ? dit : calcul(r.jour);
+  const p = { c, dateOk, questions: [], pret: false };
+  if (!c.possible && c.refus !== 'passoire_a_dire') return { ...p, refus: c.refus };
+  if (bien.dpe_non_soumis === true) p.questions.push('nonSoumis');
+  else if (sfRevisionPassoire(loc, bien) === null) p.questions.push('passoire');
+  if (!(loc.revisions || []).length && !c.dates.avance) p.questions.push('ailleurs');
+  if (r.nonSoumis === false) return { ...p, refus: 'dpe_a_verifier' };
+  p.repondu = c.possible && p.questions.every(k => r[k] === SF_REVISER_QUESTIONS[k].attendu);
+  if (!p.repondu) return p;
+  if (sfCts(c.loyerMax) <= sfCts(c.loyerAvant)) return { ...p, refus: 'sans_hausse' };
+  p.loyer = r.loyer === undefined ? c.loyerMax : r.loyer;
+  p.erreur = p.loyer === null ? 'Indiquez le nouveau loyer.'
+    : Number.isNaN(p.loyer) ? 'Écrivez ce montant en chiffres, par exemple 850,50.'
+    : sfCts(p.loyer) > sfCts(c.loyerMax) ? `${sfsEurCts(c.loyerMax)} au plus : c’est ce que l’indice autorise.`
+    : sfCts(p.loyer) <= sfCts(c.loyerAvant) ? `Ce n’est pas une hausse : le loyer est de ${sfsEurCts(c.loyerAvant)}.` : '';
+  if (p.erreur || !dateOk) return p;
+  const indice = i => ({ ...i, paru: r.indices.parutions[c.zone]?.[i.trimestre] || null });
+  p.apres = sfRevisionAvec(loc, {
+    date_revision: c.dates.date, demande: c.demande, premier_mois: c.premierMois,
+    loyer_avant: c.loyerAvant, loyer_apres: p.loyer, loyer_max: c.loyerMax,
+    indice: { zone: c.zone, avant: indice(c.indiceAvant), apres: indice(c.indiceApres) },
+    dpe: c.nonSoumis ? { non_soumis: true } : { classe: bien.dpe_classe, date: bien.dpe_date, numero: bien.dpe_numero },
+    passoire: false,
+  }, p.loyer);
+  p.reprise = sfRevisionReprise(r.lignes, loc, p.apres);
+  p.pret = true;
+  return p;
+}
+
+/* ── Les refus : une raison, une source quand elle est légale, et le chemin pour y répondre ── */
+function sfReviserRefus(refus, { c, r }) {
+  const { loc, bien } = r, { dates } = c, le = iso => `<strong>${sfJourLong(iso)}</strong>`, src = SF_REVISION.sources;
+  const fiche = (champ, lab = 'Compléter la fiche du locataire') => ({ lab, fait: `sfReviserCompleter('${champ}')` });
+  const dpe = lab => ({ lab, fait: 'sfReviserBien(true)' }), encore = { lab: 'Réessayer', fait: `sfReviserDemarrer(${escJs(loc.id)}, true)` };
+  switch (refus) {
+    case 'bail_fini': return { t: 'Ce bail se termine', x: sfEstOccupant(loc) ? 'Le locataire part avant le premier loyer qui aurait changé.' : 'Ce locataire n’occupe plus le logement.' };
+    case 'hors_loi': return { t: 'Un parking suit son contrat', x: 'La révision encadrée par la loi vaut pour un logement. Un parking loué seul se révise comme son contrat le prévoit.' };
+    case 'type_bail': return { t: 'Quel est le type de ce bail\u00A0?', x: 'La révision annuelle vaut pour un bail vide ou meublé.', action: fiche('loc-type-bail') };
+    case 'bail_non_revisable': return { t: 'Ce bail ne se révise pas', x: 'La révision annuelle vaut pour un bail vide ou meublé, pas pour un bail mobilité ni une location saisonnière.' };
+    case 'clause_inconnue': return { t: 'Que dit le bail\u00A0?', x: 'Un loyer ne se révise que si le bail le prévoit. Indiquez-le dans la fiche du locataire, avec l’indice que le bail cite.', source: src.regle, action: fiche('loc-clause') };
+    case 'sans_clause': return { t: 'Ce bail ne prévoit pas de révision', x: 'Sans clause de révision, le loyer reste le même en cours de bail.', source: src.regle, autre: fiche('loc-clause', 'Corriger la fiche') };
+    case 'dates': return { t: 'Il manque la date d’entrée', x: 'C’est d’elle que part la date de la révision.', action: fiche('loc-date-entree') };
+    case 'loyer': return { t: 'Il manque le loyer du bail', x: 'La hausse se calcule sur le loyer hors charges.', action: fiche('loc-loyer') };
+    case 'indice_du_bail': return { t: 'Quel indice le bail cite-t-il\u00A0?', x: 'La hausse se calcule sur un trimestre précis de l’indice de référence des loyers (IRL) : celui du bail.', action: fiche('loc-irl') };
+    case 'indice_incoherent': return { t: 'L’indice et la date d’entrée ne s’accordent pas', x: 'L’indice cité par un bail est paru avant sa signature. Vérifiez les deux sur le bail.', action: fiche('loc-irl') };
+    case 'zone': return { t: bien.code_postal ? 'Le code postal de ce bien n’a pas d’indice' : 'Il manque le code postal du bien', x: 'La Corse et l’outre-mer ont leur propre indice : il faut savoir où se trouve le logement.', action: { lab: 'Modifier le bien', fait: 'sfReviserBien()' } };
+    case 'dpe_interdit': return { t: `Classe ${esc(bien.dpe_classe)} : la hausse est interdite`, x: 'Le loyer d’un logement classé F ou G ne se révise pas. Si des travaux l’en font sortir, il faudra aussi un renouvellement de bail signé.', source: src.regle, autre: dpe('Corriger le DPE') };
+    case 'dpe_a_verifier': return { t: 'Il faut d’abord le DPE du logement', x: 'La hausse est interdite en classe F et G. Relevez sur le DPE la classe, la date et le numéro : la classe lue dans une annonce ne suffit pas.', source: src.regle, action: dpe('Renseigner le DPE') };
+    case 'dpe_perime': {
+      const v = sfDpeValidite(bien.dpe_date);
+      return { t: v.valable ? 'Le DPE ne sera plus valable' : 'Le DPE n’est plus valable', x: `Il vaut jusqu’au ${le(v.jusquau)}. Réviser demande un DPE en cours de validité : c’est lui qui justifie que le logement n’est pas classé F ou G.`, source: src.dpe, action: dpe('Mettre à jour le DPE') };
+    }
+    case 'bail_passoire': return { t: 'Pas de révision pendant ce bail', x: 'Un logement classé F ou G depuis la signature garde son loyer jusqu’à un renouvellement signé, même si sa classe s’est améliorée.', source: src.passoire, autre: { lab: 'Modifier ma réponse', fait: `sfReviserRepondre('passoire', null)` } };
+    case 'trop_tot': return { t: `Première révision le ${sfJourLong(dates.prochaine)}`, x: 'Un loyer se révise une fois par an, à la date prévue au bail ou à son anniversaire. Vous pourrez la préparer deux mois avant.' };
+    case 'deja_revise': return { t: loc.revisions[loc.revisions.length - 1]?.sans_hausse ? 'Rien à demander pour le moment' : 'Loyer déjà révisé', x: `Un loyer se révise une fois par an. Prochaine révision le ${le(dates.prochaine)}.` };
+    case 'sans_hausse': return { t: 'Pas de hausse cette année', x: `L’indice est passé de ${sfDeuxDecimales(c.indiceAvant.valeur)} à ${sfDeuxDecimales(c.indiceApres.valeur)} en un an. Le loyer reste à <strong>${sfsEurCts(c.loyerAvant)}</strong>.`, source: src.indice };
+    case 'indice_absent': {
+      if (!r.indices) return { t: 'L’indice n’a pas pu être lu', x: `Le service de l’Insee ne répond pas pour le moment. Vous avez jusqu’au ${le(dates.limite)} pour demander cette révision.`, action: encore };
+      // L'Insee publie au milieu du mois qui suit le trimestre. Passé ce mois, l'indice devrait être là.
+      const manque = [c.trimestres.avant, c.trimestres.apres].find(x => !(r.indices.valeurs[c.zone]?.[x] > 0));
+      const [an, t] = manque.split('-T').map(Number), attendu = sfDateIso(new Date(an, t * 3 + 1, 0));
+      return { t: `L’indice du ${sfTrimestreLong(manque)} ${r.jour <= attendu ? 'n’est pas encore paru' : 'n’est pas disponible'}`, x: r.jour <= attendu ? `L’Insee le publie d’habitude au milieu du mois de <strong>${sfMoisLong(attendu.slice(0, 7))}</strong>. Revenez ici ensuite.` : 'Stonefolio ne calcule rien sans lui. Réessayez plus tard.', source: src.indice, action: encore };
+    }
+  }
+  return { t: 'Révision impossible', x: 'Vérifiez la fiche du locataire et celle du bien.' };
+}
+function sfDeuxDecimales(v) { return sfNombre(v, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function sfReviserSource(s) {
+  return s ? `<em class="sf-source">Source : <a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.lab)}</a>.</em>` : '';
+}
+
+/* ── Les vues ──────────────────────────────────────────────────────────────── */
+function sfReviserNom(loc) { return [loc?.prenom, loc?.nom].filter(Boolean).join(' ') || 'ce locataire'; }
+
+function sfReviserVueSaisie(p) {
+  const r = sfRev, { loc, bien } = r, { c } = p, d = c.dates, attente = r.enCours;
+  const le = iso => `<strong>${sfJourLong(iso)}</strong>`;
+  const question = cle => {
+    const x = SF_REVISER_QUESTIONS[cle];
+    const bouton = (v, lab) => `<button type="button" class="sf-choix__o" id="rv-${cle}-${v ? 'oui' : 'non'}" aria-pressed="${r[cle] === v}" onclick="sfReviserRepondre('${cle}', ${v})">${lab}</button>`;
+    return `<div class="rv-q"><p class="rv-q__t"><span id="rv-${cle}-q">${x.q(d)}</span>${sfAide(x.aide, x.sujet)}</p>
+      <div class="sf-choix" role="group" aria-labelledby="rv-${cle}-q">${bouton(true, 'Oui')}${bouton(false, 'Non')}</div></div>`;
+  };
+  const ligne = (lab, val) => `<div><dt>${lab}</dt><dd>${val}</dd></div>`;
+  const paru = p.repondu && r.indices.parutions[c.zone]?.[c.indiceApres.trimestre];
+
+  return { titre: `Réviser le loyer — ${sfReviserNom(loc)}`, corps: `
+    <div class="bd-acq">
+     <div class="bd-acq__corps">
+      <p class="bd-acq__intro">Le loyer de <strong>${esc(sfReviserNom(loc))}</strong>, pour <strong>${esc(bien.titre || 'ce logement')}</strong>,
+        ${d.avance ? `pourra être révisé le ${le(d.date)}. Vous pouvez l’écrire dès maintenant : la hausse attendra cette date.`
+                   : `peut être révisé depuis le ${le(d.date)}. Vous avez jusqu’au ${le(d.limite)} pour le demander.`}</p>
+
+      ${p.questions.length ? `
+      <section class="bd-acq__s">
+        <h3 class="bd-acq__st">${sfAccIcon('info', 15)} Avant de calculer</h3>
+        ${p.questions.map(question).join('')}
+        ${r.ailleurs === true ? `<p class="bd-acq__note">Alors il n’y a rien à demander cette année. Prochaine révision le ${le(d.prochaine)}.</p>` : ''}
+      </section>` : ''}
+
+      ${p.repondu ? `
+      <section class="bd-acq__s" id="rv-montants">
+        <h3 class="bd-acq__st">${sfAccIcon('euro', 15)} Nouveau loyer</h3>
+        <dl class="rv-dl">
+          ${ligne('Loyer actuel, hors charges', sfsEurCts(c.loyerAvant))}
+          ${ligne(`Indice du ${sfTrimestreLong(c.indiceAvant.trimestre)}`, sfDeuxDecimales(c.indiceAvant.valeur))}
+          ${ligne(`Indice du ${sfTrimestreLong(c.indiceApres.trimestre)}`, sfDeuxDecimales(c.indiceApres.valeur))}
+          ${ligne('Loyer maximum', sfsEurCts(c.loyerMax))}
+        </dl>
+        <div class="bd-acq__sous sf-field">
+          <span class="sf-tete"><label class="sf-label" for="rv-loyer">Nouveau loyer, hors charges (€)</label>${sfAide('Le maximum est proposé. Vous pouvez demander moins : la prochaine révision partira de ce montant.', 'le nouveau loyer')}</span>
+          <input class="sf-input sf-montant" id="rv-loyer" type="text" inputmode="decimal" autocomplete="off"
+                 value="${esc(r.texte ?? sfDeuxDecimales(c.loyerMax))}" oninput="sfReviserLoyer(this)" onblur="sfReviserLoyer(this, true)"
+                 aria-describedby="rv-loyer-err" ${attente ? 'disabled' : ''}>
+          <p class="sf-hint sf-hint--error" id="rv-loyer-err" hidden></p>
+        </div>
+        <em class="sf-source">Indice de référence des loyers, ${esc(SF_IRL.zones[c.zone])}. Source : <a href="${esc(safeUrl(SF_REVISION.sources.indice.url))}" target="_blank" rel="noopener noreferrer">Insee</a>${paru ? `, paru le ${sfJourLong(paru)}` : ''}.</em>
+      </section>
+
+      <section class="bd-acq__s">
+        <h3 class="bd-acq__st">${sfAccIcon('agenda', 15)} Date de votre demande${sfAide('Le jour où vous l’écrivez au locataire. La hausse ne remonte pas en arrière : elle vaut pour les loyers dus <b>à partir de ce jour</b>.', 'la date de la demande')}</h3>
+        <div class="bd-acq__sous">
+          <input type="date" class="sf-input" id="rv-demande" value="${esc(r.demande || '')}" min="${[d.precedente, loc.date_entree].sort()[1]}" max="${r.jour}"
+                 onchange="sfReviserDemande(this)" onblur="sfReviserDemande(this, true)"
+                 aria-label="Date de votre demande" aria-describedby="rv-demande-err" ${attente ? 'disabled' : ''}>
+          <p class="sf-hint sf-hint--error" id="rv-demande-err" hidden></p>
+          ${p.dateOk ? `<p class="bd-acq__note">Premier loyer au nouveau montant : <strong>${sfMoisLong(c.premierMois)}</strong>.</p>`
+            : !r.demande ? '<p class="bd-acq__note">Indiquez le jour de votre demande.</p>'
+            : `<p class="bd-acq__note sf-loss">${r.demande > r.jour ? 'La demande ne peut pas être dans l’avenir.' : 'Cette date est trop ancienne pour cette révision.'}</p>`}
+        </div>
+      </section>
+
+      ${p.pret ? `
+      <section class="bd-acq__s">
+        <h3 class="bd-acq__st">${sfAccIcon('check', 15)} Ce que ça change aux loyers</h3>
+        ${sfReviserListe([`<strong>${sfsEurCts(p.loyer - c.loyerAvant)}</strong> de plus par mois. Les charges ne changent pas.`, ...sfReviserPuces(p.reprise)])}
+      </section>` : ''}` : ''}
+
+      ${r.ailleurs === true ? '' : `<p class="bd-acq__note"><button type="button" class="bd-acq__lien" onclick="sfReviserSansHausse('renonce')" ${attente ? 'disabled' : ''}>Ne pas demander cette révision</button></p>`}
+      ${sfReviserHistoriqueBloc(loc, attente)}
+     </div>
+
+      <div class="bd-step-pied">
+        <button class="sf-btn sf-btn--ghost" onclick="sfReviserFermer()" ${attente ? 'disabled' : ''}>Annuler</button>
+        ${r.ailleurs === true
+          ? `<button class="sf-btn sf-btn--primary" onclick="sfReviserSansHausse('ailleurs')" ${attente ? 'disabled' : ''}>${attente ? 'Enregistrement…' : `${sfAccIcon('check', 16)} Enregistrer cette réponse`}</button>`
+          : `<button class="sf-btn sf-btn--primary" id="rv-ok" onclick="sfReviserEnregistrer()" ${p.pret && !attente ? '' : 'disabled'}>${attente ? 'Enregistrement…' : `${sfAccIcon('check', 16)} Enregistrer la révision`}</button>`}
+      </div>
+    </div>` };
+}
+
+const sfReviserListe = puces => `<ul class="bd-acq__liste">${puces.map(x => `<li>${x}</li>`).join('')}</ul>`;
+
+// Ce que la reprise change, garde, ou laisse à vérifier : une phrase par sort. `restes` : ce qui
+// aurait dû changer et ne l'a pas fait.
+function sfReviserPuces(rep, restes = false) {
+  const dit = (lignes, un, plusieurs) => {
+    const n = lignes.length;
+    return `<strong>${sfNombreEnLettres(n, true)} loyer${n > 1 ? 's' : ''}</strong> ${n > 1 ? plusieurs : un} <em>· ${sfMoisDits(lignes)}</em>`;
+  };
+  const puces = [];
+  // Le mois d'un départ, au prorata, n'a pas le montant des autres : une phrase par passage.
+  for (const cle of new Set(rep.aChanger.map(x => `${x.ancien}|${x.nouveau}`))) {
+    const lot = rep.aChanger.filter(x => `${x.ancien}|${x.nouveau}` === cle), lignes = lot.map(x => x.ligne);
+    const ancien = sfsEurCts(lot[0].ancien), nouveau = `<strong>${sfsEurCts(lot[0].nouveau)}</strong>`;
+    puces.push(restes ? dit(lignes, `est à ${ancien} au lieu de ${nouveau}`, `sont à ${ancien} au lieu de ${nouveau}`)
+      : dit(lignes, `passe de ${ancien} à ${nouveau}`, `passent de ${ancien} à ${nouveau}`));
+  }
+  if (rep.encaissees.length) puces.push(dit(rep.encaissees, 'déjà encaissé garde son montant : à vérifier de votre côté', 'déjà encaissés gardent leur montant : à vérifier de votre côté'));
+  if (rep.autres.length) puces.push(dit(rep.autres, 'n’est pas au montant du bail : on n’y touche pas', 'ne sont pas au montant du bail : on n’y touche pas'));
+  if (!puces.length) puces.push('Aucun loyer déjà inscrit ne change : les suivants s’inscriront au nouveau montant.');
+  return puces;
+}
+
+/* Les révisions passées, la dernière d'abord : ce qu'il faut pour répondre à un locataire qui
+   conteste, pendant trois ans. */
+function sfReviserHistoriqueHtml(loc) {
+  const ligne = r => {
+    if (r?.sans_hausse) return `Pas de hausse pour la révision du <strong>${sfJourLong(r.date_revision)}</strong> <em>· ${r.sans_hausse === 'ailleurs' ? 'déjà révisé en dehors de Stonefolio' : 'vous y avez renoncé'}</em>`;
+    const i = r?.indice, un = x => `${sfDeuxDecimales(x?.valeur)} (${sfTrimestreLong(x?.trimestre)})`;
+    return `<strong>${sfsEurCts(r?.loyer_apres)}</strong> dès ${sfMoisLong(r?.premier_mois)}, au lieu de ${sfsEurCts(r?.loyer_avant)}`
+      + ` <em>· demandée le ${sfJourLong(r?.demande)}${i?.avant && i?.apres ? ` · indice ${un(i.avant)}, puis ${un(i.apres)}` : ''}${r?.dpe?.classe ? ` · DPE ${esc(r.dpe.classe)}` : ''}</em>`;
+  };
+  const liste = Array.isArray(loc?.revisions) ? [...loc.revisions].reverse() : [];
+  return liste.length ? sfReviserListe(liste.map(ligne)) : '';
+}
+// Le même bloc sous un refus et sous le calcul de la révision suivante : une erreur se défait des deux.
+function sfReviserHistoriqueBloc(loc, attente) {
+  const histo = sfReviserHistoriqueHtml(loc);
+  return histo ? `
+      <section class="bd-acq__s">
+        <h3 class="bd-acq__st">${sfAccIcon('horloge', 15)} Révisions de ce bail</h3>
+        ${histo}
+        <p class="bd-acq__note"><button type="button" class="bd-acq__lien" onclick="sfReviserAnnuler()" ${attente ? 'disabled' : ''}>${loc.revisions[loc.revisions.length - 1]?.sans_hausse ? 'Revenir sur ce choix' : 'Annuler la dernière révision'}</button></p>
+      </section>` : '';
+}
+
+function sfReviserVueRefus(p) {
+  const r = sfRev, { loc } = r, x = sfReviserRefus(p.refus, { c: p.c, r }), attente = r.enCours;
+  // Une coupure pendant l'enregistrement laisse des loyers à l'ancien montant : on les retrouve ici.
+  const avant = sfRevisionSansDerniere(loc), reste = avant ? sfRevisionReprise(r.lignes, avant, loc).aChanger : [];
+  const bouton = (a, type) => a ? `<button class="sf-btn sf-btn--${type}" onclick="${a.fait}" ${attente ? 'disabled' : ''}>${a.lab}</button>` : '';
+  return { titre: `Réviser le loyer — ${sfReviserNom(loc)}`, corps: `
+    <div class="bd-acq">
+     <div class="bd-acq__corps">
+      <div class="bd-acq__q">
+        <div class="bd-acq__qic">${sfAccIcon('graph', 20)}</div>
+        <div><p class="bd-acq__qt">${x.t}</p><p class="bd-acq__qx">${x.x}</p>${sfReviserSource(x.source)}</div>
+      </div>
+      ${reste.length ? `
+      <section class="bd-acq__s">
+        <h3 class="bd-acq__st">${sfAccIcon('alerte', 15)} Loyers restés à l’ancien montant</h3>
+        ${sfReviserListe(sfReviserPuces({ aChanger: reste, encaissees: [], autres: [] }, true))}
+        <div class="bd-acq__sous"><button class="sf-btn sf-btn--secondary sf-btn--sm" onclick="sfReviserTerminer()" ${attente ? 'disabled' : ''}>Mettre ces loyers à jour</button></div>
+      </section>` : ''}
+      ${sfReviserHistoriqueBloc(loc, attente)}
+     </div>
+      <div class="bd-step-pied">
+        <button class="sf-btn sf-btn--${x.action ? 'ghost' : 'primary'}" onclick="sfReviserFermer()">Fermer</button>
+        ${bouton(x.autre, 'secondary')}${bouton(x.action, 'primary')}
+      </div>
+    </div>` };
+}
+
+function sfReviserVueSucces() {
+  const { loc, resume: s } = sfRev;
+  return { titre: 'Révision enregistrée', corps: `
+    <div class="bd-acq">
+     <div class="bd-acq__corps">
+      <p class="bd-succes__t">${sfsEurCts(s.loyer)} hors charges, dès ${sfMoisLong(s.premierMois)}</p>
+      <p class="bd-succes__x">Écrivez-le à ${esc(sfReviserNom(loc))}, si ce n’est pas déjà fait : la hausse ne prend effet qu’à partir de votre demande.
+        Les charges et le dépôt de garantie ne changent pas.</p>
+      <dl class="bd-succes__kpis">
+        <div><dt>Avant</dt><dd>${sfsEurCts(s.avant)}</dd></div>
+        <div><dt>Après</dt><dd>${sfsEurCts(s.loyer)}</dd></div>
+        <div><dt>Prochaine révision</dt><dd>${sfJourLong(s.prochaine)}</dd></div>
+      </dl>
+      ${/* On COMPTE ce qui a été écrit, on ne le promet pas. */''}
+      <ul class="bd-acq__liste">
+        <li>${s.changes ? `<strong>${sfNombreEnLettres(s.changes, true)} loyer${s.changes > 1 ? 's' : ''}</strong> déjà inscrit${s.changes > 1 ? 's' : ''} ${s.changes > 1 ? 'sont passés' : 'est passé'} au nouveau montant` : 'Aucun loyer déjà inscrit n’a changé'}</li>
+        ${s.garde ? `<li>${sfNombreEnLettres(s.garde, true)} loyer${s.garde > 1 ? 's' : ''} encaissé${s.garde > 1 ? 's' : ''} ou à un autre montant ${s.garde > 1 ? 'n’ont' : 'n’a'} pas été touché${s.garde > 1 ? 's' : ''} : à vérifier de votre côté</li>` : ''}
+      </ul>
+     </div>
+      <div class="bd-step-pied"><button class="sf-btn sf-btn--primary" onclick="sfReviserFermer()">Fermer</button></div>
+    </div>` };
+}
+
+/* Redessiner garde le champ qu'on remplit (`garde`), l'endroit où l'on lit, et le bouton
+   qu'on vient de presser. */
+function sfReviserRendre(garde = null) {
+  const r = sfRev, zone = document.getElementById('detail-content');
+  if (!r || !zone) return;
+  const p = r.vue === 'saisie' ? sfReviserPlan() : null;
+  const { titre, corps } = r.vue === 'lecture' ? { titre: 'Réviser le loyer', corps: `<div class="bd-acq"><div class="loading"><div class="spinner"></div>Lecture du bail et de l’indice…</div>
+      <div class="bd-step-pied"><button class="sf-btn sf-btn--ghost" onclick="sfReviserFermer()">Fermer</button></div></div>` }
+    : r.vue === 'succes' ? sfReviserVueSucces() : p.refus ? sfReviserVueRefus(p) : sfReviserVueSaisie(p);
+  const ici = garde ? null : document.activeElement?.id, haut = zone.querySelector('.bd-acq__corps')?.scrollTop || 0;
+  document.getElementById('detail-titre').textContent = titre;
+  sfRedessinerAutour(zone, corps, garde);
+  if (!garde) {
+    const c = zone.querySelector('.bd-acq__corps');
+    if (c) c.scrollTop = haut;
+    if (ici && zone.contains(document.getElementById(ici))) document.getElementById(ici).focus({ preventScroll: true });
+  }
+  document.getElementById('modal-detail').classList.add('modal-overlay--acq');
+  // Un refus ou un succès se ferment comme on veut. Ailleurs, le pied : lui seul oublie le brouillon.
+  bdAcqVerrouiller(r.vue === 'lecture' || r.enCours || (!!p && !p.refus));
+}
+
+// ── Ouvrir, répondre, saisir : rien ne s'écrit ───────────────────────────────
+async function sfReviserDemarrer(locId, relire = false) {
+  const moi = sfRev = { locId, vue: 'lecture' };
+  sfReviserRendre();
+  openModal('modal-detail');
+  const bail = (async () => {
+    const l = await db.from('locataires').select('*').eq('id', locId).maybeSingle();
+    return [l, l.data?.bien_id ? await db.from('biens').select('*').eq('id', l.data.bien_id).maybeSingle() : {}];
+  })();
+  const [[l, b], m, indices] = await Promise.all([
+    bail, db.from('loyers_mensuels').select('*').eq('locataire_id', locId), sfIndicesLoyer(relire)]);
+  // Fermée ou rouverte ailleurs pendant la lecture : cette réponse n'est plus attendue.
+  if (sfRev !== moi || !document.getElementById('modal-detail')?.classList.contains('open')) return;
+  const erreur = l.error || m.error || b.error;
+  if (erreur || !l.data || !b.data) {
+    showNotif(erreur ? 'Lecture impossible : ' + erreur.message : 'Rattachez d’abord ce locataire à un bien', true);
+    sfReviserFermer();
+    return;
+  }
+  const jour = sfAujourdhuiIso();
+  Object.assign(moi, { vue: 'saisie', loc: l.data, bien: b.data, lignes: m.data || [], indices, jour, demande: jour,
+    passoire: null, nonSoumis: null, ailleurs: null, enCours: false });
+  sfReviserRendre();
+}
+
+function sfReviserRepondre(cle, v) {
+  if (!sfRev || sfRev.enCours) return;
+  sfRev[cle] = sfRev[cle] === v ? null : v;   // toucher le choix retenu le retire
+  sfReviserRendre();
+  sfAmenerDansLeChamp(document.getElementById('rv-montants'));
+}
+function sfReviserDemande(champ, quitte = false) {
+  if (!sfRev) return;
+  sfBailSaisirDate(champ, quitte, sfRev.demande, date => { sfRev.demande = date; sfReviserRendre(champ); });
+}
+// L'erreur se dit en quittant le champ. Pendant la frappe, « 6 » n'est pas encore « 606,91 ».
+function sfReviserLoyer(champ, quitte = false) {
+  if (!sfRev || sfRev.enCours) return;
+  if (!quitte) {
+    const n = sfLireNombre(champ.value);
+    sfRev.texte = champ.value;
+    sfRev.loyer = Number.isFinite(n) ? Math.round(n * 100) / 100 : n;
+    sfReviserRendre(champ);
+  }
+  sfnErreur('rv-loyer', quitte ? sfReviserPlan().erreur || '' : '');
+}
+
+function sfReviserFermer() {
+  bdAcqVerrouiller(false);
+  document.getElementById('modal-detail')?.classList.remove('modal-overlay--acq');
+  closeModal('modal-detail');
+  sfRev = null;
+}
+
+/* ── Compléter ce qui manque, puis revenir ici : la fiche enregistrée rouvre la fenêtre.
+   Quittée sans enregistrer, elle ne la rouvre pas (`openLocataireModal` et `editBien`
+   oublient le retour, et c'est pourquoi il se pose après eux). ── */
+function sfReviserCompleter(champ) {
+  const { locId } = sfRev;
+  sfReviserFermer();
+  openLocataireModal(locId);
+  sfRevRetour = { locId };
+  const el = document.getElementById(champ);
+  if (el?.tagName === 'SELECT') sfSelectHabillerMaintenant(el);
+  const cible = el?.closest('.sf-pick')?.querySelector('.sf-pick__btn') || (el?.matches('.sf-choix') ? el.querySelector('button') : el);
+  cible?.scrollIntoView({ block: 'center' });
+  cible?.focus({ preventScroll: true });
+}
+function sfReviserBien(versDpe = false) {
+  const { locId, bien } = sfRev;
+  sfReviserFermer();
+  if (versDpe) sfAllerDpe(bien.id); else editBien(bien.id);
+  sfRevRetour = { locId, bienId: bien.id };
+}
+function sfReviserRevenir(cle, id) {
+  const r = sfRevRetour;
+  sfRevRetour = null;
+  if (r && id && r[cle] === id) sfReviserDemarrer(r.locId);
+}
+
+/* ── L'ÉCRITURE, pour réviser comme pour annuler. Deux tables, sans transaction depuis le
+   navigateur : une coupure au milieu laisse des loyers trop bas, jamais trop hauts. À la
+   hausse, le bail d'abord ; à la baisse, les loyers d'abord. ── */
+async function sfRevisionLoyersEcrire(aChanger) {
+  let n = 0;
+  for (const montant of new Set(aChanger.map(x => x.nouveau))) {
+    // Un loyer pointé entre-temps sort du lot : son statut n'est plus l'un de ceux-là.
+    const { data, error } = await db.from('loyers_mensuels').update({ loyer_du: montant })
+      .in('id', aChanger.filter(x => x.nouveau === montant).map(x => x.ligne.id))
+      .in('statut', ['En attente', 'En retard', 'Impayé']).select('id');
+    if (error) throw error;
+    n += (data || []).length;
+  }
+  return n;
+}
+async function sfRevisionBailEcrire(apres) {
+  const { data, error } = await db.from('locataires')
+    .update({ loyer_bail_hc: sfLoyerConvenu(apres), revisions: apres.revisions }).eq('id', apres.id).select('id');
+  if (error) throw error;
+  // Une écriture refusée par les règles d'accès ne lève rien : elle ne rend aucune ligne.
+  if (!data?.length) throw new Error('la fiche du locataire n’a pas pu être modifiée');
+}
+async function sfReviserEcrire(apres, aChanger = []) {
+  const r = sfRev;
+  r.enCours = true;
+  sfReviserRendre();
+  try {
+    if (sfLoyerConvenu(apres) >= sfLoyerConvenu(r.loc)) {
+      await sfRevisionBailEcrire(apres);
+      r.changes = await sfRevisionLoyersEcrire(aChanger);
+    } else {
+      r.changes = await sfRevisionLoyersEcrire(aChanger);
+      await sfRevisionBailEcrire(apres);
+    }
+    r.enCours = false;
+    return true;
+  } catch (e) {
+    // La fenêtre se rouvre sur ce qui est vraiment en base.
+    showNotif('Erreur : ' + (e.message || 'enregistrement impossible'), true);
+    if (sfRev === r) await sfReviserDemarrer(r.locId);
+    return false;
+  } finally { sfReviserRafraichir().catch(e => console.warn('[revision] rechargement', e?.message)); }
+}
+async function sfReviserRafraichir() {
+  await loadMfFinancialData();
+  await loadLocataires();
+  const c = document.getElementById('mf-content');
+  if (c && currentPage === 'locataires') renderMfLocataires(c);
+  if (currentPage === 'bien-detail') bdRefresh();
+  sfRafraichirAccueil();
+}
+
+async function sfReviserEnregistrer() {
+  if (!sfRev || sfRev.enCours) return;
+  const p = sfReviserPlan();
+  if (!p.pret) return;
+  if (!await sfReviserEcrire(p.apres, p.reprise.aChanger)) return;
+  sfRev.resume = { loyer: p.loyer, avant: p.c.loyerAvant, premierMois: p.c.premierMois, prochaine: p.c.dates.prochaine,
+    changes: sfRev.changes, garde: p.reprise.encaissees.length + p.reprise.autres.length };
+  sfRev.loc = p.apres;
+  sfRev.vue = 'succes';
+  sfReviserRendre();
+}
+
+// Déjà révisé ailleurs, ou renoncé : la date est notée, le loyer ne bouge pas, le rappel s'arrête.
+async function sfReviserSansHausse(motif) {
+  if (!sfRev || sfRev.enCours) return;
+  const r = sfRev, { dates } = sfReviserPlan().c;
+  if (motif === 'renonce' && !(await sfConfirmer({
+    titre: 'Ne pas demander cette révision', question: `Garder le loyer actuel jusqu’au ${sfJourLong(dates.prochaine)} ?`,
+    detail: `Une hausse non demandée ne se rattrape pas l’année suivante. Vous pourrez changer d’avis ici jusqu’au <strong>${sfJourLong(dates.limite)}</strong>.`,
+    ok: 'Garder le loyer', annuler: 'Revenir au calcul' }))) return;
+  if (sfRev !== r || !await sfReviserEcrire(sfRevisionAvec(r.loc, { date_revision: dates.date, sans_hausse: motif }, sfLoyerConvenu(r.loc)))) return;
+  showNotif(`C’est noté. Prochaine révision le ${sfJourLong(dates.prochaine)}`);
+  sfReviserFermer();
+}
+
+async function sfReviserTerminer() {
+  if (!sfRev || sfRev.enCours) return;
+  const r = sfRev, avant = sfRevisionSansDerniere(r.loc);
+  if (!avant || !await sfReviserEcrire(r.loc, sfRevisionReprise(r.lignes, avant, r.loc).aChanger)) return;
+  showNotif(`${r.changes} loyer${r.changes > 1 ? 's' : ''} mis à jour`);
+  await sfReviserDemarrer(r.locId);
+}
+
+async function sfReviserAnnuler() {
+  if (!sfRev || sfRev.enCours) return;
+  const r = sfRev, apres = sfRevisionSansDerniere(r.loc);
+  if (!apres) return;
+  const de = sfLoyerConvenu(r.loc), a = sfLoyerConvenu(apres), rep = sfRevisionReprise(r.lignes, r.loc, apres);
+  if (!(await sfConfirmer({
+    titre: 'Annuler la dernière révision', question: sfCts(de) === sfCts(a) ? 'Effacer cette réponse ?' : `Revenir à ${sfsEurCts(a)} par mois ?`,
+    detail: sfCts(de) === sfCts(a) ? 'La révision de cette année redevient possible.'
+      : `La révision à ${sfsEurCts(de)} s’efface. ${rep.aChanger.length ? `${sfNombreEnLettres(rep.aChanger.length, true)} loyer${rep.aChanger.length > 1 ? 's' : ''} pas encore encaissé${rep.aChanger.length > 1 ? 's' : ''} ${rep.aChanger.length > 1 ? 'reviennent' : 'revient'} à l’ancien montant. ` : ''}Si vous l’avez déjà écrit au locataire, prévenez-le.`,
+    ok: 'Annuler la révision', annuler: 'Ne rien changer' }))) return;
+  if (sfRev !== r || !await sfReviserEcrire(apres, rep.aChanger)) return;
+  showNotif('Révision annulée');
+  await sfReviserDemarrer(r.locId);
 }
 
 /* LE DÉPÔT EST RENDU — le dernier acte, celui qui referme le bail.
@@ -14624,7 +15199,16 @@ function locRevisionHtml(l) {
             <p class="sf-hint sf-hint--error" id="loc-rev-mois-err" hidden></p></div>
         </div></div>
     </div>
+    ${l?.revisions?.length ? `<div class="sf-field"><span class="sf-label">Révisions de ce bail</span>${sfReviserHistoriqueHtml(l)}</div>` : ''}
   </div>`;
+}
+
+// D'où vient le loyer de la fiche quand une révision l'a changé. Il peut ne valoir que plus tard.
+function locLoyerDit(l) {
+  const liste = sfRevisionsBail(l), r = liste[liste.length - 1];
+  if (!r) return '';
+  const mois = sfMoisLong(r.premier_mois), avant = sfEurJuste(r.loyer_avant);
+  return `<p class="sf-hint">${r.premier_mois > sfAujourdhuiIso().slice(0, 7) ? `Dès ${mois}. ${avant} jusque-là.` : `Révisé en ${mois}. ${avant} avant.`}</p>`;
 }
 
 // Un indice gardé qui ne va plus avec la date reste choisi : l'écarter en silence l'effacerait.
@@ -14679,6 +15263,7 @@ function locRevisionLire() {
 
 // ─── Modal Locataire ───
 function openLocataireModal(id, presetBienId) {
+  sfRevRetour = null;
   editingLocataireId = id;
   const l = id ? allLocataires.find(x => x.id === id) : null;
   locataireDocsPending = l ? JSON.parse(JSON.stringify(l.documents || [])) : [];
@@ -14766,7 +15351,7 @@ function openLocataireModal(id, presetBienId) {
     </div>
     <div class="locf-grid">
       <div class="sf-field"><label class="sf-label">Loyer HC (€/mois)</label>
-        <input class="sf-input sf-montant" id="loc-loyer" type="text" inputmode="decimal" autocomplete="off" value="${esc(sfValeurChamp(l?.loyer_bail_hc||''))}" placeholder="850"></div>
+        <input class="sf-input sf-montant" id="loc-loyer" type="text" inputmode="decimal" autocomplete="off" value="${esc(sfValeurChamp(l?.loyer_bail_hc||''))}" placeholder="850">${locLoyerDit(l)}</div>
       <div class="sf-field"><label class="sf-label">Charges (€/mois)</label>
         <input class="sf-input sf-montant" id="loc-charges" type="text" inputmode="decimal" autocomplete="off" value="${esc(sfValeurChamp(l?.charges_bail||''))}" placeholder="50"></div>
     </div>
@@ -15147,6 +15732,7 @@ async function saveLocataire() {
     // Créé depuis la fiche d'un bien : rafraîchir la fiche
     if(currentPage === 'bien-detail') bdRefresh();
     sfRafraichirAccueil();
+    sfReviserRevenir('locId', savedId);
   } catch(e) {
     showNotif('Erreur : '+e.message, true);
   } finally {

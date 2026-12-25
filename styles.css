@@ -1088,6 +1088,9 @@ html, body{ overflow-x:clip; }
   display:flex;align-items:center;justify-content:center;transition:all 0.15s;
 }
 .btn-close:hover{background:var(--c-border);}
+/* Une fenêtre verrouillée cache sa croix (`bdAcqVerrouiller`) : `display:flex` l'emportait sur
+   `hidden`, elle restait là, et la fenêtre se fermait sans rien ranger (v=125). */
+.btn-close[hidden]{ display:none; }
 
 .tab-nav{
   display:flex;gap:2px;background:var(--sf-surface-2);border-radius:999px;padding:3px;margin-bottom:18px;
@@ -2139,7 +2142,7 @@ html, body{ overflow-x:clip; }
 .sf-dpe-loi--date{ grid-template-columns:auto minmax(0,1fr); border-left-color:var(--sf-alert); }
 .sf-dpe-loi--date svg{ color:var(--sf-alert); }
 .sf-dpe-loi--date .sf-source{ grid-column:2; }
-.sf-dpe-loi a{ color:var(--sf-text); text-decoration:underline; text-underline-offset:2px; }
+.sf-dpe-loi a, .sf-source a{ color:var(--sf-text); text-decoration:underline; text-underline-offset:2px; }
 #f-dpe-loi:empty{ display:none; }
 #f-dpe-loi .sf-dpe-loi{ margin-top:0; }
 
@@ -2696,6 +2699,20 @@ body:has(.sfn-barre) .sf-topnav__tests{ bottom:calc(84px + env(safe-area-inset-b
   width:5px; height:5px; border-radius:50%; background:var(--sf-text-3); }
 .bd-acq__liste strong{ color:var(--sf-text); font-weight:var(--sf-weight-semibold); }
 .bd-acq__liste em{ font-style:normal; color:var(--sf-text-3); }
+
+/* RÉVISER LE LOYER (v=125) : une question, sa réponse dessous ; puis le calcul,
+   une donnée par ligne, le montant à droite. */
+.rv-q + .rv-q{ margin-top:var(--sf-space-6); }
+.rv-q__t{ font-size:var(--sf-font-body-sm); color:var(--sf-text); line-height:1.55;
+  margin:0 0 var(--sf-space-4); }
+.rv-dl{ margin:0; }
+.rv-dl > div{ display:flex; justify-content:space-between; align-items:baseline;
+  gap:var(--sf-space-5); padding:var(--sf-space-4) 0; border-bottom:1px solid var(--sf-border); }
+.rv-dl dt{ font-size:var(--sf-font-body-sm); color:var(--sf-text-2); min-width:0; }
+.rv-dl dd{ margin:0; font-size:var(--sf-font-body); color:var(--sf-text); white-space:nowrap;
+  font-family:var(--sf-font-num); word-spacing:var(--sf-num-espace); font-variant-numeric:tabular-nums; }
+.rv-dl > div:last-child dd{ font-weight:var(--sf-weight-semibold); }
+.bd-acq__s > .sf-source{ margin-top:var(--sf-space-4); }
 
 /* Un choix se lit comme un choix : deux ou trois cartes de même poids, et
    celle qui est retenue le montre — bordure, fond, et non la seule couleur. */

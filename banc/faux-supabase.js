@@ -13,16 +13,17 @@
   };
   const session = { user, access_token: 'banc', expires_at: Math.floor(Date.now() / 1000) + 3600 };
   const copie = v => JSON.parse(JSON.stringify(v ?? null));
+  const egal = (r, [c, v, op]) => op === 'in' ? v.includes(r[c]) : r[c] === v;
   function executer(e) {
     if (e.op !== 'select') {
       window.__BANC_ECRITURES.push({ table: e.table, op: e.op, valeur: copie(e.valeur), filtres: e.filtres });
       if (B.refus && B.refus[e.table]) return { data: null, error: { message: 'refus du banc' } };
-      if (e.op === 'update') (B.tables[e.table] || []).forEach(r => {
-        if (e.filtres.every(([c, v]) => r[c] === v)) Object.assign(r, copie(e.valeur));
-      });
-      return { data: e.op === 'insert' ? copie([].concat(e.valeur)) : null, error: null };
+      // Comme la vraie base : `.select()` après une modification rend les lignes TOUCHÉES, aucune si rien ne passe.
+      const touchees = e.op === 'update' ? (B.tables[e.table] || []).filter(r => e.filtres.every(f => egal(r, f))) : [];
+      touchees.forEach(r => Object.assign(r, copie(e.valeur)));
+      return { data: e.op === 'insert' ? copie([].concat(e.valeur)) : e.op === 'update' && e.rendre ? copie(touchees) : null, error: null };
     }
-    let rows = (B.tables[e.table] || []).filter(r => e.filtres.every(([c, v]) => !(c in r) || r[c] === v));
+    let rows = (B.tables[e.table] || []).filter(r => e.filtres.every(f => !(f[0] in r) || egal(r, f)));
     if (e.range) rows = rows.slice(e.range[0], e.range[1] + 1);
     rows = copie(rows);
     if (e.single) return rows[0] ? { data: rows[0], error: null } : { data: null, error: { message: 'aucune ligne' } };
@@ -32,14 +33,14 @@
   function requete(table) {
     const e = { table, op: 'select', filtres: [], valeur: null, single: false, maybe: false, range: null };
     const q = {
-      select() { return q; }, insert(v) { e.op = 'insert'; e.valeur = v; return q; },
+      select() { e.rendre = e.op !== 'select'; return q; }, in(c, v) { e.filtres.push([c, v, 'in']); return q; }, insert(v) { e.op = 'insert'; e.valeur = v; return q; },
       update(v) { e.op = 'update'; e.valeur = v; return q; }, upsert(v) { e.op = 'upsert'; e.valeur = v; return q; },
       delete() { e.op = 'delete'; return q; }, eq(c, v) { e.filtres.push([c, v]); return q; },
       range(a, b) { e.range = [a, b]; return q; }, single() { e.single = true; return q; },
       maybeSingle() { e.maybe = true; return q; },
       then(res, rej) { return new Promise(r => setTimeout(r, B.latence || 0)).then(() => executer(e)).then(res, rej); },
     };
-    for (const m of ['neq', 'in', 'gte', 'lte', 'gt', 'lt', 'is', 'not', 'or', 'ilike', 'like', 'filter', 'match',
+    for (const m of ['neq', 'gte', 'lte', 'gt', 'lt', 'is', 'not', 'or', 'ilike', 'like', 'filter', 'match',
       'contains', 'order', 'limit', 'abortSignal', 'returns', 'csv']) q[m] = () => q;
     return q;
   }
@@ -66,9 +67,11 @@
       list: async () => ({ data: [], error: null }),
       getPublicUrl: () => ({ data: { publicUrl: '' } }),
     }) },
-    /* Le relais des photos (photo-annonce), quand le banc le demande : une vraie image,
+    /* L'indice des loyers (indice-loyer), quand le jeu de données en porte un.
+       Le relais des photos (photo-annonce), quand le banc le demande : une vraie image,
        plus grande que ce que l'application garde. Les adresses demandées se relisent. */
     functions: { invoke: async (nom, { body } = {}) => {
+      if (nom === 'indice-loyer' && B.indices) return { data: copie(B.indices), error: null };
       if (nom !== 'photo-annonce' || !B.relais) return indisponible();
       (window.__BANC_PHOTOS = window.__BANC_PHOTOS || []).push(body.adresse);
       const c = document.createElement('canvas'); c.width = 2000; c.height = 1200;

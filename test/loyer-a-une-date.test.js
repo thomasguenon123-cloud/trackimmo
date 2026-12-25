@@ -121,8 +121,16 @@ test('GARDE — `loyer_bail_hc` ne se lit que dans `sfLoyerBail`, et au formulai
     /^return parseFloat\(suivante \? suivante\.loyer_avant : loc\?\.loyer_bail_hc\)/,   // la règle
     /^const p = sfProrataBail\(\{ loyer_bail_hc: loyerHc,/,                              // le congé, loyer déjà daté
     /id="loc-loyer"/, /^loyer_bail_hc:  num\('loc-loyer'\)/, /\['loyer_bail_hc', 'loc-loyer', 'Loyer'\]/,
+    /^function sfLoyerConvenu\(loc\) \{ return parseFloat\(loc\?\.loyer_bail_hc\) \|\| 0; \}$/,   // le dernier convenu, pour l'écrire
+    /^return \{ \.\.\.loc, loyer_bail_hc: loyer, revisions:/, /^return r \? \{ \.\.\.loc, loyer_bail_hc: parseFloat\(r\.loyer_avant\) \|\| sfLoyerConvenu\(loc\), revisions:/,
+    /^\.update\(\{ loyer_bail_hc: sfLoyerConvenu\(apres\), revisions: apres\.revisions \}\)/,
   ];
   for (const p of permises) assert.ok(lignes.some(l => p.test(l)), `témoin absent : ${p}`);
   assert.deepEqual(lignes.filter(l => !permises.some(p => p.test(l))), [],
     'une lecture directe du loyer ignore les révisions : passer par sfLoyerBail(loc, mois, annee)');
+  // Le dernier loyer convenu peut ne valoir que le mois prochain : seule la fenêtre de révision s'en sert.
+  const debut = src.indexOf('let sfRev = null;'), fin = src.indexOf('function sfDepotColonnesPretes');
+  assert.ok(debut > 0 && fin > debut, 'témoin : la fenêtre de révision');
+  const ailleurs = (src.slice(0, debut) + src.slice(fin)).split('\n').filter(l => l.includes('sfLoyerConvenu('));
+  assert.equal(ailleurs.length, 1, 'hors de cette fenêtre, seule sa définition : ' + ailleurs.join(' | '));
 });

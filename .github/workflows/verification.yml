@@ -73,3 +73,5 @@ jobs:
         run: node banc/dpe.mjs
       - name: La révision du loyer, de la fiche du locataire à ce qui part en base
         run: node banc/revision.mjs
+      - name: Réviser le loyer, de la carte au loyer changé, et retour
+        run: node banc/reviser.mjs

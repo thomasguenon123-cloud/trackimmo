@@ -24,6 +24,24 @@ function pieger(v, cle) {
   return v;
 }
 
+/* Un bail commencé il y a dix-sept mois, avec l'indice du dernier trimestre fini avant l'entrée :
+   sa première révision est ouverte, quel que soit le jour où le banc tourne. */
+function bailRevisable() {
+  const d = new Date(), e = new Date(d.getFullYear(), d.getMonth() - 17, 10), t = Math.floor(e.getMonth() / 3);
+  const iso = `${e.getFullYear()}-${String(e.getMonth() + 1).padStart(2, '0')}-10`;
+  return { date_entree: iso, clause_revision: true, irl_trimestre: t || 4, irl_annee: t ? e.getFullYear() : e.getFullYear() - 1, revision_jour: null, revisions: null };
+}
+// Les indices de l'Insee relevés le 24/12/2026, et une suite fictive pour les autres trimestres.
+export function indices() {
+  const vrais = { '2025-T2': 146.68, '2025-T3': 145.77, '2025-T4': 145.78, '2026-T1': 146.6, '2026-T2': 148.37, '2026-T3': 148.06 };
+  const serie = [], fin = new Date();
+  for (let a = 2022, k = 0; a <= fin.getFullYear(); a++) for (let t = 1; t <= 4; t++, k++) {
+    if (new Date(a, t * 3, 16) > fin) break;
+    serie.push({ trimestre: `${a}-T${t}`, valeur: vrais[`${a}-T${t}`] ?? 130 + k, paru: `${t === 4 ? a + 1 : a}-${String(t === 4 ? 1 : t * 3 + 1).padStart(2, '0')}-16` });
+  }
+  return { series: { metropole: serie } };
+}
+
 export function jeu({ admin = false, piege = false } = {}) {
   // La base d'après la migration de la v=114 (type « Maison », frais d'agence compris ou non),
   // celle du prêt réel (v=109) et celle du DPE (v=120).
@@ -47,7 +65,10 @@ export function jeu({ admin = false, piege = false } = {}) {
     sci: [{ id: F.SCI_ID, nom_sci: 'SCI Exemple', siret: '12345678900019', adresse: '1 rue de l’Exemple, 75001 Paris',
             capital_social: 1000, associes: [{ prenom: 'Alex', nom: 'Exemple', email: 'alex@exemple.fr', parts_pct: 100 }],
             notes: 'SCI familiale', ...u }],
-    locataires: [{ ...F.LOCATAIRE, ...u, nom: 'Martin', prenom: 'Camille', email: 'camille@exemple.fr', telephone: '0600000000' }],
+    locataires: [{ ...F.LOCATAIRE, ...u, nom: 'Martin', prenom: 'Camille', email: 'camille@exemple.fr', telephone: '0600000000' },
+      // Un bail qui peut se réviser (THO-12) : entré il y a dix-sept mois, clause et indice connus.
+      { ...F.LOCATAIRE, ...u, id: 'loc-2', bien_id: F.T3_LYON.id, nom: 'Exemple', prenom: 'Sacha', email: 'sacha@exemple.fr', telephone: '0600000001',
+        type_bail: 'Vide', loyer_bail_hc: 600, charges_bail: 60, depot_garantie: 600, ...bailRevisable() }],
     loyers_mensuels: Array.from({ length: 12 }, (_, i) => {
       const mois = i + 1, paye = [1, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(mois);
       return { id: `loyer-2026-${mois}`, ...u, bien_id: F.IMMEUBLE.id, locataire_id: F.LOCATAIRE.id, annee: 2026, mois,
@@ -84,5 +105,6 @@ export function jeu({ admin = false, piege = false } = {}) {
     profil: { id: 'u1', status: 'active', role: admin ? 'admin' : 'user', prenom: 'Banc', nom: 'Essai' },
     prefs: { notaire_pct: 7, duree_credit_ans: 20, assurance_mois: 33, seuil_rentabilite: 5, tmi: 30 },
     tables: piege ? pieger(tables, '') : tables,
+    indices: indices(),
   };
 }
