@@ -45,8 +45,8 @@ function monter({ tables = {}, prefs = {}, banc = {} } = {}) {
 // Un mois préparé, ses deux réponses données : prêt à enregistrer.
 async function pret(m, cle = '2026-11') {
   await m.ouvrir({ cle });
-  m.app.sfQuitRepondre('aide', false);
-  if (m.r().rep?.conv === null) m.app.sfQuitRepondre('conv', false);
+  // Une réponse reprise est déjà donnée : la toucher la retirerait.
+  for (const q of ['aide', 'conv']) if (m.r().rep?.[q] === null) m.app.sfQuitRepondre(q, false);
 }
 async function enregistre(m, cle) { await pret(m, cle); await m.app.sfQuitEnregistrer(); assert.equal(m.r().vue, 'document', JSON.stringify(m.messages)); }
 
@@ -162,7 +162,7 @@ test('une lecture refusée se dit et ferme ; jamais une liste vide à la place',
   assert.deepEqual([m.messages.at(-1), m.r()], [['Lecture impossible : refus', true], null]);
 });
 
-test('rien ne s’affiche ni ne s’enregistre avant les réponses ; l’aide se redemande, la convention se reprend', async () => {
+test('rien ne s’affiche ni ne s’enregistre avant les réponses ; le mois suivant, elles se reprennent', async () => {
   const m = monter({ tables: { loyers_mensuels: [loyer(10), loyer(11)] } });
   await m.ouvrir({ cle: '2026-10' });
   const { corps, pied } = m.preparer();
@@ -181,9 +181,102 @@ test('rien ne s’affiche ni ne s’enregistre avant les réponses ; l’aide se
   assert.doesNotMatch(m.preparer().pied, /id="qt-ok"[^>]*disabled/);
   await m.app.sfQuitEnregistrer();
   m.app.sfQuitOuvrir('2026-11');
-  assert.deepEqual(json(m.r().rep), { aide: null, aideTexte: '', conv: true, maxTexte: '700', accTexte: '40', vus: {} });
+  assert.deepEqual(json(m.r().rep), { aide: false, aideTexte: '', conv: true, maxTexte: '700', accTexte: '40', vus: {}, repris: { conv: '2026-10', aide: '2026-10' } });
   m.app.sfQuitRepondre('conv', true);
   assert.equal(m.r().rep.conv, null, 'toucher le choix retenu le retire');
+});
+
+/* THO-190 (v=127) : le « Non » à l'aide se reprend de la dernière quittance. Une aide tue ferait signer
+   une somme que le locataire n'a pas versée : la reprise se voit, se change, et ne vaut que là où elle
+   est sûre. Partout ailleurs, la question se pose. */
+const REPRIS = /id="qt-aide-non" aria-pressed="true"[\s\S]*id="qt-aide-repris">Réponse reprise de la quittance d’octobre 2026\.</;
+const aidee = async (m, cle, montant) => { await m.ouvrir({ cle }); if (m.r().rep.aide !== true) m.app.sfQuitRepondre('aide', true); m.r().rep.aideTexte = montant; if (m.r().rep.conv === null) m.app.sfQuitRepondre('conv', false);
+  await m.app.sfQuitEnregistrer(); assert.equal(m.r().vue, 'document', JSON.stringify(m.messages)); };
+
+test('« Non » à l’aide : repris de la dernière quittance, dit à l’écran, et il se change', async () => {
+  const m = monter({ tables: { loyers_mensuels: [loyer(10), loyer(11)] } });
+  await m.ouvrir({ cle: '2026-10' }); assert.doesNotMatch(m.preparer().corps, /repris/, 'témoin : une première quittance n’a rien à reprendre');
+  await enregistre(m, '2026-10');
+  const ecrit = m.journal.length;
+  await m.ouvrir({ cle: '2026-11' });
+  const { corps, pied } = m.preparer();
+  assert.match(corps, REPRIS);
+  assert.match(corps, /aria-labelledby="qt-aide-q" aria-describedby="qt-aide-repris"/, 'un lecteur d’écran l’apprend avec la question');
+  assert.match(corps, /id="qt-conv-repris">Réponse reprise de la quittance d’octobre 2026\./);
+  assert.match(corps, /id="qt-doc"/, 'le document est prêt');
+  assert.doesNotMatch(pied, /id="qt-ok"[^>]*disabled/);
+  assert.equal(m.journal.length, ecrit, 'et rien n’est écrit avant « Enregistrer »');
+  // Le « ? » dit pourquoi c'est sûr, avec ses articles, et ce qui peut le rendre faux.
+  assert.match(net(corps), /Sans demande de votre part, elle va en principe au locataire \(code de la construction et de l’habitation, articles L842-1 et D832-2\) ; des impayés, un surendettement ou au moins dix logements conventionnés peuvent changer la règle\. Un « Non » se reprend d’une quittance à l’autre, sauf si ce mois a déjà eu un reçu ; un « Oui » se redemande chaque mois\./);
+  assert.doesNotMatch(net(corps), /reste à recevoir/);
+  // « Oui » : la mention s'en va, et le document attend le montant.
+  m.app.sfQuitRepondre('aide', true);
+  assert.doesNotMatch(m.preparer().corps, /qt-aide-repris|id="qt-doc"/);
+  assert.match(m.preparer().corps, /qt-conv-repris/, 'l’autre réponse garde la sienne');
+  m.r().rep.aideTexte = '215,40'; assert.match(net(m.preparer().corps), /Somme versée par le locataire 444,60 €/);
+  // Redonné à la main, « Non » n'est plus une reprise ; touché une seconde fois, il se retire.
+  m.app.sfQuitRepondre('aide', false); assert.doesNotMatch(m.preparer().corps, /qt-aide-repris/); assert.equal(m.r().rep.aide, false);
+  m.app.sfQuitRepondre('aide', false); assert.equal(m.r().rep.aide, null);
+});
+
+test('« Oui » se redemande chaque mois : le montant d’une aide change', async () => {
+  const m = monter({ tables: { loyers_mensuels: [loyer(10), loyer(11), loyer(12)] } });
+  await aidee(m, '2026-10', '215,40');
+  await m.ouvrir({ cle: '2026-11' });
+  assert.deepEqual(json([m.r().rep.aide, m.r().rep.aideTexte, m.r().rep.repris]), [null, '', { conv: '2026-10', aide: null }]);
+  assert.doesNotMatch(m.preparer().corps, /qt-aide-repris|id="qt-doc"/);
+  // Et le « Non » qui suit vaut de nouveau pour le mois d'après.
+  await enregistre(m, '2026-11'); await m.ouvrir({ cle: '2026-12' });
+  assert.deepEqual(json([m.r().rep.aide, m.r().rep.repris.aide]), [false, '2026-11']);
+});
+
+test('la dernière quittance est celle du mois le plus récent, pas la dernière écrite', async () => {
+  const mois = { loyers_mensuels: [loyer(9), loyer(11), loyer(12)] };
+  // Novembre avec une aide, puis septembre rattrapé, sans : décembre redemande.
+  const oui = monter({ tables: mois }); await aidee(oui, '2026-11', '215,40'); await enregistre(oui, '2026-09');
+  await oui.ouvrir({ cle: '2026-12' }); assert.equal(oui.r().rep.aide, null);
+  // L'inverse : septembre, avec une aide, est rattrapé après novembre, sans.
+  const non = monter({ tables: mois }); await enregistre(non, '2026-11'); await aidee(non, '2026-09', '215,40');
+  await non.ouvrir({ cle: '2026-12' }); assert.deepEqual(json([non.r().rep.aide, non.r().rep.repris.aide]), [false, '2026-11']);
+});
+
+test('un paiement partiel redemande toujours : ce qui manquait peut être l’aide elle-même', async () => {
+  const m = monter({ tables: { loyers_mensuels: [loyer(9), loyer(10, { statut: 'Partiel', montant_encaisse: 384.6 }), loyer(11)] } });
+  await enregistre(m, '2026-09');
+  await m.ouvrir({ cle: '2026-11' }); assert.equal(m.r().rep.aide, false, 'témoin : un mois entier la reprend');
+  // Le reçu d'octobre, puis sa quittance quand le reste arrive : la question se pose les deux fois.
+  await m.ouvrir({ cle: '2026-10' }); assert.deepEqual([m.r().q.type, m.r().rep.aide], ['recu', null]);
+  assert.match(net(m.preparer().corps), /elle va en principe au locataire[\s\S]*elle compte dans ce qui reste à recevoir/); assert.doesNotMatch(net(m.preparer().corps), /se reprend/, 'un reçu ne reprend rien : il ne le promet pas');
+  await enregistre(m, '2026-10');
+  Object.assign(m.t.loyers_mensuels[1], { statut: 'Payé', montant_encaisse: 600, date_encaissement: '2026-10-20' });
+  await m.ouvrir({ cle: '2026-10' }); assert.deepEqual([m.r().q.type, m.r().rep.aide], ['quittance', null]);
+  assert.doesNotMatch(m.preparer().corps, /qt-aide-repris|id="qt-doc"/);
+  // Un reçu ne dit rien pour le mois d'après : seul, il ne se reprend pas.
+  const seul = monter({ tables: { loyers_mensuels: [loyer(10, { statut: 'Partiel', montant_encaisse: 384.6 }), loyer(11)] } });
+  await enregistre(seul, '2026-10'); assert.equal(seul.docs()[0].valeurs.aide, 0, 'témoin : ce reçu dit « Non »');
+  await seul.ouvrir({ cle: '2026-11' }); assert.equal(seul.r().rep.aide, null);
+});
+
+test('le pointage change pendant qu’on prépare : une réponse reprise se rejuge, une réponse donnée se garde', async () => {
+  const partiel = { statut: 'Partiel', montant_encaisse: 384.6 }, m = monter({ tables: { loyers_mensuels: [loyer(10), loyer(11)] } });
+  await enregistre(m, '2026-10');
+  await m.ouvrir({ cle: '2026-11' }); assert.equal(m.r().rep.repris.aide, '2026-10', 'témoin');
+  await m.ouvrir({ cle: '2026-11' }); assert.deepEqual(json([m.r().rep.aide, m.r().rep.repris.aide]), [false, '2026-10'], 'rien n’a changé : elle reste, et le dit encore');
+  Object.assign(m.t.loyers_mensuels[1], partiel);
+  await m.ouvrir({ cle: '2026-11' }); assert.deepEqual(json([m.r().q.type, m.r().rep.aide, m.r().rep.repris.aide]), ['recu', null, null]);
+  m.app.sfQuitRepondre('aide', false);
+  Object.assign(m.t.loyers_mensuels[1], { montant_encaisse: 400 });
+  await m.ouvrir({ cle: '2026-11' }); assert.deepEqual(json([m.r().q.type, m.r().rep.aide]), ['recu', false]);
+});
+
+test('une aide que l’archive ne dit pas, ou celle d’un autre locataire, ne se reprend pas', async () => {
+  const doc = aide => ({ id: 'd', user_id: 'u1', locataire_id: 'l', bien_id: 'b', type: 'quittance', date_document: '2026-11-01', periode_debut: '2026-10-01', periode_fin: '2026-10-31', modele: 'x', pdf_path: 'u1/d/document.pdf', pdf_empreinte: 'e', valeurs: { type: 'quittance', loyer: 600, charges: 60, total: 660, date_paiement: '2026-10-05', conventionne: false, ...aide } });
+  const rep = async aide => { const m = monter({ tables: { documents_bail: [doc(aide)] } }); await m.ouvrir({ cle: '2026-11' }); return m.r().rep.aide; };
+  assert.deepEqual([await rep({ aide: 0 }), await rep({}), await rep({ aide: null }), await rep({ aide: 215.4 })], [false, null, null, null]);
+  const deux = monter({ tables: { locataires: [LOC, { ...LOC, id: 'x', bien_id: 'b2' }], biens: [BIEN, { ...BIEN, id: 'b2' }], loyers_mensuels: [loyer(10), { ...loyer(11), id: 'x11', bien_id: 'b2', locataire_id: 'x' }] } });
+  await enregistre(deux, '2026-10');
+  await deux.app.sfQuitDemarrer('x', { cle: '2026-11' });
+  assert.deepEqual([deux.r().loc.id, deux.r().vue, deux.r().rep.aide], ['x', 'preparer', null]);
 });
 
 test('une erreur de montant reste visible quand le reste se redessine', async () => {

@@ -3,7 +3,8 @@
    trois largeurs. Les adresses et l'aide au logement se tapent au clavier sans perdre la main ; le vrai
    PDF, relu par un lecteur de PDF, dit ce que l'aperçu montrait, et son empreinte est celle de la base ;
    une photo de l'exemplaire signé part réduite ; pointer un mois par-dessus la fenêtre y ramène ; une
-   coupure à l'envoi ne laisse rien ; supprimer rend le mois à refaire.
+   coupure à l'envoi ne laisse rien ; supprimer rend le mois à refaire. Un « Non » à l'aide se reprend de
+   la dernière quittance, en le disant ; un « Oui », et un reçu, redemandent (THO-190).
    L'horloge est figée au 25/12/2026. Usage : node banc/quittance.mjs [--captures=dossier]. */
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
@@ -158,7 +159,8 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
     await p.waitForSelector('#qt-aide-non');
     await dit(/60,00 € de charges\. Dernier versement : 5 septembre 2026\./, 'le mois pointé');
     attendre(await p.evaluate(() => currentPage === 'locataires' && !!document.querySelector('.mfx-loccard')), 'la page derrière n’est plus celle des locataires');
-    attendre(await p.getAttribute('#qt-conv-non', 'aria-pressed') === 'true' && await p.getAttribute('#qt-aide-non', 'aria-pressed') === 'false', 'la convention ne se reprend pas, ou l’aide se suppose');
+    attendre(await p.getAttribute('#qt-conv-non', 'aria-pressed') === 'true' && await p.getAttribute('#qt-aide-non', 'aria-pressed') === 'false', 'la convention ne se reprend pas, ou l’aide se suppose après un « Oui »');
+    attendre(!await p.locator('#qt-aide-repris').isVisible() && net(await p.locator('#qt-conv-repris').innerText()) === 'Réponse reprise de la quittance de novembre 2026.', 'la réponse reprise ne dit pas d’où elle vient');
     // Pointé d'un geste, un loyer porte la date du geste : elle se corrige d'ici, et la réponse donnée reste.
     await p.click('#qt-aide-non');
     await bouton('Corriger ce pointage').click();
@@ -170,7 +172,8 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
     await dit(/Dernier versement : 8 septembre 2026\. Corriger ce pointage[\s\S]*Date du dernier paiement : 8 septembre 2026\./, 'la date corrigée');
     attendre(await p.getAttribute('#qt-aide-non', 'aria-pressed') === 'true', 'corriger la date fait redonner les réponses');
     await deborde('la date corrigée'); await cibles('la date corrigée'); await photo('date-corrigee');
-    await bouton('Retour').click();
+    await bouton('Enregistrer la quittance').click(); await p.waitForSelector('#qt-pdf');
+    await bouton('Toutes ses quittances').click(); await p.waitForSelector('.qt-mois');
 
     // Un reçu, puis la quittance quand le reste arrive.
     // Ouvert d'une liste défilée, il se lit depuis son début (fenêtre serrée, pour que tout défile).
@@ -196,8 +199,15 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
     attendre(/Supprimer cette quittance de novembre 2026[\s\S]*son exemplaire signé s’effacent/.test(net(await question.innerText())), 'la question : ' + await question.innerText());
     await question.locator('[data-rep="oui"]').click();
     await p.waitForSelector('.qt-mois');
-    attendre((await docs()).length === 1 && !(await fichier(q.pdf_path)) && !(await fichier(signe.scan_path)), 'il reste un fichier, ou la ligne');
+    const restent = await docs();
+    attendre(restent.length === 2 && !restent.some(x => x.id === q.id) && !(await fichier(q.pdf_path)) && !(await fichier(signe.scan_path)), 'il reste un fichier, ou la ligne');
     attendre(/Préparer la quittance/.test(await mois('Novembre').innerText()), 'le mois ne se refait pas');
+
+    // Septembre, la dernière quittance qui reste, disait « Non ». Octobre a eu un reçu : il redemande quand même.
+    await mois('Octobre').getByRole('button', { name: 'Préparer la quittance' }).click();
+    await p.waitForSelector('#qt-aide-non');
+    attendre(await p.getAttribute('#qt-aide-non', 'aria-pressed') === 'false' && !await p.locator('#qt-aide-repris').isVisible() && !await p.locator('#qt-doc').isVisible(), 'un mois qui a eu un reçu reprend un « Non »');
+    await bouton('Retour').click();
 
     // Du Suivi mensuel : la fenêtre d'encaissement d'un mois payé y mène.
     await bouton('Fermer').click();
@@ -209,6 +219,17 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
     await p.locator('#mfs-popup').getByRole('button', { name: 'Quittance' }).click();
     await p.waitForSelector('#qt-aide-non');
     attendre(/Quittance d’août 2026/.test(await p.innerText('#detail-titre')), 'l’encaissement ne mène pas à son mois');
+
+    // Août, payé en une fois, reprend le « Non » de septembre, et le document est prêt.
+    await dit(/versé directement une partie de ces 660,00 € \? ?.*Oui Non Réponse reprise de la quittance de septembre 2026\.[\s\S]*Quittance de loyer du mois d’août 2026/, 'le « Non » repris');
+    attendre(await p.getAttribute('#qt-aide-non', 'aria-pressed') === 'true' && await bouton('Enregistrer la quittance').isEnabled(), 'un « Non » repris ne suffit pas à préparer le document');
+    await deborde('le « Non » repris'); await cibles('le « Non » repris'); await photo('non-repris');
+    // Il se change : la mention s'en va, et rien ne s'enregistre avant le montant.
+    await p.click('#qt-aide-oui');
+    attendre(!await p.locator('#qt-aide-repris').isVisible() && !await p.locator('#qt-doc').isVisible() && await bouton('Enregistrer la quittance').isDisabled(), 'un « Oui » garde la mention, ou le document');
+    await taper('#qt-aide', '215,40'); await p.waitForSelector('#qt-doc');
+    await dit(/Somme versée par le locataire 444,60 €/, 'le « Non » changé en « Oui »');
+    await photo('repris-change');
   } catch (e) { defauts.push('parcours interrompu : ' + String(e.message).split('\n').slice(0, 3).join(' ')); }
   if (defauts.length) { rouges++; await photo('defaut'); }
   console.log(`${defauts.length ? '✗' : '✓'} ${width} px : préparer, enregistrer, signer, envoyer, supprimer${defauts.map(x => '\n    ' + x).join('')}`);

@@ -14774,16 +14774,29 @@ function sfQuitPointer(cle) {
 }
 
 // ── 2. Un mois à préparer ───────────────────────────────────────────────────
+/* Aucune aide versée au bailleur : ce « Non » se reprend de la dernière quittance, par mois (THO-190).
+   Rend ce mois-là (« 2026-10 »), ou null : la question se pose. Elle se pose toujours
+   · après un « Oui » : le montant d'une aide change ;
+   · pour un reçu, ou un mois qui en a déjà eu un : l'argent qui manquait peut être l'aide elle-même. */
+function sfQuitSansAide(x) {
+  if (x.q.type !== 'quittance' || x.docs.some(d => d.type === 'recu')) return null;
+  const derniere = sfQuit.docs.filter(d => d.type === 'quittance').sort((a, b) => a.periode_debut < b.periode_debut ? 1 : -1)[0];
+  return derniere?.valeurs?.aide === 0 ? derniere.periode_debut.slice(0, 7) : null;
+}
 function sfQuitOuvrir(cle, repondu = null) {
   const r = sfQuit, x = sfQuitMois().find(m => m.cle === cle);
   if (x?.fait) return sfQuitDocument(x.fait.id);
   r.vue = 'mois';
   if (x?.q.type) {
     // Un logement conventionné l'est pour des années : la réponse de la dernière quittance est reprise,
-    // à l'écran. Une aide, elle, change en cours d'année : elle se redemande chaque mois.
-    const avant = [...r.docs].reverse().find(d => typeof d.valeurs?.conventionne === 'boolean')?.valeurs, c = avant?.convention;
-    Object.assign(r, { vue: 'preparer', cle, ligne: x.ligne, q: x.q, adresses: r.bien && sfMentions(r.bien, r.sci),
-      rep: repondu || { aide: null, aideTexte: '', conv: avant ? avant.conventionne : null, maxTexte: c ? sfValeurChamp(c.loyer_max) : '', accTexte: c?.accessoire ? sfValeurChamp(c.accessoire) : '', vus: {} } });
+    // à l'écran, comme le « Non » à l'aide (`sfQuitSansAide`). `repris` : d'où vient une réponse que
+    // personne n'a donnée pour ce mois ; elle le dit tant qu'on n'y touche pas.
+    const doc = [...r.docs].reverse().find(d => typeof d.valeurs?.conventionne === 'boolean'), avant = doc?.valeurs, c = avant?.convention, sansAide = sfQuitSansAide(x);
+    const rep = repondu || { aide: null, aideTexte: '', conv: avant ? avant.conventionne : null, maxTexte: c ? sfValeurChamp(c.loyer_max) : '', accTexte: c?.accessoire ? sfValeurChamp(c.accessoire) : '', vus: {},
+      repris: { conv: doc ? doc.periode_debut.slice(0, 7) : null } };
+    // Le pointage a pu changer depuis : une réponse reprise se rejuge, une réponse donnée se garde.
+    if (!repondu || rep.repris.aide) Object.assign(rep, { aide: sansAide ? false : null, repris: { ...rep.repris, aide: sansAide } });
+    Object.assign(r, { vue: 'preparer', cle, ligne: x.ligne, q: x.q, adresses: r.bien && sfMentions(r.bien, r.sci), rep });
     // Chargés d'avance : l'enregistrement suit le geste de près. Un échec se dira en le demandant.
     Promise.all([sfPolicePdf(), sfChargerBiblio('jspdf')]).catch(() => {});
   }
@@ -14801,6 +14814,7 @@ function sfQuitRepondre(cle, v) {
   const r = sfQuit;
   if (!r?.rep || r.enCours) return;
   r.rep[cle] = r.rep[cle] === v ? null : v;   // toucher le choix retenu le retire
+  r.rep.repris[cle] = null;
   sfQuitRendre();
   sfAmenerDansLeChamp(document.getElementById(v && r.rep[cle] ? `qt-${cle}-champs` : 'qt-doc'));
 }
@@ -14833,7 +14847,8 @@ function sfQuitVuePreparer() {
   const question = (cle, texte, aide, champs) => {
     const o = (v, lab) => `<button type="button" class="sf-choix__o" id="qt-${cle}-${v ? 'oui' : 'non'}" aria-pressed="${rep[cle] === v}" onclick="sfQuitRepondre('${cle}', ${v})" ${off}>${lab}</button>`;
     return `<div class="rv-q"><p class="rv-q__t"><span id="qt-${cle}-q">${texte}</span>${sfAide(aide, 'cette question')}</p>
-          <div class="sf-choix" role="group" aria-labelledby="qt-${cle}-q">${o(true, 'Oui')}${o(false, 'Non')}</div>
+          <div class="sf-choix" role="group" aria-labelledby="qt-${cle}-q"${rep.repris[cle] ? ` aria-describedby="qt-${cle}-repris"` : ''}>${o(true, 'Oui')}${o(false, 'Non')}</div>
+          ${rep.repris[cle] ? `<p class="bd-acq__note" id="qt-${cle}-repris">Réponse reprise de la quittance ${sfDeMois(rep.repris[cle])}.</p>` : ''}
           ${rep[cle] ? `<div id="qt-${cle}-champs">${champs}</div>` : ''}</div>`;
   };
   const champ = (cle, libelle, aide = '') => {
@@ -14855,7 +14870,9 @@ function sfQuitVuePreparer() {
         <h3 class="bd-acq__st">${sfAccIcon('info', 15)} Avant de l’écrire</h3>
         ${question('aide', `La Caf ou la MSA vous a-t-elle versé directement une partie de ces ${sfsEurCts(q.total)}\u00A0?`,
           'Une aide au logement versée au bailleur se <b>déduit</b> du loyer, et le locataire doit le savoir. Le document distingue alors l’aide et ce que le locataire a payé lui-même.'
-          + (quittance ? '' : ' Pas encore reçue ou pas encore pointée, elle compte dans ce qui <b>reste à recevoir</b>.'),
+          + ' Sans demande de votre part, elle va en principe au locataire (code de la construction et de l’habitation, articles\u00A0L842-1 et\u00A0D832-2)\u00A0; des impayés, un surendettement ou au moins dix logements conventionnés peuvent changer la règle.'
+          + (quittance ? ' Un «\u00A0Non\u00A0» <b>se reprend</b> d’une quittance à l’autre, sauf si ce mois a déjà eu un reçu\u00A0; un «\u00A0Oui\u00A0» se redemande chaque mois.'
+            : ' Pas encore reçue ou pas encore pointée, elle compte dans ce qui <b>reste à recevoir</b>.'),
           champ('aide', 'Aide reçue pour ce mois (€)'))}
         ${quittance ? question('conv', 'Ce logement est-il conventionné, avec l’Anah ou avec l’État\u00A0?',
           'Loc’Avantages, par exemple. La quittance d’un logement conventionné porte aussi son <b>loyer maximal</b>.',

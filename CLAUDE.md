@@ -361,8 +361,13 @@ transcription.
   du geste**, pas celle du paiement : « Corriger ce pointage » est à côté de la date, et corriger garde
   les réponses déjà données. ⚠️ **Deux choses se demandent avant le document** :
   une aide au logement versée directement au bailleur (elle se déduit et se dit, CCH L832-2 et
-  L842-1 ; la somme écrite est celle que le locataire a versée LUI-MÊME ; redemandée chaque mois) et
-  un logement conventionné (loyer maximal et accessoire, D321-28 ; repris de la dernière quittance).
+  L842-1 ; la somme écrite est celle que le locataire a versée LUI-MÊME) et un logement conventionné
+  (loyer maximal et accessoire, D321-28). **Une réponse reprise de la dernière quittance le dit à
+  l'écran, avec son mois, et se change** (v=127, THO-190, Thomas : « Oui, retenir mon Non »). Pour
+  l'aide, seul un « Non » se reprend : un « Oui » se redemande chaque mois, avec son montant ; un reçu,
+  et la quittance d'un mois qui en a eu un, redemandent aussi (l'argent qui manquait peut être l'aide).
+  Sans demande du bailleur, l'aide va au locataire (L842-1, D832-2) ; impayés, surendettement ou dix
+  logements conventionnés peuvent y déroger : l'écran le dit, il n'écrit jamais « toujours ».
   Les mots sont ceux du modèle de l'ANIL ; le reçu cite l'article 21. Elle vaut pour un bail vide,
   meublé ou mobilité : ni saisonnier, ni parking seul. Pas distingués, et l'écran le dit : l'assurance
   prise pour le locataire (art. 7), la contribution aux économies d'énergie (art. 23-1). Une aide qui
@@ -697,7 +702,7 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 | Ce qu'un courrier demande aux fiches (adresses, SIREN, greffe) : ce qui manque · le formulaire · l'écrire · bailleur inconnu | `sfMentions()` · `sfMentionsHtml()` · `sfMentionsEnregistrer()` · `sfSansBailleur()` |
 | Adresse d'un logement en lignes · SIREN d'une société · nom d'un PDF remis · somme en toutes lettres · « d'avril 2026 » | `sfAdresseLogement()` · `sfSiren()` · `sfNomPdf()` · `sfSommeEnLettres()` · `sfDeMois()` |
 | Quittance ou reçu : ce qu'un mois permet · avec les réponses de l'écran · ce que l'archive garde · vaut-elle pour ce bail ? | `sfQuittanceCalcul()` (`SF_QUITTANCE`) · `sfQuittanceComplete()` · `sfQuittanceValeurs()` · `sfQuitCadre()` |
-| Ouvrir les quittances d'un locataire, sur un mois ou non · ses mois et leurs documents | `sfQuitDemarrer(locId, { cle: '2026-11' })` · `sfQuitMois()` |
+| Ouvrir les quittances d'un locataire, sur un mois ou non · ses mois et leurs documents · le « Non » à l'aide se reprend-il, et de quel mois | `sfQuitDemarrer(locId, { cle: '2026-11' })` · `sfQuitMois()` · `sfQuitSansAide()` |
 | Archiver un document du bail · relire son PDF, vérifié · préparer un exemplaire signé · ses fichiers avant de supprimer un locataire | `sfArchiver()` · `sfDocLirePdf()` · `sfDocSigne()` · `sfDocFichiers()`, appelée par `sfSupprimerLocataires()` |
 | La fenêtre d'un acte du bail (dessiner, fermer) · aller compléter la fiche d'un locataire, et revenir | `sfFenetreBail()`, `sfFenetreBailFermer()` · `sfAllerLocataire(locId, champ, vers)` |
 | Révision, ce que dit le bail : indices possibles d'après la date d'entrée · « 2e trimestre 2025 » · la saisie → ses quatre colonnes, ou son erreur | `sfRevisionTrimestres()` · `sfTrimestreLong()` · `sfRevisionSaisie()` |
@@ -993,8 +998,10 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
   pour 2028-2030, la loi dit « A à F ». Remonter à l'article, puis citer l'article.
   Légifrance refuse les lectures automatiques (403), mais sa base est en données ouvertes à la
   DILA (`echanges.dila.gouv.fr/OPENDATA/LEGI/`, ouvert le 25/12 ; méthode dans le LISEZMOI de
-  `docs/textes-officiels/`). L'archive complète (1,2 Go) se prend en six morceaux (`curl -r`), pas
-  d'un trait ; la Caf (`caf.fr`) est fermée au réseau des sessions. Sont aussi ouverts service-public, l'Insee,
+  `docs/textes-officiels/`). L'archive complète (1,2 Go) se prend en six morceaux (`curl -r`), lancés
+  ensemble (une dizaine de minutes), pas d'un trait. ⚠️ **Lire aussi la date de FIN d'un article** :
+  « en vigueur » aujourd'hui, toute la procédure d'impayés de la Caf (R824-1 et suivants) est
+  remplacée au 01/01/2027. La Caf (`caf.fr`) est fermée au réseau des sessions. Sont aussi ouverts service-public, l'Insee,
   l'ANIL, le ministère de l'Écologie et les questions de l'Assemblée (25/12). Une réponse
   ministérielle récente peut changer la règle : la chercher AVANT d'écrire le code (v=123).
 - **Dans un motif, `\s` traverse les lignes** : « Lagny-sur-Marne 77400 » suivi, à
@@ -1031,6 +1038,11 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
   que du texte et laisse passer le doigt (garde `tactile.test.js`).
 - **Un corps qui défile cache son débordement en largeur** (v=126) : `overflow-y:auto` rend aussi la
   largeur défilante, et le parent mesure 0. Au banc, mesurer `.bd-acq__corps` avec `#detail-content`.
+- **Dans une fenêtre, `position:fixed` part du coin de la FENÊTRE**, pas de l'écran (corrigé en v=127) :
+  un ancêtre transformé, ou au fond flouté, devient l'origine. Les bulles des « ? » y glissaient de
+  toute la marge, presque hors de l'écran sur ordinateur. `sfLexPlacer()` pose, regarde où c'est
+  tombé, et retire l'écart. Le banc ouvre désormais chaque « ? » de chaque écran. Et un `<b>`
+  dans une aide est un mot de sa phrase ; en titre, seulement dans le lexique (`sfLex`).
 - **Une phrase vraie dans le cas courant peut mentir dans un autre** (v=126) : avant d'ouvrir un écran
   juridique, relire CHAQUE phrase visible en se demandant quand elle serait fausse, et rejouer l'écran sur la
   forme des vraies données (lecture seule, sans nom). Quatre faux trouvés ainsi après 800 tests verts.
@@ -1042,7 +1054,7 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 
 **Le banc d'essai est au dépôt** (THO-167, 23/12), dans un vrai Chromium, sur un
 faux Supabase, sans réseau : `node banc/banc.mjs` (chaque écran, trois largeurs :
-erreurs, CSP, écran vide, débordement), le même avec `--piege` (injections), et
+erreurs, CSP, écran vide, débordement, aide « ? » mal posée), le même avec `--piege` (injections), et
 `node banc/favori.mjs` (l'import d'une annonce de bout en bout, en fenêtre
 visible, sur les fausses annonces de `banc/annonces.mjs`) et `node banc/photos.mjs`
 (les photos de l'annonce, à l'écran, trois largeurs) et `node banc/pret.mjs` (la date du

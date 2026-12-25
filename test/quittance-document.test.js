@@ -38,7 +38,12 @@ test('OFFICIEL — les textes dont le document dépend disent toujours cela', ()
     'Cette déduction doit être portée à la connaissance du bénéficiaire, locataire ou propriétaire du logement.',
     'Il porte cette déduction à la connaissance de l\'allocataire.',
     'Le bailleur précise sur la quittance le montant du loyer principal dû, des loyers accessoires s\'il y a lieu, des charges locatives et le cas échéant le montant de l\'aide personnalisée au logement',
-    'La quittance doit comporter le montant du loyer maximal du logement.']) assert.ok(cch.includes(phrase), phrase);
+    'La quittance doit comporter le montant du loyer maximal du logement.',
+    // À qui va l'aide : ce qui permet de reprendre un « Non » d'un mois sur l'autre (THO-190), et ce qui peut y déroger.
+    'L\'allocation de logement est versée, sur leur demande, au prêteur ou au bailleur.',
+    'compris dans un patrimoine conventionné comportant moins de dix logements, l\'aide personnalisée est versée au bailleur ou au gestionnaire, s\'il en fait la demande. Faute d\'une telle demande, elle est versée au locataire.',
+    'l\'organisme payeur demande au bailleur de lui indiquer s\'il souhaite être destinataire, en lieu et place du bénéficiaire, du versement de l\'aide personnelle au logement',
+    'Dans le cas prévu à l\'article L. 824-3, le versement reprend au profit du bailleur']) assert.ok(cch.includes(phrase), phrase);
   // Où cette quittance vaut, et les deux mentions que Stonefolio ne distingue pas : l'écran les cite.
   const loi = officiel('loi-1989-extraits.txt'), article = n => loi.split(`===== Article ${n} `)[1].split('=====')[1];
   assert.match(article('25-3'), /Les articles 1er, 3, [\s\S]* 7-1, [\s\S]* 21, [\s\S]*sont applicables aux logements meublés\./);

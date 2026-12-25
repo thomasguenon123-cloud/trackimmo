@@ -1,5 +1,8 @@
-Code de la construction et de l’habitation, extraits : aide au logement versée au bailleur, quittance d’un logement conventionné
-Texte officiel, base LEGI de la DILA (archive du 08/11/2026, modifications suivies jusqu’au 24/12/2026). Lu le 25/12/2026.
+Code de la construction et de l’habitation, extraits : aide au logement (à qui elle est versée, quittance), logement conventionné
+Texte officiel, base LEGI de la DILA (archive du 08/11/2026, modifications suivies jusqu’au 25/12/2026). Lu le 25/12/2026.
+
+===== Article L824-3 · en vigueur depuis le 01/09/2019 · LEGIARTI000038814896 =====
+La décision déclarant recevable la demande mentionnée à l'article L. 722-10 du code de la consommation emporte rétablissement des droits à l'aide personnelle au logement dont bénéficiait le locataire, si son versement a été suspendu.
 
 ===== Article L832-1 · en vigueur depuis le 01/09/2019 · LEGIARTI000038814876 =====
 L'aide personnalisée au logement est versée :
@@ -20,6 +23,20 @@ Le prêteur ou le bailleur déduit l'allocation du montant du loyer et des dépe
 L'allocation ne peut être versée au bailleur que si le logement répond aux exigences prévues aux articles L. 822-9 et L. 822-10.
 En cas de mandat de gérance de logements, l'allocation de logement peut être versée au mandataire.
 
+===== Article L842-2 · en vigueur depuis le 01/09/2019 · LEGIARTI000038814849 =====
+Dans le cas prévu à l'article L. 824-3, le versement reprend au profit du bailleur, sauf dans le cas prévu au troisième alinéa de l'article L. 842-1 ou en cas de refus de ce dernier.
+
 ===== Article D321-28 · en vigueur depuis le 02/04/2022 · LEGIARTI000045459267 =====
 Le bailleur précise sur la quittance le montant du loyer principal dû, des loyers accessoires s'il y a lieu, des charges locatives et le cas échéant le montant de l'aide personnalisée au logement, lorsque celle-ci est versée directement au bailleur conformément au 1° de l'article L. 832-1. En application de l'article L. 832-2, pour chaque appel de loyer, le bailleur déduit s'il y a lieu du montant du loyer le montant de l'aide personnalisée au logement qu'il perçoit pour le compte du locataire.
 La quittance doit comporter le montant du loyer maximal du logement.
+
+===== Article D832-2 · en vigueur depuis le 11/01/2020 · LEGIARTI000041477269 =====
+Lorsque le bénéficiaire est locataire d'un logement compris dans un patrimoine conventionné comportant moins de dix logements, l'aide personnalisée est versée au bailleur ou au gestionnaire, s'il en fait la demande. Faute d'une telle demande, elle est versée au locataire.
+Dans les cas de sous-location prévus aux articles L. 353-20 et L. 442-8-1, l'aide personnalisée au logement est versée, sur leur demande, aux personnes morales locataires.
+En outre, sauf si le bailleur ou l'établissement habilité en demande le versement entre ses mains, elle est versée directement :
+1° Au locataire ou à l'occupant de bonne foi, dans le cas prévu par l'article L. 353-9 ;
+2° Au propriétaire qui a contracté plusieurs prêts et qui n'a pas donné mandat à un établissement habilité, lorsqu'aucune des mensualités de remboursement de ces prêts n'est supérieure ou égale, pour la première année, au montant de l'aide personnalisée ;
+3° Aux personnes sous-locataires mentionnées au premier alinéa de l'article L. 822-4. Dans ce cas, le locataire titulaire du bail principal et sous-louant une partie de son logement est assimilé au bailleur.
+
+===== Article R824-9 · en vigueur à partir du 01/01/2027 · LEGIARTI000053470478 =====
+Dans le cas où le bénéficiaire, qui perçoit directement l'aide personnelle au logement, se trouve dans la situation d'impayé de dépense de logement, l'organisme payeur demande au bailleur de lui indiquer s'il souhaite être destinataire, en lieu et place du bénéficiaire, du versement de l'aide personnelle au logement, sauf dans le cas prévu au troisième alinéa de l'article L. 842-1.

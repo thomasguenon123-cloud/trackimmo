@@ -13,7 +13,7 @@ mémoire. Ces fichiers ne sont pas publiés avec le site.
 | `mobilier-logement-meuble.txt` | Liste des éléments de mobilier d’un logement meublé (décret n° 2015-981 du 31 juillet 2015) | `LEGIARTI000030972577`, `LEGIARTI000030972578` | `f0062f0a6732377d` |
 | `loi-1989-extraits.txt` | Loi n° 89-462 du 6 juillet 1989 tendant à améliorer les rapports locatifs, extraits utiles aux documents du bail | 39 articles, identifiants dans le fichier | `2c9e6664a8d6c13b` |
 | `code-civil-extraits.txt` | Code civil, extraits : écrit et signature électroniques, nombre d’originaux, absence d’état des lieux, époux et partenaires, caution | 7 articles, identifiants dans le fichier | `4d26503d782fec2c` |
-| `code-construction-habitation-extraits.txt` | Code de la construction et de l’habitation, extraits : aide au logement versée au bailleur, quittance d’un logement conventionné | 4 articles, identifiants dans le fichier | `d6583596336cb2a4` |
+| `code-construction-habitation-extraits.txt` | Code de la construction et de l’habitation, extraits : aide au logement (à qui elle est versée, quittance), logement conventionné | 8 articles, identifiants dans le fichier | `5dd5ba5b0422ba56` |
 | `code-commerce-extraits.txt` | Code de commerce, article R123-237 : ce que doivent porter les courriers et récépissés d’une société immatriculée | `LEGIARTI000045710304` | `4768b7ac9f0a7af9` |
 
 ## Provenance
@@ -31,6 +31,15 @@ mémoire. Ces fichiers ne sont pas publiés avec le site.
   payant) dit comme les articles L832-2 et L842-1 que le bailleur déduit l’aide et doit porter cette
   déduction à la connaissance du locataire. Le loyer maximal sur la quittance d’un logement
   conventionné est aussi dans les conventions types (annexes à l’article D321-23).
+- **À qui l’aide est versée** (25/12/2026) : au bailleur « sur leur demande » (L842-1), et « s’il en
+  fait la demande » sous dix logements conventionnés (D832-2). Les conventions types le disent
+  aussi (annexe III à l’article D353-200, annexe IV à l’article D353-1). Deux cas à part : après des
+  impayés, la Caf ou la MSA demande au bailleur s’il veut la recevoir (R824-9 ; jusqu’au 31/12/2026,
+  R824-20 dit la même chose) ; après un surendettement, elle reprend à son profit s’il ne refuse pas
+  (L824-3 et L842-2). L’ANIL décrit les deux (analyse de 2016 sur le traitement des impayés),
+  service-public le premier (F32037).
+  ⚠️ Service-public (F12006) dit l’APL « en règle générale » versée au bailleur : vrai d’un parc de
+  dix logements ou plus, pas d’un petit bailleur. L’article l’emporte.
 - **Fidélité** : les fichiers comparés mot à mot à la source par deux méthodes différentes.
 
 ## À savoir

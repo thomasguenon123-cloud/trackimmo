@@ -38,6 +38,8 @@
     for (const v of copie([].concat(e.valeur))) {
       const n = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...(doc ? { scan_path: null, scan_ajoute_le: null, signe_le: null } : {}), ...v }, cles = (e.conflit || '').split(',').filter(Boolean);
       const la = cles.length ? t.find(r => cles.every(c => r[c] === n[c])) : null;
+      // `ignoreDuplicates` : une ligne déjà en base ne bouge pas, et n'est pas rendue (ON CONFLICT DO NOTHING).
+      if (la && e.ignorer) continue;
       if (la) { Object.assign(la, v); poses.push(la); continue; }
       const non = doc && regleDocument(n);
       if (non) return { data: null, error: { code: '23514', message: non } };
@@ -67,7 +69,7 @@
     const e = { table, op: 'select', filtres: [], valeur: null, single: false, maybe: false, range: null };
     const q = {
       select() { e.rendre = e.op !== 'select'; return q; }, in(c, v) { e.filtres.push([c, v, 'in']); return q; }, insert(v) { e.op = 'insert'; e.valeur = v; return q; },
-      update(v) { e.op = 'update'; e.valeur = v; return q; }, upsert(v, o) { e.op = 'upsert'; e.valeur = v; e.conflit = o && o.onConflict; return q; },
+      update(v) { e.op = 'update'; e.valeur = v; return q; }, upsert(v, o) { e.op = 'upsert'; e.valeur = v; e.conflit = o && o.onConflict; e.ignorer = !!(o && o.ignoreDuplicates); return q; },
       delete() { e.op = 'delete'; return q; }, eq(c, v) { e.filtres.push([c, v]); return q; },
       range(a, b) { e.range = [a, b]; return q; }, single() { e.single = true; return q; },
       maybeSingle() { e.maybe = true; return q; },
