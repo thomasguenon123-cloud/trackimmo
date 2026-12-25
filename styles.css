@@ -2715,6 +2715,16 @@ body:has(.sfn-barre) .sf-topnav__tests{ bottom:calc(84px + env(safe-area-inset-b
 .bd-acq__s > .sf-source{ margin-top:var(--sf-space-4); }
 /* Une action secondaire, seule sur sa ligne : son texte s'aligne sur celui de la fenêtre. */
 .rv-lien{ margin-left:calc(-1 * var(--sf-space-5)); }
+.rv-actions{ display:flex; flex-wrap:wrap; align-items:center; gap:var(--sf-space-4); }
+.rv-actions .sf-btn + .rv-lien{ margin-left:0; }
+/* La lettre telle qu'elle partira : ses lignes sont celles du texte copié. */
+.rv-lettre{ white-space:pre-line; overflow-wrap:anywhere; padding:var(--sf-pad-carte);
+  background:var(--sf-surface-2); border:1px solid var(--sf-border); border-radius:var(--sf-radius-sm);
+  font-size:var(--sf-font-body-sm); line-height:1.6; color:var(--sf-text);
+  margin:var(--sf-space-6) 0 var(--sf-space-4); }
+.rv-insecable{ white-space:nowrap; }
+.bd-acq__liste + .sf-source{ margin-top:var(--sf-space-4); }
+.rv-lettre:focus-visible{ outline:var(--sf-focus-width) solid var(--sf-focus); outline-offset:var(--sf-focus-offset); }
 
 /* Un choix se lit comme un choix : deux ou trois cartes de même poids, et
    celle qui est retenue le montre — bordure, fond, et non la seule couleur. */

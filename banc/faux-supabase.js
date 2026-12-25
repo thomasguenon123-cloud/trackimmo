@@ -13,6 +13,8 @@
   };
   const session = { user, access_token: 'banc', expires_at: Math.floor(Date.now() / 1000) + 3600 };
   const copie = v => JSON.parse(JSON.stringify(v ?? null));
+  // Une seule ligne de préférences, celle que rend get_my_preferences : la modifier se relit.
+  if (B.prefs) B.tables.user_preferences = [B.prefs];
   const egal = (r, [c, v, op]) => op === 'in' ? v.includes(r[c]) : r[c] === v;
   function executer(e) {
     if (e.op !== 'select') {

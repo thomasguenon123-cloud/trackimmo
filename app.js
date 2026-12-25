@@ -970,7 +970,9 @@ function sfTelechargerFichier(nom, blob) {
   const url = URL.createObjectURL(blob);
   const a = Object.assign(document.createElement('a'), { href: url, download: nom });
   document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  // Sur iPhone et iPad, Safari demande d'abord s'il faut télécharger : l'adresse reste valable
+  // le temps d'y répondre.
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 /* ═══ v=103 — EXPORT COMPLET (Paramètres › Données) ════════════════════════
@@ -8483,12 +8485,7 @@ function bkdocEnsureLibs(){
 // ── Helpers de formatage ──
 function bkdocEUR(n){ return (n == null || isNaN(n)) ? '—' : fmt(n) + ' €'; }
 function bkdocDateFR(d){ const dt = d ? new Date(d) : new Date(); return dt.toLocaleDateString('fr-FR', {day:'numeric', month:'long', year:'numeric'}); }
-function bkdocFilename(titre){
-  const d = new Date();
-  const ymd = d.getFullYear() + String(d.getMonth()+1).padStart(2,'0') + String(d.getDate()).padStart(2,'0');
-  const clean = (titre || 'bien').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,60);
-  return ymd + '_Demande_de_financement_' + clean + '.pdf';
-}
+function bkdocFilename(titre){ return sfNomPdf(sfAujourdhuiIso(), 'Demande de financement', titre || 'bien'); }
 function bkdocInitials(prenom, nom){ return ((prenom||' ')[0] + (nom||' ')[0]).toUpperCase().trim() || '–'; }
 function bkdocLogoErr(img){ const d = document.createElement('div'); d.className = 'logo-fallback'; d.textContent = img.getAttribute('data-bank') || 'Banque'; img.replaceWith(d); }
 
@@ -9790,6 +9787,8 @@ const SF_REVISION = {
     indice: { lab: 'Insee', url: 'https://www.insee.fr/fr/information/1300612' },
     dpe: { lab: 'ANIL', url: 'https://www.anil.org/aj-irl-revision-loyers/' },
     passoire: { lab: 'ministère du Logement, 11 août 2026', url: 'https://questions.assemblee-nationale.fr/q17/17-12551QE.htm' },
+    lettre: { lab: 'ANIL', url: 'https://www.anil.org/aj-irl-revision-loyers/' },
+    societe: { lab: 'code de commerce, article R123-237', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000045710304' },
   },
 };
 
@@ -13579,9 +13578,9 @@ function sfReviserPlan() {
   if (p.erreur || !dateOk) return p;
   const indice = i => ({ ...i, paru: r.indices.parutions[c.zone]?.[i.trimestre] || null });
   p.apres = sfRevisionAvec(loc, {
-    date_revision: c.dates.date, demande: c.demande, premier_mois: c.premierMois,
-    loyer_avant: c.loyerAvant, loyer_apres: p.loyer, loyer_max: c.loyerMax,
-    indice: { zone: c.zone, avant: indice(c.indiceAvant), apres: indice(c.indiceApres) },
+    date_revision: c.dates.date, demande: c.demande, enregistree_le: r.jour, premier_mois: c.premierMois,
+    loyer_avant: c.loyerAvant, loyer_apres: p.loyer, loyer_max: c.loyerMax, charges: parseFloat(loc.charges_bail) || 0,
+    indice: { zone: c.zone, avant: indice(c.indiceAvant), apres: indice(c.indiceApres), maj: r.indices.maj || null },
     dpe: c.nonSoumis ? { non_soumis: true } : { classe: bien.dpe_classe, date: bien.dpe_date, numero: bien.dpe_numero },
     passoire: false,
   }, p.loyer);
@@ -13628,8 +13627,9 @@ function sfReviserRefus(refus, { c, r }) {
   return { t: 'Révision impossible', x: 'Vérifiez la fiche du locataire et celle du bien.' };
 }
 function sfDeuxDecimales(v) { return sfNombre(v, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
-function sfReviserSource(s) {
-  return s ? `<em class="sf-source">Source : <a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.lab)}</a>.</em>` : '';
+function sfReviserSource(...sources) {
+  const liens = sources.filter(Boolean).map(s => `<a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.lab)}</a>`);
+  return liens.length ? `<em class="sf-source">Source${liens.length > 1 ? 's' : ''} : ${liens.join(' ; ')}.</em>` : '';
 }
 
 /* ── Les vues ──────────────────────────────────────────────────────────────── */
@@ -13748,12 +13748,13 @@ function sfReviserHistoriqueHtml(loc) {
 }
 // Le même bloc sous un refus et sous le calcul de la révision suivante : une erreur se défait des deux.
 function sfReviserHistoriqueBloc(loc, attente) {
-  const histo = sfReviserHistoriqueHtml(loc);
+  const histo = sfReviserHistoriqueHtml(loc), derniere = histo && loc.revisions[loc.revisions.length - 1];
   return histo ? `
       <section class="bd-acq__s">
         <h3 class="bd-acq__st">${sfAccIcon('horloge', 15)} Révisions de ce bail</h3>
         ${histo}
-        <div class="bd-acq__sous"><button type="button" class="sf-btn sf-btn--ghost sf-btn--sm rv-lien" onclick="sfReviserAnnuler()" ${attente ? 'disabled' : ''}>${loc.revisions[loc.revisions.length - 1]?.sans_hausse ? 'Revenir sur ce choix' : 'Annuler la dernière révision'}</button></div>
+        <div class="bd-acq__sous rv-actions">${derniere?.indice ? `<button type="button" class="sf-btn sf-btn--secondary sf-btn--sm" id="rv-vers-lettre" onclick="sfReviserLettre()" ${attente ? 'disabled' : ''}>${sfAccIcon('doc', 15)} Lettre au locataire</button>` : ''}
+          <button type="button" class="sf-btn sf-btn--ghost sf-btn--sm rv-lien" onclick="sfReviserAnnuler()" ${attente ? 'disabled' : ''}>${derniere?.sans_hausse ? 'Revenir sur ce choix' : 'Annuler la dernière révision'}</button></div>
       </section>` : '';
 }
 
@@ -13803,7 +13804,8 @@ function sfReviserVueSucces() {
         ${s.garde ? `<li>${sfNombreEnLettres(s.garde, true)} loyer${s.garde > 1 ? 's' : ''} encaissé${s.garde > 1 ? 's' : ''} ou à un autre montant ${s.garde > 1 ? 'n’ont' : 'n’a'} pas été touché${s.garde > 1 ? 's' : ''} : à vérifier de votre côté</li>` : ''}
       </ul>
      </div>
-      <div class="bd-step-pied"><button class="sf-btn sf-btn--primary" onclick="sfReviserFermer()">Fermer</button></div>
+      <div class="bd-step-pied"><button class="sf-btn sf-btn--ghost" onclick="sfReviserFermer()">Fermer</button>
+        <button class="sf-btn sf-btn--primary" id="rv-vers-lettre" onclick="sfReviserLettre()">${sfAccIcon('doc', 16)} Préparer la lettre</button></div>
     </div>` };
 }
 
@@ -13815,7 +13817,7 @@ function sfReviserRendre(garde = null) {
   const p = r.vue === 'saisie' ? sfReviserPlan() : null;
   const { titre, corps } = r.vue === 'lecture' ? { titre: 'Réviser le loyer', corps: `<div class="bd-acq"><div class="loading"><div class="spinner"></div>Lecture du bail et de l’indice…</div>
       <div class="bd-step-pied"><button class="sf-btn sf-btn--ghost" onclick="sfReviserFermer()">Fermer</button></div></div>` }
-    : r.vue === 'succes' ? sfReviserVueSucces() : p.refus ? sfReviserVueRefus(p) : sfReviserVueSaisie(p);
+    : r.vue === 'succes' ? sfReviserVueSucces() : r.vue === 'lettre' ? sfReviserVueLettre() : p.refus ? sfReviserVueRefus(p) : sfReviserVueSaisie(p);
   const ici = garde ? null : document.activeElement?.id, haut = zone.querySelector('.bd-acq__corps')?.scrollTop || 0;
   document.getElementById('detail-titre').textContent = titre;
   sfRedessinerAutour(zone, corps, garde);
@@ -13836,20 +13838,22 @@ async function sfReviserDemarrer(locId, relire = false) {
   openModal('modal-detail');
   const bail = (async () => {
     const l = await db.from('locataires').select('*').eq('id', locId).maybeSingle();
-    return [l, l.data?.bien_id ? await db.from('biens').select('*').eq('id', l.data.bien_id).maybeSingle() : {}];
+    const b = l.data?.bien_id ? await db.from('biens').select('*').eq('id', l.data.bien_id).maybeSingle() : {};
+    // `allSCI` n'est lue qu'à l'ouverture d'autres pages : la lettre a besoin de celle-ci.
+    return [l, b, b.data?.sci_id ? await db.from('sci').select('id, nom_sci, siret, adresse').eq('id', b.data.sci_id).maybeSingle() : {}];
   })();
-  const [[l, b], m, indices] = await Promise.all([
+  const [[l, b, s], m, indices] = await Promise.all([
     bail, db.from('loyers_mensuels').select('*').eq('locataire_id', locId), sfIndicesLoyer(relire)]);
   // Fermée ou rouverte ailleurs pendant la lecture : cette réponse n'est plus attendue.
   if (sfRev !== moi || !document.getElementById('modal-detail')?.classList.contains('open')) return;
-  const erreur = l.error || m.error || b.error;
+  const erreur = l.error || m.error || b.error || s.error;
   if (erreur || !l.data || !b.data) {
     showNotif(erreur ? 'Lecture impossible : ' + erreur.message : 'Rattachez d’abord ce locataire à un bien', true);
     sfReviserFermer();
     return;
   }
   const jour = sfAujourdhuiIso();
-  Object.assign(moi, { vue: 'saisie', loc: l.data, bien: b.data, lignes: m.data || [], indices, jour, demande: jour,
+  Object.assign(moi, { vue: 'saisie', loc: l.data, bien: b.data, sci: s.data || null, lignes: m.data || [], indices, jour, demande: jour,
     passoire: null, nonSoumis: null, ailleurs: null, enCours: false });
   sfReviserRendre();
 }
@@ -14007,6 +14011,269 @@ async function sfReviserAnnuler() {
   if (sfRev !== r || !await sfReviserEcrire(apres, rep.aChanger)) return;
   showNotif('Révision annulée');
   await sfReviserDemarrer(r.locId);
+}
+
+/* ── UN COURRIER : une seule source, deux formes ───────────────────────────────
+   { de, a, date, objet, corps, signature, pied, fichier } : `de` et `a`, des lignes d'adresse ;
+   `corps`, des paragraphes et des tableaux [[libellé, valeur], …]. Le texte se colle dans un
+   e-mail, le PDF se signe : les mêmes mots, écrits une seule fois. Rien ne quitte l'appareil. */
+function sfCourrierTexte(c) {
+  const corps = c.corps.map(p => Array.isArray(p) ? p.map(([l, v]) => `${l}\u00A0: ${v}`).join('\n') : p);
+  return [c.date, `Objet\u00A0: ${c.objet}`, ...corps, [c.signature, ...c.de.slice(1)].join('\n'), c.pied].join('\n\n').replace(/\u202F/g, '\u00A0');
+}
+
+/* La police du PDF, embarquée dans le fichier : celles qu'un PDF a d'office n'écrivent ni
+   « Nguyễn » ni « Łukasz ». Lue une fois, avec son empreinte ; jsPDF la veut en chaîne d'octets. */
+const SF_POLICE_PDF = { src: 'vendor/noto-sans-0.4.2/NotoSans_400Regular.ttf',
+  integrity: 'sha384-vGsL7WJCR/ohCuK3cVdWNI2hhL5CFlIIGTkIJfH2SzM29B+6MVXVDU72F6+T/AF5' };
+let sfPolicePromesse = null;
+function sfPolicePdf() {
+  if (!sfPolicePromesse) {
+    sfPolicePromesse = (async () => {
+      const r = await fetch(SF_POLICE_PDF.src, { integrity: SF_POLICE_PDF.integrity });
+      if (!r.ok) throw new Error('police illisible');
+      const o = new Uint8Array(await r.arrayBuffer());
+      let s = '';
+      for (let i = 0; i < o.length; i += 32768) s += String.fromCharCode.apply(null, o.subarray(i, i + 32768));
+      return s;
+    })().catch(e => { sfPolicePromesse = null; throw e; });
+  }
+  return sfPolicePromesse;
+}
+
+async function sfCourrierPdf(c) {
+  const [police] = await Promise.all([sfPolicePdf(), sfChargerBiblio('jspdf')]);
+  const d = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', compress: true, putOnlyUsedFonts: true });
+  d.addFileToVFS('NotoSans.ttf', police);
+  d.addFont('NotoSans.ttf', 'NotoSans', 'normal');
+  d.setFont('NotoSans', 'normal');
+  d.setProperties({ title: c.objet, creator: 'Stonefolio' });
+  d.setLanguage('fr-FR');
+  // ⚠️ Un caractère absent de la police s'imprimerait en carré vide : on le dit, on n'envoie pas ça.
+  const lettres = d.getFont().metadata, tout = [...c.de, ...c.a, c.date, c.objet, ...c.corps.flat(2), c.signature, c.pied].join('');
+  if ([...tout].some(x => !lettres.characterToGlyph(x.codePointAt(0)))) throw Object.assign(new Error('caractère absent'), { dit: 'Un caractère de cette lettre ne s’écrit pas en PDF : copiez plutôt le texte.' });
+
+  const X = 22, LARGE = 166, DROITE = 112, HAUT = 24, BAS = 270, PAS = 5.6;   // en millimètres
+  let y = HAUT;
+  const ecrire = (texte, x = X, large = LARGE, style = {}) => {
+    for (const ligne of d.splitTextToSize(texte, large)) {
+      if (y > BAS) { d.addPage(); y = HAUT; }
+      d.text(ligne, x, y, { ...style });
+      y += PAS;
+    }
+  };
+  d.setFontSize(10.5);
+  c.de.forEach(l => ecrire(l, X, 82));
+  y = Math.max(y + 6, 52);                       // le destinataire, à la place de la fenêtre d'une enveloppe
+  c.a.forEach(l => ecrire(l, DROITE, 76));
+  y += 8; ecrire(c.date, DROITE, 76);
+  y += 8; ecrire(`Objet\u00A0: ${c.objet}`);
+  y += 5;
+  for (const p of c.corps) {
+    if (!Array.isArray(p)) { ecrire(p); y += 3; continue; }
+    p.forEach(([libelle, valeur], i) => {
+      if (y > BAS) { d.addPage(); y = HAUT; }
+      // La dernière ligne porte le résultat : ses lettres sont cernées d'un trait, sans seconde police.
+      const style = i === p.length - 1 ? { renderingMode: 'fillThenStroke' } : {};
+      d.setDrawColor(0); d.setLineWidth(0.12);
+      d.text(valeur, X + LARGE, y, { align: 'right', ...style });
+      ecrire(libelle, X, LARGE - d.getTextWidth(valeur) - 8, style);
+      d.setDrawColor(200); d.setLineWidth(0.2);
+      d.line(X, y - 3.4, X + LARGE, y - 3.4);
+      y += 1.8;
+    });
+    y += 3;
+  }
+  y += 6;
+  if (y > BAS - 26) { d.addPage(); y = HAUT; }   // le nom et la place de signer ne se séparent pas
+  ecrire(c.signature, DROITE, 76);
+  d.setFontSize(8.5); d.setTextColor(95);
+  d.text(d.splitTextToSize(c.pied, LARGE), X, 284);
+  return d.output('blob');
+}
+
+// « 3 rue des Lilas, 59000 Lille » : la rue, puis la ville.
+const sfAdresseLignes = t => String(t || '').trim().replace(/\s*,?\s+(\d{5})\s+(?=\D[^,]*$)/, '\n$1\u00A0').split('\n').filter(Boolean);
+// L'adresse d'un logement, sa ville une seule fois.
+function sfAdresseLogement(bien) {
+  const rue = String(bien.adresse || ''), cp = String(bien.code_postal || '');
+  return [...sfAdresseLignes(rue), ...(cp && rue.includes(cp) ? [] : [[cp, bien.ville].filter(Boolean).join('\u00A0')])].filter(Boolean);
+}
+// « 20 juillet 2026 », « article 17-1 » : rien n'y passe à la ligne.
+const sfInsecable = t => t.replace(new RegExp(`(\\d|er) (?=(?:${MOIS_LONGS.join('|')})\\b)`, 'gi'), '$1\u00A0').replace(/(articles?) (?=\d)/g, '$1\u00A0');
+// « 123 456 789 », tiré du SIRET ou du SIREN saisi ; vide s'il n'en a pas la longueur.
+function sfSiren(siret) {
+  const n = String(siret || '').replace(/\D/g, '');
+  return n.length === 9 || n.length === 14 ? n.slice(0, 9).replace(/(\d{3})(?=\d)/g, '$1\u00A0') : '';
+}
+// Le nom d'un PDF remis, dossier banque compris : « 20261225_Revision_du_loyer_Exemple.pdf ».
+function sfNomPdf(jour, quoi, nom) {
+  return [jour.replace(/-/g, ''), quoi, nom].map(x => sfSansAccents(x).replace(/[^\p{L}\p{Nd}]+/gu, '_').replace(/^_+|_+$/g, '')).filter(Boolean).join('_').slice(0, 90) + '.pdf';
+}
+
+/* Au nom de qui écrire : le propriétaire, ou la SCI qui détient le bien. null : la fiche ne dit
+   pas comment il est détenu, et on ne le suppose pas. */
+function sfBailleur(bien, sci) {
+  if (bien.mode_detention === 'propre') return { sci: null, nom: sfProfilNom().complet, adresse: userPrefs?.adresse_bailleur || '' };
+  return bien.mode_detention === 'sci' && sci ? { sci, nom: sci.nom_sci || '', adresse: sci.adresse || '' } : null;
+}
+
+/* LA LETTRE DE RÉVISION, tirée de la dernière révision ENREGISTRÉE : on écrit au locataire ce qui
+   est en base. Nos mots, et ce que l'ANIL conseille d'y rappeler : le calcul et le loyer qui en
+   résulte. Elle ne dit que ce que les fiches savent : ni la date de signature, ni une pièce jointe.
+   ⚠️ Elle porte le jour de l'enregistrement. Une demande déjà faite un autre jour y est rappelée :
+   une lettre ne s'antidate pas. */
+function sfLettreRevision(loc, bien, bailleur) {
+  const r = loc.revisions[loc.revisions.length - 1], { avant, apres, zone, maj } = r.indice;
+  const jour = r.enregistree_le || r.demande, nous = !!bailleur.sci, deja = r.demande < jour, siren = nous ? sfSiren(bailleur.sci.siret) : '';
+  const moins = sfCts(r.loyer_apres) < sfCts(r.loyer_max), charges = parseFloat(r.charges) || 0, logement = sfAdresseLogement(bien);
+  const calcul = `${sfDeuxDecimales(r.loyer_avant)} × ${sfDeuxDecimales(apres.valeur)} ÷ ${sfDeuxDecimales(avant.valeur)}`;
+  const irl = i => [`IRL du ${sfTrimestreLong(i.trimestre)}${i.paru ? ` (Journal officiel du ${sfJourLong(i.paru)})` : ''}`, sfDeuxDecimales(i.valeur)];
+  const demande = deja ? `${nous ? 'nous vous avons demandé' : 'je vous ai demandé'} le ${sfJourLong(r.demande)}` : nous ? 'nous vous demandons' : 'je vous demande';
+  return {
+    de: [bailleur.nom, ...sfAdresseLignes(bailleur.adresse), ...(siren ? [`SIREN ${siren}`] : [])],
+    a: [sfReviserNom(loc), ...logement],
+    date: sfInsecable(`Le ${sfJourLong(jour)}`),
+    objet: 'révision annuelle du loyer',
+    corps: [
+      'Madame, Monsieur,',
+      `Vous louez depuis le ${sfJourLong(loc.date_entree)} le logement situé ${logement.join(', ')}. Votre bail prévoit une révision du loyer chaque année, d’après l’indice de référence des loyers (IRL) du ${sfTrimestreLong(apres.trimestre).slice(0, -5)}, publié par l’Insee${zone === 'corse' ? ' pour la Corse' : zone === 'outremer' ? ' pour l’outre-mer' : ''}.`,
+      `En application de cette clause et ${loc.type_bail === 'Meublé' ? 'des articles 17-1 et 25-9' : 'de l’article 17-1'} de la loi du 6 juillet 1989, ${demande} la révision prévue au ${sfJourLong(r.date_revision)}. En voici le calcul\u00A0:`,
+      [['Loyer avant révision, hors charges', sfsEurCts(r.loyer_avant)], irl(avant), irl(apres),
+        moins ? [`Loyer maximum (${calcul})`, sfsEurCts(r.loyer_max)] : ['Calcul', calcul],
+        [moins ? 'Loyer demandé, hors charges' : 'Nouveau loyer, hors charges', sfsEurCts(r.loyer_apres)]],
+      `Le nouveau loyer s’applique à partir du loyer dû en ${sfMoisLong(r.premier_mois)}.${charges > 0 ? ` Les charges restent à ${sfsEurCts(charges)} par mois\u00A0: vous aurez donc ${sfsEurCts(r.loyer_apres + charges)} à régler chaque mois.` : ''}`,
+      r.dpe?.classe ? `Ce logement est classé ${r.dpe.classe} par le diagnostic de performance énergétique (DPE) n°\u00A0${r.dpe.numero} du ${sfJourLong(r.dpe.date)}.`
+        : 'Ce logement n’est pas soumis au diagnostic de performance énergétique (DPE).',
+      nous ? 'Nous vous prions d’agréer, Madame, Monsieur, nos salutations distinguées.' : 'Je vous prie d’agréer, Madame, Monsieur, mes salutations distinguées.',
+    ].map(p => Array.isArray(p) ? p.map(ligne => ligne.map(sfInsecable)) : sfInsecable(p)),
+    signature: (nous ? ['Pour', /^sci\b/i.test(bailleur.nom) ? 'la' : '', bailleur.nom] : [bailleur.nom]).filter(Boolean).join(' '),
+    pied: sfInsecable(`Source des indices\u00A0: Insee${maj ? `, mise à jour du ${sfJourLong(maj)}` : ''}.`),
+    fichier: sfNomPdf(jour, 'Révision du loyer', loc.nom),
+  };
+}
+
+/* ── La fenêtre : les adresses une fois, puis la lettre telle qu'elle partira ── */
+function sfReviserLettre(modifier = false) {
+  const r = sfRev;
+  if (!r || r.enCours) return;
+  const b = sfBailleur(r.bien, r.sci), logement = r.bien.adresse || '';
+  r.vue = 'lettre';
+  r.adresses = b && (modifier || !b.adresse || !logement) ? { bailleur: b.adresse, logement } : null;
+  sfReviserRendre();
+}
+const sfReviserCourrier = () => sfLettreRevision(sfRev.loc, sfRev.bien, sfBailleur(sfRev.bien, sfRev.sci));
+
+function sfReviserVueLettre() {
+  const { loc, bien, sci, adresses, jour, enCours: attente } = sfRev, b = sfBailleur(bien, sci), off = attente ? 'disabled' : '';
+  const cadre = (corps, pied) => ({ titre: `Lettre à ${sfReviserNom(loc)}`, corps: `
+    <div class="bd-acq">
+     <div class="bd-acq__corps">${corps}</div>
+      <div class="bd-step-pied"><button class="sf-btn sf-btn--ghost" onclick="sfReviserFermer()" ${off}>Fermer</button>${pied}</div>
+    </div>` });
+
+  if (!b?.nom) {
+    const [t, x, lab, fait] = b && !b.sci ? ['Il manque votre nom', 'La lettre est écrite en votre nom : indiquez-le dans votre profil.', 'Compléter mon profil', `sfReviserFermer(); sfGoParam('compte')`]
+      : ['Au nom de qui est ce bien\u00A0?', 'La lettre est écrite par le propriétaire, ou par la SCI qui détient le bien. Indiquez-le dans sa fiche.', 'Modifier le bien', 'sfReviserBien()'];
+    return cadre(`
+      <div class="bd-acq__q">
+        <div class="bd-acq__qic">${sfAccIcon('doc', 20)}</div>
+        <div><p class="bd-acq__qt">${t}</p><p class="bd-acq__qx">${x}</p></div>
+      </div>`, `<button class="sf-btn sf-btn--primary" onclick="${fait}">${lab}</button>`);
+  }
+
+  if (adresses) {
+    const champ = (cle, libelle, exemple, apres = '') => `
+        <div class="sf-field${cle === 'logement' ? ' bd-acq__sous' : ''}">
+          <label class="sf-label" for="rv-ad-${cle}">${libelle}</label>
+          <input class="sf-input" id="rv-ad-${cle}" type="text" maxlength="300" autocomplete="off" value="${esc(adresses[cle])}" placeholder="${exemple}"
+                 oninput="sfRev.adresses.${cle} = this.value" aria-describedby="rv-ad-${cle}-err" ${off}>
+          <p class="sf-hint sf-hint--error" id="rv-ad-${cle}-err" hidden></p>${apres}
+        </div>`;
+    return cadre(`
+      <p class="bd-acq__intro">Ces deux adresses figurent sur la lettre. Stonefolio les garde pour vos prochains courriers.</p>
+      ${champ('bailleur', b.sci ? 'Siège social de la société, avec le code postal et la ville' : 'Votre adresse, avec le code postal et la ville', 'ex. 3 rue des Lilas, 59000 Lille')}
+      ${champ('logement', 'Adresse du logement, sans la ville', 'ex. 12 rue des Lilas, appartement 4', `<p class="bd-acq__note">${esc([bien.code_postal, bien.ville].filter(Boolean).join(' '))}</p>`)}`,
+      `<button class="sf-btn sf-btn--primary" id="rv-ad-ok" onclick="sfReviserAdresses()" ${off}>${attente ? 'Enregistrement…' : `${sfAccIcon('check', 16)} Voir la lettre`}</button>`);
+  }
+
+  const r = loc.revisions[loc.revisions.length - 1], src = SF_REVISION.sources, siren = b.sci && sfSiren(b.sci.siret);
+  const aussi = [
+    ...(r.dpe?.date > loc.date_entree ? ['Le DPE de ce logement est plus récent que le bail\u00A0: <strong>joignez-le</strong>.'] : []),
+    ...(r.demande === r.enregistree_le && jour > r.demande ? [`Elle porte la date du <strong>${sfJourLong(r.demande)}</strong>. Si vous ne l’avez pas envoyée ce jour-là, annulez la révision et refaites-la\u00A0: la hausse ne vaut qu’à partir de votre demande.`] : []),
+    ...(b.sci ? [`Le courrier d’une société doit aussi porter ${siren ? '' : 'son numéro SIREN et '}la mention <strong>RCS</strong>, suivie de la ville de son greffe\u00A0: ajoutez-${siren ? 'la' : 'les'} à la main.`] : []),
+  ];
+  return cadre(`
+      <p class="bd-acq__intro">Signez-la et gardez-en une copie. L’ANIL conseille un envoi <strong>en recommandé avec avis de réception</strong>.</p>
+      ${aussi.length ? sfReviserListe(aussi) : ''}
+      ${sfReviserSource(src.lettre, b.sci && src.societe)}
+      <div class="rv-lettre" id="rv-lettre" tabindex="0" role="region" aria-label="Texte de la lettre">${esc(sfCourrierTexte(sfReviserCourrier())).replace(/\d+-\d+/g, '<span class="rv-insecable">$&</span>')}</div>
+      <button type="button" class="sf-btn sf-btn--ghost sf-btn--sm rv-lien" onclick="sfReviserLettre(true)" ${off}>${sfAccIcon('crayon', 14)} Modifier les adresses</button>`, `
+        <button class="sf-btn sf-btn--secondary" id="rv-copier" onclick="sfReviserCopier()" ${off}>Copier le texte</button>
+        <button class="sf-btn sf-btn--primary" id="rv-pdf" onclick="sfReviserPdf()" ${off}>${attente ? 'Préparation…' : `${sfAccIcon('doc', 16)} Télécharger le PDF`}</button>`);
+}
+
+// Chaque adresse s'écrit là où elle vit : le compte ou la SCI, et la fiche du bien.
+async function sfReviserAdresses() {
+  const r = sfRev;
+  if (!r?.adresses || r.enCours) return;
+  const b = sfBailleur(r.bien, r.sci), [moi, logement] = [r.adresses.bailleur, r.adresses.logement].map(x => x.replace(/\s+/g, ' ').trim());
+  sfnErreur('rv-ad-bailleur', moi ? '' : 'Indiquez cette adresse.');
+  sfnErreur('rv-ad-logement', logement ? '' : 'Indiquez cette adresse.');
+  if (!moi || !logement) { document.getElementById(moi ? 'rv-ad-logement' : 'rv-ad-bailleur')?.focus(); return; }
+  r.enCours = true;
+  sfReviserRendre();
+  try {
+    const faits = await Promise.all([
+      moi === b.adresse ? null : b.sci ? db.from('sci').update({ adresse: moi }).eq('id', b.sci.id).select('id')
+        : db.from('user_preferences').update({ adresse_bailleur: moi }).eq('user_id', currentUser.id).select('user_id'),
+      logement === (r.bien.adresse || '') ? null : db.from('biens').update({ adresse: logement }).eq('id', r.bien.id).select('id')]);
+    const erreur = sfPremiereErreur(faits);
+    if (erreur) throw erreur;
+    // Une écriture refusée par les règles d'accès ne lève rien : elle ne rend aucune ligne.
+    if (faits.some(x => x && !x.data?.length)) throw new Error('la fiche n’a pas pu être modifiée');
+    if (b.sci) b.sci.adresse = moi; else userPrefs.adresse_bailleur = moi;
+    r.bien.adresse = logement;
+    const fiche = allBiens.find(x => x.id === r.bien.id);
+    if (fiche) fiche.adresse = logement;
+    if (currentPage === 'bien-detail') bdRefresh();
+    r.adresses = null;
+  } catch (e) {
+    showNotif('Adresses non enregistrées : ' + (e.message || 'réessayez'), true);
+  } finally {
+    r.enCours = false;
+    if (sfRev === r) sfReviserRendre();
+  }
+}
+
+async function sfReviserCopier() {
+  if (sfRev?.vue !== 'lettre' || sfRev.adresses) return;
+  try {
+    await navigator.clipboard.writeText(sfCourrierTexte(sfReviserCourrier()));
+    showNotif('Texte copié : collez-le dans votre e-mail');
+  } catch (e) {
+    // Un navigateur peut refuser : le texte se sélectionne, il ne reste qu'à le copier.
+    const el = document.getElementById('rv-lettre');
+    if (el) { el.focus(); window.getSelection().selectAllChildren(el); }
+    showNotif('Votre navigateur refuse la copie : le texte est sélectionné, copiez-le', true);
+  }
+}
+
+async function sfReviserPdf() {
+  const r = sfRev;
+  if (r?.vue !== 'lettre' || r.adresses || r.enCours) return;
+  const c = sfReviserCourrier();
+  r.enCours = true;
+  sfReviserRendre();
+  try {
+    sfTelechargerFichier(c.fichier, await sfCourrierPdf(c));
+    showNotif('Lettre téléchargée');
+  } catch (e) {
+    showNotif(e?.dit || 'Le PDF n’a pas pu être préparé. Réessayez, ou copiez le texte.', true);
+  } finally {
+    r.enCours = false;
+    if (sfRev === r) sfReviserRendre();
+  }
 }
 
 /* LE DÉPÔT EST RENDU — le dernier acte, celui qui referme le bail.

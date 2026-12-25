@@ -35,9 +35,13 @@ test('OFFICIEL — les deux réponses données, la fenêtre propose 606,91 € e
   assert.equal(p.pret, true);
   assert.equal(p.loyer, 606.91);
   assert.equal(app.sfLoyerConvenu(p.apres), 606.91);
-  assert.deepEqual(json(p.apres.revisions), [{ date_revision: '2026-07-20', demande: '2026-12-25', premier_mois: '2027-01', loyer_avant: 600, loyer_apres: 606.91, loyer_max: 606.91,
-    indice: { zone: 'metropole', avant: { trimestre: '2025-T2', valeur: 146.68, paru: null }, apres: { trimestre: '2026-T2', valeur: 148.37, paru: '2026-07-16' } },
+  assert.deepEqual(json(p.apres.revisions), [{ date_revision: '2026-07-20', demande: '2026-12-25', enregistree_le: '2026-12-25', premier_mois: '2027-01', loyer_avant: 600, loyer_apres: 606.91, loyer_max: 606.91, charges: 60,
+    indice: { zone: 'metropole', avant: { trimestre: '2025-T2', valeur: 146.68, paru: null }, apres: { trimestre: '2026-T2', valeur: 148.37, paru: '2026-07-16' }, maj: null },
     dpe: { classe: 'D', date: '2023-05-10', numero: '2359E1234567A' }, passoire: false }]);
+  // La lettre porte le jour de l'enregistrement, jamais celui d'une demande plus ancienne.
+  const tot = plan({ ...OUI, demande: '2026-09-09' }).apres.revisions[0];
+  assert.deepEqual([tot.demande, tot.enregistree_le], ['2026-09-09', '2026-12-25']);
+  assert.equal(plan(OUI, { charges_bail: null }).apres.revisions[0].charges, 0);
   // Une révision s'ajoute aux précédentes : le locataire a trois ans pour contester chacune.
   const une = { date_revision: '2025-07-01', premier_mois: '2025-07', loyer_avant: 590 };
   assert.deepEqual(json(plan(OUI, { revisions: [une] }).apres.revisions.map(r => r.date_revision)), ['2025-07-01', '2026-07-20']);
@@ -204,7 +208,7 @@ test('de la vraie réponse de l’Insee au loyer révisé : la fonction serveur 
     const rep = await servir(new Request('http://x/', { method: 'POST', headers: { Authorization: 'Bearer ' + jeton } }));
     const indices = app.sfIndicesValides(await rep.json());
     assert.equal(plan({ ...OUI, indices }).loyer, 606.91);
-    assert.deepEqual(json(plan({ ...OUI, indices }).apres.revisions[0].indice), { zone: 'metropole', avant: { trimestre: '2025-T2', valeur: 146.68, paru: '2025-07-13' }, apres: { trimestre: '2026-T2', valeur: 148.37, paru: '2026-07-12' } });
+    assert.deepEqual(json(plan({ ...OUI, indices }).apres.revisions[0].indice), { zone: 'metropole', avant: { trimestre: '2025-T2', valeur: 146.68, paru: '2025-07-13' }, apres: { trimestre: '2026-T2', valeur: 148.37, paru: '2026-07-12' }, maj: '2026-10-15' });
     assert.match(net(app.sfReviserVueSaisie(plan({ ...OUI, indices })).corps), /France métropolitaine\. Source : Insee, mise à jour du 15 octobre 2026\./);
     // Trois mille euros en Corse, à La Réunion : chacun son indice.
     for (const [code_postal, attendu] of [['20000', 3034.45], ['97400', 3034.49]]) assert.equal(plan({ ...OUI, indices }, { loyer_bail_hc: 3000 }, { code_postal }).loyer, attendu, code_postal);

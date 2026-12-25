@@ -66,9 +66,9 @@ export function jeu({ admin = false, piege = false } = {}) {
   ];
   const tables = {
     biens,
-    sci: [{ id: F.SCI_ID, nom_sci: 'SCI Exemple', siret: '12345678900019', adresse: '1 rue de l’Exemple, 75001 Paris',
+    sci: [{ ...u, id: F.SCI_ID, nom_sci: 'SCI Exemple', siret: '12345678900019', adresse: '1 rue de l’Exemple, 75001 Paris',
             capital_social: 1000, associes: [{ prenom: 'Alex', nom: 'Exemple', email: 'alex@exemple.fr', parts_pct: 100 }],
-            notes: 'SCI familiale', ...u }],
+            notes: 'SCI familiale' }],
     locataires: [{ ...F.LOCATAIRE, ...u, nom: 'Martin', prenom: 'Camille', email: 'camille@exemple.fr', telephone: '0600000000' },
       // Un bail qui peut se réviser (THO-12) : entré il y a dix-sept mois, clause et indice connus.
       { ...F.LOCATAIRE, ...u, id: 'loc-2', bien_id: F.T3_LYON.id, nom: 'Exemple', prenom: 'Sacha', email: 'sacha@exemple.fr', telephone: '0600000001',
@@ -106,8 +106,8 @@ export function jeu({ admin = false, piege = false } = {}) {
                { id: 'u2', user_id: 'u2', email: 'attente@exemple.fr', prenom: 'Sam', nom: 'Attente', role: 'user', status: 'pending' }],
   };
   return {
-    profil: { id: 'u1', status: 'active', role: admin ? 'admin' : 'user', prenom: 'Banc', nom: 'Essai' },
-    prefs: { notaire_pct: 7, duree_credit_ans: 20, assurance_mois: 33, seuil_rentabilite: 5, tmi: 30 },
+    profil: { id: 'u1', status: 'active', role: admin ? 'admin' : 'user', first_name: 'Banc', last_name: 'Essai' },
+    prefs: { user_id: 'u1', notaire_pct: 7, duree_credit_ans: 20, assurance_mois: 33, seuil_rentabilite: 5, tmi: 30, adresse_bailleur: null },
     tables: piege ? pieger(tables, '') : tables,
     indices: indices(),
   };

@@ -72,6 +72,18 @@ test('app.js ne charge ni script ni police d’un autre site', () => {
   assert.doesNotMatch(SRC, /fonts\.googleapis|fonts\.gstatic|cdnjs\.cloudflare|cdn\.jsdelivr|unpkg\.com/, 'appel à un CDN ou à Google Fonts');
 });
 
+/* v=125 — la police des courriers en PDF. Lue par `fetch`, elle échappe aux balises `script` :
+   son empreinte lui est donnée à la main, et c'est elle qui refuserait un fichier modifié. */
+test('la police des PDF vient d’ici, avec son empreinte, et seulement quand un PDF la demande', () => {
+  const [, src, integrite] = SRC.match(/const SF_POLICE_PDF = \{ src: '([^']+)',\s*integrity: '([^']+)' \}/) || [];
+  assert.match(src || '', /^vendor\//, 'témoin : la police est trouvée');
+  assert.equal(integrite, EMPREINTES[src], 'l’empreinte d’app.js diffère de vendor/empreintes.json');
+  assert.equal(integrite, empreinte(src), 'l’empreinte ne correspond pas au fichier — police refusée');
+  assert.match(SRC, /fetch\(SF_POLICE_PDF\.src, \{ integrity: SF_POLICE_PDF\.integrity \}\)/, 'lue sans vérifier son empreinte');
+  assert.ok(fs.existsSync(path.join(RACINE, path.dirname(src), 'LICENSE')), 'sa licence l’accompagne');
+  assert.ok(!INDEX.includes(src));
+});
+
 test('les bibliothèques lourdes ne se chargent plus à l’ouverture, mais quand un écran en a besoin', () => {
   for (const { nom, src } of biblios()) {
     assert.ok(!INDEX.includes(src), `${nom} est de nouveau chargée par index.html : ${src} pèse sur chaque ouverture`);
