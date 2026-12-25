@@ -61,7 +61,7 @@
   les tables, Storage, Auth (mot de passe + Google restreint aux comptes
   connus), Edge Functions (`admin-invite-user`, `admin-delete-user`,
   `news-proxy`, `taux-credit`, `photo-annonce`, déployée le 24/12 pour la v=115, et
-  `indice-loyer`, écrite et testée hors ligne pour la v=125) — sources dans `supabase/functions/`, seule
+  `indice-loyer`, déployée le 25/12 pour la v=125) — sources dans `supabase/functions/`, seule
   source de vérité, testées hors ligne par `test/fonctions-serveur.mjs`.
 - Le premier testeur extérieur est sur **iPad** : pas de survol, `title=`
   invisible, glisser-déposer au doigt.
@@ -77,7 +77,8 @@
    avertissements), puis contrôler la vraie page, ouverte depuis le 25/12 :
    `RACINE="$PWD" SORTIE=<dossier neuf> node scripts/construire.mjs`, et comparer
    chaque fichier à celui du site (`curl`, `cmp`). L'adresse Supabase du projet est ouverte depuis le 24/12 : une
-   fonction en service se contrôle (sans jeton : 401 ; clé publique seule : 403).
+   fonction en service se contrôle (sans jeton : 401 ; clé publique seule : 403 ; sa source, relue
+   par `get_edge_function`, identique au fichier).
 3. **`npm test` avant tout commit** (`node --test`, aucune dépendance).
 4. ⚠️ **Toute garde de régression se valide PAR MUTATION** : réintroduire
    l'ancien code et vérifier que le test TOMBE. Vérifier d'abord que la
@@ -339,8 +340,8 @@ transcription.
   touché.** Deux tables sans transaction : à la hausse le bail d'abord, à la baisse les loyers
   d'abord ; une coupure laisse des loyers trop bas, jamais trop hauts, et la fenêtre propose de
   finir. Renoncer, ou « déjà révisé ailleurs », se note (`sans_hausse`) et arrête le rappel.
-  ⚠️ Sans la fonction `indice-loyer`, la fenêtre dit que l'indice n'a pas pu être lu et ne calcule
-  rien : **elle se met en service avec la v=125, pas après.** **La lettre** se tire de la révision
+  ⚠️ Sans la fonction `indice-loyer` (en service depuis le 25/12), la fenêtre dit que l'indice n'a
+  pas pu être lu et ne calcule rien : lire ses journaux avant le code. **La lettre** se tire de la révision
   ENREGISTRÉE : un seul contenu, un texte à copier et un PDF à signer. Elle n'affirme que ce que
   les fiches savent ; elle ne s'antidate pas (elle porte le jour de l'enregistrement, et rappelle
   une demande plus ancienne) ; le bailleur ne se suppose pas. Les adresses se demandent une fois et
