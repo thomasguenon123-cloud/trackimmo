@@ -33,6 +33,10 @@ function fichiers(dossier) {
 
 const FOURNISSEURS = ['gmail', 'googlemail', 'outlook', 'hotmail', 'live', 'msn', 'yahoo', 'icloud',
   'me', 'aol', 'orange', 'wanadoo', 'free', 'sfr', 'neuf', 'laposte', 'bbox', 'gmx', 'proton', 'protonmail'];
+/* UNE SEULE EXCEPTION : la notice officielle annexée aux baux donne l'adresse d'une association
+   de locataires (CGL), chez un fournisseur personnel. Le texte se copie mot pour mot : elle est
+   admise dans CE fichier, et elle seule. */
+const OFFICIELLES = { 'docs/textes-officiels/notice-information.txt': [['cgl.nat', 'wanadoo.fr'].join('@')] };
 const ADRESSE = new RegExp(`[A-Za-z0-9._%+-]+@(?:${FOURNISSEURS.join('|')})\\.[a-z]{2,}`, 'gi');
 
 test('le détecteur reconnaît une adresse personnelle (canari)', () => {
@@ -48,9 +52,10 @@ test('aucune adresse de messagerie personnelle dans les fichiers publiés', () =
   const trouvees = [];
   for (const f of liste) {
     const texte = fs.readFileSync(f, 'utf8');
-    const m = texte.match(ADRESSE);
+    const admises = OFFICIELLES[path.relative(RACINE, f).split(path.sep).join('/')] || [];
+    const m = (texte.match(ADRESSE) || []).filter(x => !admises.includes(x));
     // L'adresse elle-même n'est jamais réécrite dans le message d'échec.
-    if (m) trouvees.push(`${path.relative(RACINE, f)} (${m.length})`);
+    if (m.length) trouvees.push(`${path.relative(RACINE, f)} (${m.length})`);
   }
   assert.deepEqual(trouvees, [], 'adresse personnelle publiée dans : ' + trouvees.join(', '));
 });

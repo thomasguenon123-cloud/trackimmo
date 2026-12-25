@@ -1,0 +1,32 @@
+Code civil, extraits : écrit et signature électroniques, nombre d’originaux, absence d’état des lieux, époux et partenaires, caution
+Texte officiel, base LEGI de la DILA (archive du 08/11/2026, modifications suivies jusqu’au 24/12/2026). Lu le 25/12/2026.
+
+===== Article 1174 · en vigueur depuis le 01/10/2016 · LEGIARTI000032041178 =====
+Lorsqu'un écrit est exigé pour la validité d'un contrat, il peut être établi et conservé sous forme électronique dans les conditions prévues aux articles 1366 et 1367 et, lorsqu'un acte authentique est requis, au deuxième alinéa de l'article 1369.
+Lorsqu'est exigée une mention écrite de la main même de celui qui s'oblige, ce dernier peut l'apposer sous forme électronique si les conditions de cette apposition sont de nature à garantir qu'elle ne peut être effectuée que par lui-même.
+
+===== Article 1366 · en vigueur depuis le 01/10/2016 · LEGIARTI000032042461 =====
+L'écrit électronique a la même force probante que l'écrit sur support papier, sous réserve que puisse être dûment identifiée la personne dont il émane et qu'il soit établi et conservé dans des conditions de nature à en garantir l'intégrité.
+
+===== Article 1367 · en vigueur depuis le 01/10/2016 · LEGIARTI000032042456 =====
+La signature nécessaire à la perfection d'un acte juridique identifie son auteur. Elle manifeste son consentement aux obligations qui découlent de cet acte. Quand elle est apposée par un officier public, elle confère l'authenticité à l'acte.
+Lorsqu'elle est électronique, elle consiste en l'usage d'un procédé fiable d'identification garantissant son lien avec l'acte auquel elle s'attache. La fiabilité de ce procédé est présumée, jusqu'à preuve contraire, lorsque la signature électronique est créée, l'identité du signataire assurée et l'intégrité de l'acte garantie, dans des conditions fixées par décret en Conseil d'Etat.
+
+===== Article 1375 · en vigueur depuis le 01/10/2016 · LEGIARTI000032042416 =====
+L'acte sous signature privée qui constate un contrat synallagmatique ne fait preuve que s'il a été fait en autant d'originaux qu'il y a de parties ayant un intérêt distinct, à moins que les parties ne soient convenues de remettre à un tiers l'unique exemplaire dressé.
+Chaque original doit mentionner le nombre des originaux qui en ont été faits.
+Celui qui a exécuté le contrat, même partiellement, ne peut opposer le défaut de la pluralité d'originaux ou de la mention de leur nombre.
+L'exigence d'une pluralité d'originaux est réputée satisfaite pour les contrats sous forme électronique lorsque l'acte est établi et conservé conformément aux articles 1366 et 1367, et que le procédé permet à chaque partie de disposer d'un exemplaire sur support durable ou d'y avoir accès.
+
+===== Article 1731 · en vigueur depuis le 21/03/1804 · LEGIARTI000006442883 =====
+S'il n'a pas été fait d'état des lieux, le preneur est présumé les avoir reçus en bon état de réparations locatives, et doit les rendre tels, sauf la preuve contraire.
+
+===== Article 1751 · en vigueur depuis le 27/03/2014 · LEGIARTI000028806626 =====
+Le droit au bail du local, sans caractère professionnel ou commercial, qui sert effectivement à l'habitation de deux époux, quel que soit leur régime matrimonial et nonobstant toute convention contraire et même si le bail a été conclu avant le mariage, ou de deux partenaires liés par un pacte civil de solidarité, dès lors que les partenaires en font la demande conjointement, est réputé appartenir à l'un et à l'autre des époux ou partenaires liés par un pacte civil de solidarité.
+En cas de divorce ou de séparation de corps, ce droit pourra être attribué, en considération des intérêts sociaux et familiaux en cause, par la juridiction saisie de la demande en divorce ou en séparation de corps, à l'un des époux, sous réserve des droits à récompense ou à indemnité au profit de l'autre époux.
+En cas de décès d'un des époux ou d'un des partenaires liés par un pacte civil de solidarité, le conjoint ou le partenaire lié par un pacte civil de solidarité survivant cotitulaire du bail dispose d'un droit exclusif sur celui-ci sauf s'il y renonce expressément.
+
+===== Article 2297 · en vigueur depuis le 01/01/2022 · LEGIARTI000044071230 =====
+A peine de nullité de son engagement, la caution personne physique appose elle-même la mention qu'elle s'engage en qualité de caution à payer au créancier ce que lui doit le débiteur en cas de défaillance de celui-ci, dans la limite d'un montant en principal et accessoires exprimé en toutes lettres et en chiffres. En cas de différence, le cautionnement vaut pour la somme écrite en toutes lettres.
+Si la caution est privée des bénéfices de discussion ou de division, elle reconnaît dans cette mention ne pouvoir exiger du créancier qu'il poursuive d'abord le débiteur ou qu'il divise ses poursuites entre les cautions. A défaut, elle conserve le droit de se prévaloir de ces bénéfices.
+La personne physique qui donne mandat à autrui de se porter caution doit respecter les dispositions du présent article.
