@@ -2713,6 +2713,8 @@ body:has(.sfn-barre) .sf-topnav__tests{ bottom:calc(84px + env(safe-area-inset-b
   font-family:var(--sf-font-num); word-spacing:var(--sf-num-espace); font-variant-numeric:tabular-nums; }
 .rv-dl > div:last-child dd{ font-weight:var(--sf-weight-semibold); }
 .bd-acq__s > .sf-source{ margin-top:var(--sf-space-4); }
+/* Une action secondaire, seule sur sa ligne : son texte s'aligne sur celui de la fenêtre. */
+.rv-lien{ margin-left:calc(-1 * var(--sf-space-5)); }
 
 /* Un choix se lit comme un choix : deux ou trois cartes de même poids, et
    celle qui est retenue le montre — bordure, fond, et non la seule couleur. */

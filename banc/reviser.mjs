@@ -42,7 +42,20 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
   try {
     await p.goto(s.url + '/index.html');
     await p.waitForFunction(() => typeof currentUser !== 'undefined' && currentUser && allLocataires.length > 1, null, { timeout: 20000 });
+    // L'accueil la signale et y mène. L'échéancier dit le dernier jour quand il approche.
+    const aTraiter = p.locator('.sf-alert', { hasText: '1 loyer peut être révisé' });
+    attendre(/Sacha Exemple : la hausse se demande jusqu’au 19 juillet 2027/.test((await aTraiter.innerText()).replace(/[\u00A0\u202F]/g, ' ')), 'l’accueil ne dit pas qui, ni jusqu’à quand : ' + await aTraiter.innerText());
+    await aTraiter.scrollIntoViewIfNeeded(); await photo('accueil');
+    await aTraiter.getByRole('button', { name: 'Réviser' }).click();
+    await p.waitForSelector('#rv-passoire-non');
+    await bouton('Annuler').click();
     await p.evaluate(() => navigate('locataires'));
+    await p.waitForSelector('.mfx-loccard');
+    await p.evaluate(() => { allLocataires.find(l => l.id === 'loc-2').date_entree = '2025-02-10'; renderMfLocataires(document.getElementById('mf-content')); });
+    const echeance = p.locator('.mfp-jour--revision');
+    attendre(await echeance.count() === 1 && /Dernier jour pour réviser le loyer — Sacha Exemple/.test(await echeance.innerText()), 'l’échéancier ne dit pas le dernier jour');
+    if (await echeance.count()) { await echeance.scrollIntoViewIfNeeded(); await photo('echeancier'); attendre(await echeance.getByRole('button', { name: 'Réviser' }).isVisible(), 'l’échéancier ne mène pas à la révision'); }
+    await p.evaluate(() => { allLocataires.find(l => l.id === 'loc-2').date_entree = '2025-07-20'; renderMfLocataires(document.getElementById('mf-content')); });
     attendre(/Révision possible · jusqu’au 19 juillet 2027/.test(await carte.innerText()), 'la carte ne dit pas que la révision est possible : ' + (await carte.innerText()).replace(/\s+/g, ' '));
 
     // Rien ne s'affiche ni ne s'enregistre avant les deux réponses.
