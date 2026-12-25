@@ -1,0 +1,25 @@
+Code de la construction et de l’habitation, extraits : aide au logement versée au bailleur, quittance d’un logement conventionné
+Texte officiel, base LEGI de la DILA (archive du 08/11/2026, modifications suivies jusqu’au 24/12/2026). Lu le 25/12/2026.
+
+===== Article L832-1 · en vigueur depuis le 01/09/2019 · LEGIARTI000038814876 =====
+L'aide personnalisée au logement est versée :
+1° En cas de location, au bailleur du logement ;
+2° En cas d'accession à la propriété, à l'établissement habilité à cette fin ;
+3° En cas de résidence dans un logement-foyer, au gestionnaire de l'établissement.
+En cas de mandat de gérance de logements, l'aide peut être versée au mandataire.
+Dans des cas fixés par voie réglementaire, elle peut être versée au locataire ou au propriétaire du logement.
+
+===== Article L832-2 · en vigueur depuis le 01/09/2019 · LEGIARTI000038814874 =====
+Lorsque l'aide personnalisée au logement est versée au bailleur ou à l'établissement habilité à cette fin, elle est déduite, par les soins de celui qui reçoit le versement, du montant du loyer et des dépenses accessoires de logement ou de celui des charges de remboursement.
+Cette déduction doit être portée à la connaissance du bénéficiaire, locataire ou propriétaire du logement.
+La part de l'aide qui excède le montant du loyer et des charges récupérables est versée à l'allocataire.
+
+===== Article L842-1 · en vigueur depuis le 01/09/2019 · LEGIARTI000038814852 =====
+L'allocation de logement est versée, sur leur demande, au prêteur ou au bailleur.
+Le prêteur ou le bailleur déduit l'allocation du montant du loyer et des dépenses accessoires de logement ou de celui des charges de remboursement. Il porte cette déduction à la connaissance de l'allocataire. Il verse, le cas échéant, à l'allocataire la part de l'allocation de logement qui excède le montant du loyer et des charges récupérables.
+L'allocation ne peut être versée au bailleur que si le logement répond aux exigences prévues aux articles L. 822-9 et L. 822-10.
+En cas de mandat de gérance de logements, l'allocation de logement peut être versée au mandataire.
+
+===== Article D321-28 · en vigueur depuis le 02/04/2022 · LEGIARTI000045459267 =====
+Le bailleur précise sur la quittance le montant du loyer principal dû, des loyers accessoires s'il y a lieu, des charges locatives et le cas échéant le montant de l'aide personnalisée au logement, lorsque celle-ci est versée directement au bailleur conformément au 1° de l'article L. 832-1. En application de l'article L. 832-2, pour chaque appel de loyer, le bailleur déduit s'il y a lieu du montant du loyer le montant de l'aide personnalisée au logement qu'il perçoit pour le compte du locataire.
+La quittance doit comporter le montant du loyer maximal du logement.

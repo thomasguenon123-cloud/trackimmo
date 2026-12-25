@@ -13,6 +13,8 @@ mémoire. Ces fichiers ne sont pas publiés avec le site.
 | `mobilier-logement-meuble.txt` | Liste des éléments de mobilier d’un logement meublé (décret n° 2015-981 du 31 juillet 2015) | `LEGIARTI000030972577`, `LEGIARTI000030972578` | `f0062f0a6732377d` |
 | `loi-1989-extraits.txt` | Loi n° 89-462 du 6 juillet 1989 tendant à améliorer les rapports locatifs, extraits utiles aux documents du bail | 37 articles, identifiants dans le fichier | `73ae41b8ef978d15` |
 | `code-civil-extraits.txt` | Code civil, extraits : écrit et signature électroniques, nombre d’originaux, absence d’état des lieux, époux et partenaires, caution | 7 articles, identifiants dans le fichier | `4d26503d782fec2c` |
+| `code-construction-habitation-extraits.txt` | Code de la construction et de l’habitation, extraits : aide au logement versée au bailleur, quittance d’un logement conventionné | 4 articles, identifiants dans le fichier | `d6583596336cb2a4` |
+| `code-commerce-extraits.txt` | Code de commerce, article R123-237 : ce que doivent porter les courriers et récépissés d’une société immatriculée | `LEGIARTI000045710304` | `4768b7ac9f0a7af9` |
 
 ## Provenance
 
@@ -25,6 +27,10 @@ mémoire. Ces fichiers ne sont pas publiés avec le site.
 - **Recoupement** : service-public (fiches F920 et F2066, vérifiées le 1er octobre 2026) renvoie
   aux deux mêmes identifiants de contrat type ; l'ANIL (analyse n° 2015-11, à jour au
   23 octobre 2026) en décrit le même contenu.
+- **Aide au logement** (25/12/2026) : l’ANIL (analyse de 2007 sur l’allocation de logement en tiers
+  payant) dit comme les articles L832-2 et L842-1 que le bailleur déduit l’aide et doit porter cette
+  déduction à la connaissance du locataire. Le loyer maximal sur la quittance d’un logement
+  conventionné est aussi dans les conventions types (annexes à l’article D321-23).
 - **Fidélité** : les fichiers comparés mot à mot à la source par deux méthodes différentes.
 
 ## À savoir

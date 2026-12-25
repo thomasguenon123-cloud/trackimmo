@@ -17,7 +17,7 @@ const LISEZMOI = fs.readFileSync(path.join(DOSSIER, 'LISEZMOI.md'), 'utf8');
 const LIGNES = [...LISEZMOI.matchAll(/^\| `([\w-]+\.txt)` \|.*\| `([0-9a-f]{16})` \|\r?$/gm)].map(m => [m[1], m[2]]);
 
 test('chaque texte officiel est resté tel qu’il a été copié', () => {
-  assert.ok(LIGNES.length >= 7, `témoin : ${LIGNES.length} textes décrits`);
+  assert.ok(LIGNES.length >= 9, `témoin : ${LIGNES.length} textes décrits`);
   assert.deepEqual(fs.readdirSync(DOSSIER).filter(f => f.endsWith('.txt')).sort(), LIGNES.map(l => l[0]).sort(),
     'un texte sans provenance, ou une provenance sans texte');
   for (const [nom, attendue] of LIGNES) {
