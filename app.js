@@ -107,9 +107,10 @@ const TI_STORAGE = {
   },
   // `cacheControl` (v=105) : '0' pour un document sensible — ni le CDN ni le
   // navigateur n'ont à en garder une copie.
-  async upload(bucket, recordId, fileOrBlob, originalName, { cacheControl = '3600' } = {}) {
+  // `chemin` (v=126) : choisi d'avance, quand la ligne qui le désigne s'écrit avant le fichier.
+  async upload(bucket, recordId, fileOrBlob, originalName, { cacheControl = '3600', chemin = null } = {}) {
     const name = originalName || fileOrBlob.name || 'file';
-    const path = this._buildPath(recordId, name);
+    const path = chemin || this._buildPath(recordId, name);
     const { error } = await db.storage.from(bucket).upload(path, fileOrBlob, {
       cacheControl, upsert: false, contentType: fileOrBlob.type || undefined,
     });
@@ -990,7 +991,7 @@ function sfTelechargerFichier(nom, blob) {
    pas une donnée du compte. */
 const SF_EXPORT_TABLES = ['biens', 'loyers_mensuels', 'charges_reelles', 'locataires', 'visites', 'actions',
   'simulations_credit', 'dossiers_bancaires', 'sci', 'sci_contacts', 'sci_documents', 'sci_echeances',
-  'contacts', 'bilans_comptables', 'user_preferences'];
+  'contacts', 'bilans_comptables', 'user_preferences', 'documents_bail'];
 const SF_EXPORT_PROFIL = 'first_name, last_name, phone, created_at';
 let sfExportEnCours = false;
 
@@ -6628,10 +6629,14 @@ async function sfLocatairesDe(ids) {
 // Supprime ces locataires et leurs documents, sur ce compte seulement.
 async function sfSupprimerLocataires(locs) {
   if(!locs.length) return null;
+  const ids = locs.map(l => l.id);
+  // v=126 : les fichiers lus avant, effacés après les lignes — ceux des quittances compris.
+  const { chemins, error: lecture } = await sfDocFichiers(ids);
+  if(lecture) return lecture;
   const paths = locs.flatMap(l => Array.isArray(l.documents) ? l.documents.map(d => d.storage_path) : []).filter(Boolean);
-  if(paths.length) await TI_STORAGE.remove('locataires-documents', paths);
   const { error } = await db.from('locataires').delete()
-    .eq('user_id', currentUser.id).in('id', locs.map(l => l.id));
+    .eq('user_id', currentUser.id).in('id', ids);
+  if(!error) await TI_STORAGE.remove(SF_DOC_BUCKET, [...paths, ...chemins]);
   return error || null;
 }
 
@@ -11715,7 +11720,8 @@ function mfOpenEncaissementPopup(event, bienId, mois, annee) {
   const totalDu = montantDu + chargesDuesAff;
   const statutActuel = l?.statut || 'En attente';
   const today = sfAujourdhuiIso();
-  const dateEnc = l?.date_encaissement || today;
+  // Déjà payé sans date connue : on ne propose pas celle du jour, une quittance la recopierait.
+  const dateEnc = l?.date_encaissement || (l && sfLigneEncaissee(l) ? '' : today);
   const montantEnc = l?.montant_encaisse != null ? l.montant_encaisse : montantDu;
   /* Pré-rempli avec ce qui est DÛ, jamais avec un zéro : le cas courant est
      que le locataire a tout réglé. NULL sur une ligne d'avant veut dire
@@ -11794,6 +11800,7 @@ function mfOpenEncaissementPopup(event, bienId, mois, annee) {
         <textarea id="enc-notes" rows="2">${esc(notesActuel || '')}</textarea>
       </div>
       <div class="mfx-popup__a">
+        ${l?.locataire_id && l.locataire_id === loc?.id && sfLigneEncaissee(l) && !sfQuitOuverte() ? `<button class="sf-btn sf-btn--ghost sf-btn--sm mfx-popup__q" onclick="mfCloseEncaissementPopup();sfQuitDemarrer('${loc.id}', { cle: '${annee}-${String(mois).padStart(2, '0')}' })">${sfAccIcon('doc', 14)} Quittance</button>` : ''}
         <button class="sf-btn sf-btn--ghost sf-btn--sm" onclick="mfCloseEncaissementPopup()">Annuler</button>
         <button class="sf-btn sf-btn--primary sf-btn--sm" onclick="mfPopupConfirm()">Confirmer</button>
       </div>
@@ -11939,9 +11946,12 @@ async function mfPopupConfirm() {
     }
     showNotif('Encaissement enregistré');
     mfCloseEncaissementPopup();
+    // `mf-content` est aussi le conteneur de la page Locataires.
     const c = document.getElementById('mf-content');
-    if(c) renderMfSuivi(c);
+    if(c && currentPage === 'locataires') renderMfLocataires(c);
+    else if(c) renderMfSuivi(c);
     mfMajBadges();
+    if(sfQuitOuverte()) sfQuitDemarrer(sfQuit.locId, { cle: `${annee}-${String(mois).padStart(2, '0')}` });
   } catch(e) {
     showNotif('Erreur : ' + e.message, true);
   }
@@ -12539,6 +12549,10 @@ function mfCarteLocataire(l) {
   // La révision du loyer : la date quand elle est ouverte, et la fenêtre tant que ce bail peut se réviser.
   const revisable = bien && sfBiensV120() && sfDpeConcerne(bien) && (!l.type_bail || SF_REVISION.baux.includes(l.type_bail));
   const rev = revisable ? sfRevisionOuverte(l, bien) : null, paie = sfLoyerBail(l) + (parseFloat(l.charges_bail) || 0);
+  // Parti ou non : la quittance d'un loyer payé reste due à qui la demande.
+  const quittances = `<button class="sf-btn sf-btn--ghost sf-btn--sm" onclick="event.stopPropagation();sfQuitDemarrer('${l.id}')">
+            ${sfAccIcon('doc', 14)} Quittances
+          </button>`;
 
   return `
     <article class="mfx-loccard${dus > 0 ? ' est-en-retard' : ''}"
@@ -12579,7 +12593,8 @@ function mfCarteLocataire(l) {
             statut dans un formulaire, qui posait une date sans dire laquelle.
             `event.stopPropagation()` : la carte entière ouvre déjà la fiche. */''}
       ${l.statut === 'Actif' ? `
-        <div class="mfx-loccard__pied${revisable ? ' mfx-loccard__pied--deux' : ''}">
+        <div class="mfx-loccard__pied mfx-loccard__pied--deux">
+          ${quittances}
           ${revisable ? `<button class="sf-btn sf-btn--${rev ? 'secondary' : 'ghost'} sf-btn--sm" onclick="event.stopPropagation();sfReviserDemarrer('${l.id}')">
             ${sfAccIcon('graph', 14)} Réviser le loyer
           </button>` : ''}
@@ -12593,14 +12608,16 @@ function mfCarteLocataire(l) {
             porte donc le bouton plein ; la seconde reste discrète. */''}
       ${/* Une sortie enregistrée sans état des lieux se corrige : c'est ce
             constat qui décide d'un ou deux mois pour rendre le dépôt. */''}
-      ${l.statut === 'Sorti' && l.date_sortie ? `
-        <div class="mfx-loccard__pied">
+      ${l.statut === 'Sorti' ? `
+        <div class="mfx-loccard__pied mfx-loccard__pied--deux">
+          ${quittances}${l.date_sortie ? `
           <button class="sf-btn sf-btn--ghost sf-btn--sm" onclick="event.stopPropagation();sfSortieDemarrer('${l.id}')">
             ${sfAccIcon('balance', 14)} ${l.edl_sortie_conforme == null ? "Constater l'état des lieux" : 'Corriger la sortie'}
-          </button>
+          </button>` : ''}
         </div>` : ''}
       ${l.statut === 'Préavis' ? `
         <div class="mfx-loccard__pied mfx-loccard__pied--deux">
+          ${quittances}
           <button class="sf-btn sf-btn--secondary sf-btn--sm" onclick="event.stopPropagation();sfSortieDemarrer('${l.id}')">
             ${sfAccIcon('check', 14)} Le locataire est parti
           </button>
@@ -13446,7 +13463,7 @@ async function sfCongeRevoquer(locId) {
    · Ce que Stonefolio ne peut pas savoir se demande AVANT d'afficher un montant : le logement
      classé F ou G pendant ce bail, une révision déjà faite ailleurs. */
 let sfRev = null;        // le brouillon ; null : la fenêtre est fermée
-let sfRevRetour = null;  // { locId, bienId } : la fiche partie se faire compléter, pour revenir
+let sfRevRetour = null;  // { locId, bienId, vers } : la fiche partie se faire compléter, et la fenêtre à rouvrir
 
 /* L'indice de référence des loyers, lu par la fonction serveur `indice-loyer` (Insee). Une
    donnée venue du réseau : on n'en garde que des trimestres au bon format, des valeurs
@@ -13810,14 +13827,12 @@ function sfReviserVueSucces() {
 
 /* Redessiner garde le champ qu'on remplit (`garde`), l'endroit où l'on lit, et le bouton
    qu'on vient de presser. */
-function sfReviserRendre(garde = null) {
-  const r = sfRev, zone = document.getElementById('detail-content');
-  if (!r || !zone) return;
-  const p = r.vue === 'saisie' ? sfReviserPlan() : null;
-  const { titre, corps } = r.vue === 'lecture' ? { titre: 'Réviser le loyer', corps: `<div class="bd-acq"><div class="loading"><div class="spinner"></div>Lecture du bail et de l’indice…</div>
-      <div class="bd-step-pied"><button class="sf-btn sf-btn--ghost" onclick="sfReviserFermer()">Fermer</button></div></div>` }
-    : r.vue === 'succes' ? sfReviserVueSucces() : r.vue === 'lettre' ? sfReviserVueLettre() : p.refus ? sfReviserVueRefus(p) : sfReviserVueSaisie(p);
-  const ici = garde ? null : document.activeElement?.id, haut = zone.querySelector('.bd-acq__corps')?.scrollTop || 0;
+function sfFenetreBail({ titre, corps }, { garde = null, verrou = false, vue = null } = {}) {
+  const zone = document.getElementById('detail-content');
+  if (!zone) return;
+  // Une autre vue se lit depuis son début.
+  const ici = garde ? null : document.activeElement?.id, haut = vue === (zone.dataset.vue || null) ? zone.querySelector('.bd-acq__corps')?.scrollTop || 0 : 0;
+  if (vue) zone.dataset.vue = vue; else delete zone.dataset.vue;
   document.getElementById('detail-titre').textContent = titre;
   sfRedessinerAutour(zone, corps, garde);
   if (!garde) {
@@ -13826,8 +13841,22 @@ function sfReviserRendre(garde = null) {
     if (ici && zone.contains(document.getElementById(ici))) document.getElementById(ici).focus({ preventScroll: true });
   }
   document.getElementById('modal-detail').classList.add('modal-overlay--acq');
+  bdAcqVerrouiller(verrou);
+}
+function sfFenetreBailFermer() {
+  bdAcqVerrouiller(false);
+  document.getElementById('modal-detail')?.classList.remove('modal-overlay--acq');
+  closeModal('modal-detail');
+}
+function sfReviserRendre(garde = null) {
+  const r = sfRev;
+  if (!r) return;
+  const p = r.vue === 'saisie' ? sfReviserPlan() : null;
+  const vue = r.vue === 'lecture' ? { titre: 'Réviser le loyer', corps: `<div class="bd-acq"><div class="loading"><div class="spinner"></div>Lecture du bail et de l’indice…</div>
+      <div class="bd-step-pied"><button class="sf-btn sf-btn--ghost" onclick="sfReviserFermer()">Fermer</button></div></div>` }
+    : r.vue === 'succes' ? sfReviserVueSucces() : r.vue === 'lettre' ? sfReviserVueLettre() : p.refus ? sfReviserVueRefus(p) : sfReviserVueSaisie(p);
   // Un refus ou un succès se ferment comme on veut. Ailleurs, le pied : lui seul oublie le brouillon.
-  bdAcqVerrouiller(r.vue === 'lecture' || r.enCours || (!!p && !p.refus));
+  sfFenetreBail(vue, { garde, verrou: r.vue === 'lecture' || r.enCours || (!!p && !p.refus) });
 }
 
 // ── Ouvrir, répondre, saisir : rien ne s'écrit ───────────────────────────────
@@ -13839,7 +13868,7 @@ async function sfReviserDemarrer(locId, relire = false) {
     const l = await db.from('locataires').select('*').eq('id', locId).maybeSingle();
     const b = l.data?.bien_id ? await db.from('biens').select('*').eq('id', l.data.bien_id).maybeSingle() : {};
     // `allSCI` n'est lue qu'à l'ouverture d'autres pages : la lettre a besoin de celle-ci.
-    return [l, b, b.data?.sci_id ? await db.from('sci').select('id, nom_sci, siret, adresse').eq('id', b.data.sci_id).maybeSingle() : {}];
+    return [l, b, b.data?.sci_id ? await db.from('sci').select(SF_SCI_COURRIER).eq('id', b.data.sci_id).maybeSingle() : {}];
   })();
   const [[l, b, s], m, indices] = await Promise.all([
     bail, db.from('loyers_mensuels').select('*').eq('locataire_id', locId), sfIndicesLoyer(relire)]);
@@ -13880,9 +13909,7 @@ function sfReviserLoyer(champ, quitte = false) {
 }
 
 function sfReviserFermer() {
-  bdAcqVerrouiller(false);
-  document.getElementById('modal-detail')?.classList.remove('modal-overlay--acq');
-  closeModal('modal-detail');
+  sfFenetreBailFermer();
   sfRev = null;
 }
 
@@ -13909,7 +13936,7 @@ function sfReviserBien(versDpe = false) {
 function sfReviserRevenir(cle, id) {
   const r = sfRevRetour;
   sfRevRetour = null;
-  if (r && id && r[cle] === id) sfReviserDemarrer(r.locId);
+  if (r && id && r[cle] === id) (r.vers || sfReviserDemarrer)(r.locId);
 }
 
 /* ── L'ÉCRITURE, pour réviser comme pour annuler. Deux tables, sans transaction depuis le
@@ -14012,13 +14039,24 @@ async function sfReviserAnnuler() {
   await sfReviserDemarrer(r.locId);
 }
 
-/* ── UN COURRIER : une seule source, deux formes ───────────────────────────────
-   { de, a, date, objet, corps, signature, pied, fichier } : `de` et `a`, des lignes d'adresse ;
+/* ── UN COURRIER : une seule source, trois formes ──────────────────────────────
+   { de, a, date, objet ou titre, corps, signature, pied, fichier } : `de` et `a`, des lignes d'adresse ;
    `corps`, des paragraphes et des tableaux [[libellé, valeur], …]. Le texte se colle dans un
-   e-mail, le PDF se signe : les mêmes mots, écrits une seule fois. Rien ne quitte l'appareil. */
+   e-mail, le PDF se signe, l'aperçu se relit : les mêmes mots, écrits une seule fois. Rien ne quitte
+   l'appareil. */
 function sfCourrierTexte(c) {
   const corps = c.corps.map(p => Array.isArray(p) ? p.map(([l, v]) => `${l}\u00A0: ${v}`).join('\n') : p);
   return [c.date, `Objet\u00A0: ${c.objet}`, ...corps, [c.signature, ...c.de.slice(1)].join('\n'), c.pied].join('\n\n').replace(/\u202F/g, '\u00A0');
+}
+
+function sfCourrierHtml(c) {
+  const lignes = l => l.map(esc).join('<br>');
+  return `<div class="qt-doc" id="qt-doc" tabindex="0" role="region" aria-label="Aperçu du document">
+          <p>${lignes(c.de)}</p><p class="qt-doc__d">${lignes(c.a)}</p><p class="qt-doc__d">${esc(c.date)}</p>
+          <p class="qt-doc__t">${esc(c.titre || `Objet\u00A0: ${c.objet}`)}</p>
+          ${c.corps.map(p => Array.isArray(p) ? `<dl class="rv-dl">${p.map(([l, v]) => `<div><dt>${esc(l)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : `<p>${esc(p)}</p>`).join('')}
+          <p class="qt-doc__d qt-doc__s">${esc(c.signature)}</p><p class="qt-doc__p">${esc(c.pied)}</p>
+        </div>`;
 }
 
 /* La police du PDF, embarquée dans le fichier : celles qu'un PDF a d'office n'écrivent ni
@@ -14046,11 +14084,12 @@ async function sfCourrierPdf(c) {
   d.addFileToVFS('NotoSans.ttf', police);
   d.addFont('NotoSans.ttf', 'NotoSans', 'normal');
   d.setFont('NotoSans', 'normal');
-  d.setProperties({ title: c.objet, creator: 'Stonefolio' });
+  const intitule = c.titre || `Objet\u00A0: ${c.objet}`;
+  d.setProperties({ title: c.titre || c.objet, creator: 'Stonefolio' });
   d.setLanguage('fr-FR');
   // ⚠️ Un caractère absent de la police s'imprimerait en carré vide : on le dit, on n'envoie pas ça.
-  const lettres = d.getFont().metadata, tout = [...c.de, ...c.a, c.date, c.objet, ...c.corps.flat(2), c.signature, c.pied].join('');
-  if ([...tout].some(x => !lettres.characterToGlyph(x.codePointAt(0)))) throw Object.assign(new Error('caractère absent'), { dit: 'Un caractère de cette lettre ne s’écrit pas en PDF : copiez plutôt le texte.' });
+  const lettres = d.getFont().metadata, tout = [...c.de, ...c.a, c.date, intitule, ...c.corps.flat(2), c.signature, c.pied].join('');
+  if ([...tout].some(x => !lettres.characterToGlyph(x.codePointAt(0)))) throw Object.assign(new Error('caractère absent'), { dit: c.titre ? 'Un caractère de ce document ne s’écrit pas en PDF : vérifiez les noms et les adresses.' : 'Un caractère de cette lettre ne s’écrit pas en PDF : copiez plutôt le texte.' });
 
   const X = 22, LARGE = 166, DROITE = 112, HAUT = 24, BAS = 270, PAS = 5.6;   // en millimètres
   let y = HAUT;
@@ -14066,7 +14105,12 @@ async function sfCourrierPdf(c) {
   y = Math.max(y + 6, 52);                       // le destinataire, à la place de la fenêtre d'une enveloppe
   c.a.forEach(l => ecrire(l, DROITE, 76));
   y += 8; ecrire(c.date, DROITE, 76);
-  y += 8; ecrire(`Objet\u00A0: ${c.objet}`);
+  y += 8;
+  if (c.titre) {
+    d.setDrawColor(0); d.setLineWidth(0.15); d.setFontSize(14);
+    ecrire(intitule, X, LARGE, { renderingMode: 'fillThenStroke' });
+    d.setFontSize(10.5);
+  } else ecrire(intitule);
   y += 5;
   for (const p of c.corps) {
     if (!Array.isArray(p)) { ecrire(p); y += 3; continue; }
@@ -14087,7 +14131,8 @@ async function sfCourrierPdf(c) {
   if (y > BAS - 26) { d.addPage(); y = HAUT; }   // le nom et la place de signer ne se séparent pas
   ecrire(c.signature, DROITE, 76);
   d.setFontSize(8.5); d.setTextColor(95);
-  d.text(d.splitTextToSize(c.pied, LARGE), X, 284);
+  const pied = d.splitTextToSize(c.pied, LARGE);
+  d.text(pied, X, 284 - 3.5 * Math.max(0, pied.length - 2));   // deux lignes tiennent sous 284 mm
   return d.output('blob');
 }
 
@@ -14116,6 +14161,89 @@ function sfBailleur(bien, sci) {
   if (bien.mode_detention === 'propre') return { sci: null, nom: sfProfilNom().complet, adresse: userPrefs?.adresse_bailleur || '' };
   return bien.mode_detention === 'sci' && sci ? { sci, nom: sci.nom_sci || '', adresse: sci.adresse || '' } : null;
 }
+/* Ses lignes en tête d'un courrier. Une société immatriculée y porte son siège, son numéro, et « RCS »
+   suivi de la ville de son greffe, récépissés compris (code de commerce, article R123-237). */
+const SF_SCI_COURRIER = 'id, nom_sci, siret, adresse, greffe_ville';
+function sfBailleurLignes(b) {
+  const siren = b.sci ? sfSiren(b.sci.siret) : '', greffe = String(b.sci?.greffe_ville || '').trim();
+  return [b.nom, ...sfAdresseLignes(b.adresse), ...(siren ? [`SIREN ${siren}${greffe ? ` RCS\u00A0${greffe}` : ''}`] : [])];
+}
+// « la SCI Exemple », « Les Tilleuls ».
+const sfSocieteNom = nom => /^(sci|soci[ée]t[ée])(\s|$)/i.test(nom) ? `la ${nom}` : nom;
+
+/* ── CE QU'UN COURRIER DEMANDE AUX FICHES, une fois : les adresses et, pour une SCI, son numéro et la
+   ville de son greffe. Commun à la lettre de révision et à la quittance. null : rien ne manque. ── */
+function sfMentions(bien, sci, modifier = false) {
+  const b = sfBailleur(bien, sci);
+  if (!b) return null;
+  const m = { bailleur: b.adresse, ...(b.sci ? { siren: b.sci.siret || '', greffe: b.sci.greffe_ville || '' } : {}), logement: bien.adresse || '' };
+  return modifier || Object.entries(m).some(([cle, v]) => sfMentionErreur(cle, v)) ? m : null;
+}
+function sfMentionErreur(cle, v) {
+  if (cle === 'siren') return sfSiren(v) ? '' : v.trim() ? 'Un SIREN a 9 chiffres, un SIRET en a 14.' : 'Indiquez ce numéro.';
+  return v.trim() ? '' : cle === 'greffe' ? 'Indiquez cette ville.' : 'Indiquez cette adresse.';
+}
+// `etat` : le nom du brouillon qui porte ces champs, « sfRev » ou « sfQuit ».
+function sfMentionsHtml({ bien, adresses }, etat, off = '') {
+  const societe = 'greffe' in adresses, lieu = 'avec le code postal et la ville';
+  const champs = {
+    bailleur: [societe ? `Siège social de la société, ${lieu}` : `Votre adresse, ${lieu}`, 'ex. 3 rue des Lilas, 59000 Lille', 300],
+    siren: ['SIREN ou SIRET de la société', 'ex. 123 456 789', 20],
+    greffe: ['Ville du greffe, écrite après « RCS » sur l’extrait Kbis', 'ex. Paris', 80],
+    logement: ['Adresse du logement, sans la ville', 'ex. 12 rue des Lilas, appartement 4', 300] };
+  return Object.keys(adresses).map((cle, i) => { const [libelle, exemple, max] = champs[cle]; return `
+        <div class="sf-field${i ? ' bd-acq__sous' : ''}">
+          <label class="sf-label" for="rv-ad-${cle}">${libelle}</label>
+          <input class="sf-input" id="rv-ad-${cle}" type="text" maxlength="${max}" autocomplete="off" value="${esc(adresses[cle])}" placeholder="${exemple}"
+                 oninput="${etat}.adresses.${cle} = this.value" aria-describedby="rv-ad-${cle}-err" ${off}>
+          <p class="sf-hint sf-hint--error" id="rv-ad-${cle}-err" hidden></p>${cle === 'logement' ? `
+          <p class="bd-acq__note">${esc([bien.code_postal, bien.ville].filter(Boolean).join(' '))}</p>` : ''}
+        </div>`; }).join('') + (societe ? sfReviserSource(SF_REVISION.sources.societe) : '');
+}
+/* Chaque mention s'écrit là où elle vit : le compte ou la SCI, et la fiche du bien. `lire` rend le
+   brouillon ouvert, `rendre` le redessine. */
+async function sfMentionsEnregistrer(lire, rendre) {
+  const r = lire();
+  if (!r?.adresses || r.enCours) return;
+  const b = sfBailleur(r.bien, r.sci), m = Object.fromEntries(Object.entries(r.adresses).map(([cle, v]) => [cle, v.replace(/\s+/g, ' ').trim()]));
+  const fautifs = Object.keys(m).filter(cle => { const e = sfMentionErreur(cle, m[cle]); sfnErreur('rv-ad-' + cle, e); return e; });
+  if (fautifs.length) { document.getElementById('rv-ad-' + fautifs[0])?.focus(); return; }
+  const societe = b.sci && Object.fromEntries(Object.entries({ adresse: m.bailleur, siret: m.siren, greffe_ville: m.greffe }).filter(([col, v]) => v !== (b.sci[col] || '')));
+  r.enCours = true;
+  rendre();
+  try {
+    const faits = await Promise.all([
+      b.sci ? Object.keys(societe).length ? db.from('sci').update(societe).eq('id', b.sci.id).select('id') : null
+        : m.bailleur === b.adresse ? null : db.from('user_preferences').update({ adresse_bailleur: m.bailleur }).eq('user_id', currentUser.id).select('user_id'),
+      m.logement === (r.bien.adresse || '') ? null : db.from('biens').update({ adresse: m.logement }).eq('id', r.bien.id).select('id')]);
+    const erreur = sfPremiereErreur(faits);
+    if (erreur) throw erreur;
+    // Une écriture refusée par les règles d'accès ne lève rien : elle ne rend aucune ligne.
+    if (faits.some(x => x && !x.data?.length)) throw new Error('la fiche n’a pas pu être modifiée');
+    if (b.sci) Object.assign(b.sci, societe); else userPrefs.adresse_bailleur = m.bailleur;
+    r.bien.adresse = m.logement;
+    const fiche = allBiens.find(x => x.id === r.bien.id);
+    if (fiche) fiche.adresse = m.logement;
+    if (currentPage === 'bien-detail') bdRefresh();
+    r.adresses = null;
+  } catch (e) {
+    showNotif('Adresses non enregistrées : ' + (e.message || 'réessayez'), true);
+  } finally {
+    r.enCours = false;
+    if (lire() === r) rendre();
+  }
+}
+// Au nom de qui ? On ne le suppose pas : la question, et le chemin pour y répondre. null : on le sait.
+function sfSansBailleur(b, quoi, versCompte, versBien) {
+  if (b?.nom) return null;
+  const [t, x, lab, fait] = b && !b.sci ? ['Il manque votre nom', `${quoi} est écrite en votre nom\u00A0: indiquez-le dans votre profil.`, 'Compléter mon profil', versCompte]
+    : ['Au nom de qui est ce bien\u00A0?', `${quoi} est écrite par le propriétaire, ou par la SCI qui détient le bien. Indiquez-le dans sa fiche.`, 'Modifier le bien', versBien];
+  return { corps: `
+      <div class="bd-acq__q">
+        <div class="bd-acq__qic">${sfAccIcon('doc', 20)}</div>
+        <div><p class="bd-acq__qt">${t}</p><p class="bd-acq__qx">${x}</p></div>
+      </div>`, bouton: `<button class="sf-btn sf-btn--primary" onclick="${fait}">${lab}</button>` };
+}
 
 /* LA LETTRE DE RÉVISION, tirée de la dernière révision ENREGISTRÉE : on écrit au locataire ce qui
    est en base. Nos mots, et ce que l'ANIL conseille d'y rappeler : le calcul et le loyer qui en
@@ -14124,13 +14252,13 @@ function sfBailleur(bien, sci) {
    une lettre ne s'antidate pas. */
 function sfLettreRevision(loc, bien, bailleur) {
   const r = loc.revisions[loc.revisions.length - 1], { avant, apres, zone, maj } = r.indice;
-  const jour = r.enregistree_le || r.demande, nous = !!bailleur.sci, deja = r.demande < jour, siren = nous ? sfSiren(bailleur.sci.siret) : '';
+  const jour = r.enregistree_le || r.demande, nous = !!bailleur.sci, deja = r.demande < jour;
   const moins = sfCts(r.loyer_apres) < sfCts(r.loyer_max), charges = parseFloat(r.charges) || 0, logement = sfAdresseLogement(bien);
   const calcul = `${sfDeuxDecimales(r.loyer_avant)} × ${sfDeuxDecimales(apres.valeur)} ÷ ${sfDeuxDecimales(avant.valeur)}`;
   const irl = i => [`IRL du ${sfTrimestreLong(i.trimestre)}${i.paru ? ` (Journal officiel du ${sfJourLong(i.paru)})` : ''}`, sfDeuxDecimales(i.valeur)];
   const demande = deja ? `${nous ? 'nous vous avons demandé' : 'je vous ai demandé'} le ${sfJourLong(r.demande)}` : nous ? 'nous vous demandons' : 'je vous demande';
   return {
-    de: [bailleur.nom, ...sfAdresseLignes(bailleur.adresse), ...(siren ? [`SIREN ${siren}`] : [])],
+    de: sfBailleurLignes(bailleur),
     a: [sfReviserNom(loc), ...logement],
     date: sfInsecable(`Le ${sfJourLong(jour)}`),
     objet: 'révision annuelle du loyer',
@@ -14146,7 +14274,7 @@ function sfLettreRevision(loc, bien, bailleur) {
         : 'Ce logement n’est pas soumis au diagnostic de performance énergétique (DPE).',
       nous ? 'Nous vous prions d’agréer, Madame, Monsieur, nos salutations distinguées.' : 'Je vous prie d’agréer, Madame, Monsieur, mes salutations distinguées.',
     ].map(p => Array.isArray(p) ? p.map(ligne => ligne.map(sfInsecable)) : sfInsecable(p)),
-    signature: (nous ? ['Pour', /^sci\b/i.test(bailleur.nom) ? 'la' : '', bailleur.nom] : [bailleur.nom]).filter(Boolean).join(' '),
+    signature: nous ? `Pour ${sfSocieteNom(bailleur.nom)}` : bailleur.nom,
     pied: sfInsecable(`Source des indices\u00A0: Insee${maj ? `, mise à jour du ${sfJourLong(maj)}` : ''}.`),
     fichier: sfNomPdf(jour, 'Révision du loyer', loc.nom),
   };
@@ -14156,9 +14284,8 @@ function sfLettreRevision(loc, bien, bailleur) {
 function sfReviserLettre(modifier = false) {
   const r = sfRev;
   if (!r || r.enCours) return;
-  const b = sfBailleur(r.bien, r.sci), logement = r.bien.adresse || '';
   r.vue = 'lettre';
-  r.adresses = b && (modifier || !b.adresse || !logement) ? { bailleur: b.adresse, logement } : null;
+  r.adresses = sfMentions(r.bien, r.sci, modifier);
   // Chargés d'avance : le PDF suit le geste de près. Un échec se dira en le demandant.
   Promise.all([sfPolicePdf(), sfChargerBiblio('jspdf')]).catch(() => {});
   sfReviserRendre();
@@ -14173,79 +14300,28 @@ function sfReviserVueLettre() {
       <div class="bd-step-pied"><button class="sf-btn sf-btn--ghost" onclick="sfReviserFermer()" ${off}>Fermer</button>${pied}</div>
     </div>` });
 
-  if (!b?.nom) {
-    const [t, x, lab, fait] = b && !b.sci ? ['Il manque votre nom', 'La lettre est écrite en votre nom : indiquez-le dans votre profil.', 'Compléter mon profil', `sfReviserFermer(); sfGoParam('compte')`]
-      : ['Au nom de qui est ce bien\u00A0?', 'La lettre est écrite par le propriétaire, ou par la SCI qui détient le bien. Indiquez-le dans sa fiche.', 'Modifier le bien', 'sfReviserBien()'];
-    return cadre(`
-      <div class="bd-acq__q">
-        <div class="bd-acq__qic">${sfAccIcon('doc', 20)}</div>
-        <div><p class="bd-acq__qt">${t}</p><p class="bd-acq__qx">${x}</p></div>
-      </div>`, `<button class="sf-btn sf-btn--primary" onclick="${fait}">${lab}</button>`);
-  }
-
-  if (adresses) {
-    const champ = (cle, libelle, exemple, apres = '') => `
-        <div class="sf-field${cle === 'logement' ? ' bd-acq__sous' : ''}">
-          <label class="sf-label" for="rv-ad-${cle}">${libelle}</label>
-          <input class="sf-input" id="rv-ad-${cle}" type="text" maxlength="300" autocomplete="off" value="${esc(adresses[cle])}" placeholder="${exemple}"
-                 oninput="sfRev.adresses.${cle} = this.value" aria-describedby="rv-ad-${cle}-err" ${off}>
-          <p class="sf-hint sf-hint--error" id="rv-ad-${cle}-err" hidden></p>${apres}
-        </div>`;
-    return cadre(`
-      <p class="bd-acq__intro">Ces deux adresses figurent sur la lettre. Stonefolio les garde pour vos prochains courriers.</p>
-      ${champ('bailleur', b.sci ? 'Siège social de la société, avec le code postal et la ville' : 'Votre adresse, avec le code postal et la ville', 'ex. 3 rue des Lilas, 59000 Lille')}
-      ${champ('logement', 'Adresse du logement, sans la ville', 'ex. 12 rue des Lilas, appartement 4', `<p class="bd-acq__note">${esc([bien.code_postal, bien.ville].filter(Boolean).join(' '))}</p>`)}`,
+  const sans = sfSansBailleur(b, 'La lettre', "sfReviserFermer(); sfGoParam('compte')", 'sfReviserBien()');
+  if (sans) return cadre(sans.corps, sans.bouton);
+  if (adresses) return cadre(`
+      <p class="bd-acq__intro">Ces mentions figurent sur la lettre. Stonefolio les garde pour vos prochains courriers.</p>${sfMentionsHtml(sfRev, 'sfRev', off)}`,
       `<button class="sf-btn sf-btn--primary" id="rv-ad-ok" onclick="sfReviserAdresses()" ${off}>${attente ? 'Enregistrement…' : `${sfAccIcon('check', 16)} Voir la lettre`}</button>`);
-  }
 
-  const r = loc.revisions[loc.revisions.length - 1], src = SF_REVISION.sources, siren = b.sci && sfSiren(b.sci.siret);
+  const r = loc.revisions[loc.revisions.length - 1], src = SF_REVISION.sources;
   const aussi = [
     ...(r.dpe?.date > loc.date_entree ? ['Le DPE de ce logement est plus récent que le bail\u00A0: <strong>joignez-le</strong>.'] : []),
     ...(r.demande === r.enregistree_le && jour > r.demande ? [`Elle porte la date du <strong>${sfJourLong(r.demande)}</strong>. Si vous ne l’avez pas envoyée ce jour-là, annulez la révision et refaites-la\u00A0: la hausse ne vaut qu’à partir de votre demande.`] : []),
-    ...(b.sci ? [`Le courrier d’une société doit aussi porter ${siren ? '' : 'son numéro SIREN et '}la mention <strong>RCS</strong>, suivie de la ville de son greffe\u00A0: ajoutez-${siren ? 'la' : 'les'} à la main.`] : []),
   ];
   return cadre(`
       <p class="bd-acq__intro">Signez-la et gardez-en une copie. L’ANIL conseille un envoi <strong>en recommandé avec avis de réception</strong>.</p>
       ${aussi.length ? sfReviserListe(aussi) : ''}
-      ${sfReviserSource(src.anil, b.sci && src.societe)}
+      ${sfReviserSource(src.anil)}
       <div class="rv-lettre" id="rv-lettre" tabindex="0" role="region" aria-label="Texte de la lettre">${esc(sfCourrierTexte(sfReviserCourrier())).replace(/\d+-\d+/g, '<span class="rv-insecable">$&</span>')}</div>
       <button type="button" class="sf-btn sf-btn--ghost sf-btn--sm rv-lien" onclick="sfReviserLettre(true)" ${off}>${sfAccIcon('crayon', 14)} Modifier les adresses</button>`, `
         <button class="sf-btn sf-btn--secondary" id="rv-copier" onclick="sfReviserCopier()" ${off}>Copier le texte</button>
         <button class="sf-btn sf-btn--primary" id="rv-pdf" onclick="sfReviserPdf()" ${off}>${attente ? 'Préparation…' : `${sfAccIcon('doc', 16)} Télécharger le PDF`}</button>`);
 }
 
-// Chaque adresse s'écrit là où elle vit : le compte ou la SCI, et la fiche du bien.
-async function sfReviserAdresses() {
-  const r = sfRev;
-  if (!r?.adresses || r.enCours) return;
-  const b = sfBailleur(r.bien, r.sci), [moi, logement] = [r.adresses.bailleur, r.adresses.logement].map(x => x.replace(/\s+/g, ' ').trim());
-  sfnErreur('rv-ad-bailleur', moi ? '' : 'Indiquez cette adresse.');
-  sfnErreur('rv-ad-logement', logement ? '' : 'Indiquez cette adresse.');
-  if (!moi || !logement) { document.getElementById(moi ? 'rv-ad-logement' : 'rv-ad-bailleur')?.focus(); return; }
-  r.enCours = true;
-  sfReviserRendre();
-  try {
-    const faits = await Promise.all([
-      moi === b.adresse ? null : b.sci ? db.from('sci').update({ adresse: moi }).eq('id', b.sci.id).select('id')
-        : db.from('user_preferences').update({ adresse_bailleur: moi }).eq('user_id', currentUser.id).select('user_id'),
-      logement === (r.bien.adresse || '') ? null : db.from('biens').update({ adresse: logement }).eq('id', r.bien.id).select('id')]);
-    const erreur = sfPremiereErreur(faits);
-    if (erreur) throw erreur;
-    // Une écriture refusée par les règles d'accès ne lève rien : elle ne rend aucune ligne.
-    if (faits.some(x => x && !x.data?.length)) throw new Error('la fiche n’a pas pu être modifiée');
-    if (b.sci) b.sci.adresse = moi; else userPrefs.adresse_bailleur = moi;
-    r.bien.adresse = logement;
-    const fiche = allBiens.find(x => x.id === r.bien.id);
-    if (fiche) fiche.adresse = logement;
-    if (currentPage === 'bien-detail') bdRefresh();
-    r.adresses = null;
-  } catch (e) {
-    showNotif('Adresses non enregistrées : ' + (e.message || 'réessayez'), true);
-  } finally {
-    r.enCours = false;
-    if (sfRev === r) sfReviserRendre();
-  }
-}
+function sfReviserAdresses() { return sfMentionsEnregistrer(() => sfRev, sfReviserRendre); }
 
 async function sfReviserCopier() {
   if (sfRev?.vue !== 'lettre' || sfRev.adresses) return;
@@ -14291,10 +14367,26 @@ const SF_QUITTANCE = {
   refus: ['pas_de_ligne', 'autre_locataire', 'hors_bail', 'rien_du', 'rien_recu'],
   // Le pointage ne le dit pas, ou se contredit : on le demande, on ne le suppose pas.
   questions: ['montant', 'charges', 'repartition', 'date'],
+  types: ['quittance', 'recu'],
+  // Gardé avec chaque document : la version du texte qui l'a produit. La changer si ses mots changent.
+  modeles: { quittance: 'quittance 1, ANIL du 06/05/2020', recu: 'reçu 1' },
+  dits: {
+    pas_de_ligne: 'Ce loyer n’est pas inscrit dans le Suivi mensuel.',
+    autre_locataire: 'Ce mois est partagé avec un autre locataire\u00A0: Stonefolio ne garde qu’un loyer par mois et par bien.',
+    hors_bail: 'Ce mois est en dehors du bail.',
+    rien_du: 'Rien n’était dû pour ce mois.',
+    rien_recu: 'Aucun paiement pointé.',
+    montant: 'Les montants pointés ne disent pas tout ce qui a été reçu.',
+    charges: 'Il manque les charges reçues.',
+    repartition: 'Le total y est, mais mal réparti entre le loyer et les charges.',
+    date: 'Il manque la date du paiement.',
+  },
   sources: {
     regle: { lab: 'loi du 6 juillet 1989, article 21', url: 'https://www.legifrance.gouv.fr/loda/id/JORFTEXT000000509310/' },
     pratique: { lab: 'service-public.gouv.fr', url: 'https://www.service-public.gouv.fr/particuliers/vosdroits/F2066' },
-    modele: { lab: 'ANIL', url: 'https://www.anil.org/fileadmin/ANIL/modeles_courriers/Location/modele_quittance_de_loyer_location_vide_ou_meublee.doc' },
+    modele: { lab: 'modèle de l’ANIL', url: 'https://www.anil.org/fileadmin/ANIL/modeles_courriers/Location/modele_quittance_de_loyer_location_vide_ou_meublee.doc' },
+    aide: { lab: 'code de la construction et de l’habitation, articles L832-2 et L842-1', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000038814874' },
+    convention: { lab: 'même code, article D321-28', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000045459267' },
   },
 };
 
@@ -14367,6 +14459,568 @@ function sfSommeEnLettres(v) {
   };
   const euros = Math.floor(cts / 100), c = cts % 100;
   return `${entier(euros)} euro${euros > 1 ? 's' : ''}${c ? ` et ${entier(c)} centime${c > 1 ? 's' : ''}` : ''}`;
+}
+
+/* ── CE QUE LE POINTAGE NE DIT PAS, et que la loi fait écrire. `rep` : les réponses de l'écran.
+   · Une aide au logement versée directement au bailleur se déduit du loyer, et le locataire doit le
+     savoir (code de la construction, L832-2 et L842-1) : la somme reçue DE LUI est le reste.
+   · La quittance d'un logement conventionné porte son loyer maximal, et le loyer accessoire s'il y en
+     a un (D321-28). Un reçu, non.
+   Rend { pret, erreurs, aide, verse, convention }. Tant qu'une réponse manque : pas de document. */
+function sfQuittanceComplete(q, rep) {
+  const cts = v => { const n = sfLireNombre(v); return n === null ? null : Math.round(n * 100); };   // NaN : illisible
+  const total = sfCts(q.total), erreurs = {}, enChiffres = 'Écrivez ce montant en chiffres, par exemple 215,40.';
+  let aide = 0, convention = null;
+  if (rep.aide) {
+    aide = cts(rep.aideTexte);
+    erreurs.aide = aide === null ? 'Indiquez le montant de cette aide.' : !(aide > 0) ? enChiffres
+      : aide > total ? `C’est plus que les ${sfsEurCts(q.total)} pointés pour ce mois\u00A0: vérifiez les deux montants.`
+      : aide === total ? 'L’aide couvre tout ce qui a été reçu\u00A0: le locataire n’a rien versé lui-même, et Stonefolio ne prépare pas ce document.' : '';
+  }
+  if (q.type === 'quittance' && rep.conv) {
+    const max = cts(rep.maxTexte), acc = cts(rep.accTexte) ?? 0;
+    erreurs.max = max === null ? 'Indiquez ce montant\u00A0: il est écrit dans la convention.' : max > 0 ? '' : enChiffres;
+    erreurs.acc = !(acc >= 0) ? enChiffres : acc < sfCts(q.loyer) ? '' : 'C’est plus que le loyer de ce mois\u00A0: vérifiez ce montant.';
+    convention = { loyer_max: max / 100, accessoire: acc / 100 };
+  }
+  const pret = rep.aide !== null && (q.type !== 'quittance' || rep.conv !== null) && !Object.values(erreurs).some(Boolean);
+  return { pret, erreurs, aide: pret ? aide / 100 : null, verse: pret ? (total - aide) / 100 : null, convention: pret ? convention : null };
+}
+
+/* TOUT CE QUE LE DOCUMENT EMPLOIE, tel que l'archive le garde. Le document se tire d'ici et de rien
+   d'autre : une fiche corrigée ensuite ne change pas ce qui a été signé. */
+function sfQuittanceValeurs(q, complet, { loc, bien, sci, jour, conventionne = null }) {
+  const b = sfBailleur(bien, sci), logement = sfAdresseLogement(bien);
+  return { type: q.type, jour, periode: q.periode, date_paiement: q.date, loyer: q.loyer, charges: q.charges, total: q.total, reste: q.reste,
+    aide: complet.aide, verse: complet.verse, conventionne: q.type === 'quittance' ? conventionne : null, convention: complet.convention,
+    bailleur: { nom: b.nom, lignes: sfBailleurLignes(b), societe: !!b.sci },
+    // Parti, il n'habite plus là, et sa nouvelle adresse n'est pas connue.
+    locataire: { nom: sfReviserNom(loc), lignes: loc.date_sortie && loc.date_sortie < jour ? [] : logement }, logement };
+}
+// « de novembre 2026 », « d’avril 2026 »
+const sfDeMois = cle => { const t = sfMoisLong(cle); return (/^[ao]/i.test(t) ? 'd’' : 'de ') + t; };
+
+/* LE DOCUMENT, d'après le modèle de l'ANIL (relu dans l'original le 25/12/2026). Ses mots sont repris
+   tels quels ; la somme est celle que le locataire a versée lui-même. Pour un reçu, l'ANIL n'a pas de
+   modèle : la loi demande la somme versée, on n'affirme rien de plus. */
+function sfQuittanceDocument(v) {
+  const quittance = v.type === 'quittance', nous = v.bailleur.societe, mois = sfDeMois(v.periode.debut.slice(0, 7));
+  const bailleur = v.bailleur.nom, soc = sfSocieteNom(bailleur), locataire = v.locataire.nom;
+  const qui = nous ? (soc === bailleur ? `La société ${soc}` : `La ${bailleur}`) : `Je soussigné(e) ${bailleur}`;
+  const lettres = sfSommeEnLettres(v.verse), chiffres = sfsEurCts(v.verse), droits = `sous réserve de tous ${nous ? 'ses' : 'mes'} droits`;
+  const objet = `${quittance ? 'du paiement' : 'd’un paiement partiel'} du loyer et des charges pour la période de location du ${sfJourLong(v.periode.debut)} au ${sfJourLong(v.periode.fin)}`;
+  const acc = v.convention?.accessoire || 0, detail = [
+    [v.convention ? 'Loyer principal' : 'Loyer', sfsEurCts((sfCts(v.loyer) - sfCts(acc)) / 100)],
+    ...(acc ? [['Loyer accessoire', sfsEurCts(acc)]] : []),
+    ['Charges', sfsEurCts(v.charges)],
+    [quittance ? 'Total' : 'Total reçu', sfsEurCts(v.total)],
+    ...(v.aide ? [['Aide au logement versée directement au bailleur, déduite', `−\u00A0${sfsEurCts(v.aide)}`], ['Somme versée par le locataire', chiffres]] : [])];
+  return {
+    de: v.bailleur.lignes, a: [locataire, ...v.locataire.lignes],
+    date: sfInsecable(`Fait le ${sfJourLong(v.jour)}`),
+    titre: quittance ? `Quittance de loyer du mois ${mois}` : `Reçu pour un paiement partiel du loyer ${mois}`,
+    corps: [
+      `Adresse de la location\u00A0: ${v.logement.join(', ')}`,
+      `${qui}, propriétaire du logement désigné ci-dessus, déclare avoir reçu de ${locataire} la somme de ${lettres ? `${lettres} (${chiffres})` : chiffres}, au titre ${objet}${quittance ? ` et lui en donne quittance, ${droits}.` : `, ${droits}.`}`,
+      'Détail du règlement\u00A0:', detail,
+      ...(v.reste ? [`Reste dû pour cette période\u00A0: ${sfsEurCts(v.reste)}.`] : []),
+      `Date du paiement\u00A0: ${sfJourLong(v.date_paiement)}.`,
+      ...(v.convention ? [`Loyer maximal du logement\u00A0: ${sfsEurCts(v.convention.loyer_max)} par mois.`] : []),
+    ].map(p => Array.isArray(p) ? p : sfInsecable(p)),
+    signature: nous ? `Pour ${soc}` : bailleur,
+    pied: quittance ? 'Cette quittance annule tous les reçus qui auraient pu être établis précédemment en cas de paiement partiel du montant du présent terme. Elle est à conserver pendant trois ans par le locataire (loi n°\u00A089-462 du 6\u00A0juillet 1989\u00A0: art.\u00A07-1).'
+      : '«\u00A0Si le locataire effectue un paiement partiel, le bailleur est tenu de délivrer un reçu.\u00A0» (loi n°\u00A089-462 du 6\u00A0juillet 1989\u00A0: art.\u00A021).',
+  };
+}
+
+/* ── L'ARCHIVE DES DOCUMENTS DU BAIL (THO-181) : la table `documents_bail`, les fichiers dans l'espace
+   privé `locataires-documents`, sous <compte>/<document>/. Un document ne se modifie pas : on le
+   supprime et on le refait. Seuls son exemplaire signé et sa date de signature bougent. ── */
+const SF_DOC_BUCKET = 'locataires-documents';
+async function sfEmpreinte(blob) {
+  const h = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+  return [...new Uint8Array(h)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+const sfErreurDite = (dit, plus = {}) => Object.assign(new Error(dit), { dit, ...plus });
+
+/* La ligne D'ABORD, avec un chemin choisi d'avance, puis le fichier : un PDF orphelin, lui, ne se
+   verrait ni ne s'effacerait plus. L'envoi échoue : la ligne repart. Le nom du fichier est neutre. */
+async function sfArchiver({ type, loc, bien, jour, periode, modele, valeurs, blob }) {
+  const id = crypto.randomUUID(), pdf_path = `${currentUser.id}/${id}/document.pdf`;
+  const ligne = { id, user_id: currentUser.id, locataire_id: loc.id, bien_id: bien?.id || null, type, date_document: jour,
+    periode_debut: periode?.debut || null, periode_fin: periode?.fin || null, modele, valeurs, pdf_path, pdf_empreinte: await sfEmpreinte(blob) };
+  const { error } = await db.from('documents_bail').insert(ligne);
+  if (error) throw error;
+  try {
+    await TI_STORAGE.upload(SF_DOC_BUCKET, id, blob, 'document.pdf', { cacheControl: '0', chemin: pdf_path });
+  } catch (e) {
+    const { error: reste } = await db.from('documents_bail').delete().eq('id', id);
+    throw reste ? sfErreurDite('Le PDF n’a pas pu être envoyé, et sa ligne n’a pas pu être retirée\u00A0: supprimez ce document, puis refaites-le', { relire: true })
+      : sfErreurDite('Le PDF n’a pas pu être envoyé\u00A0: rien n’est enregistré. Réessayez');
+  }
+  return { ...ligne, scan_path: null, scan_ajoute_le: null, signe_le: null };
+}
+// Le PDF archivé, vérifié : son empreinte dit s'il est toujours celui qui a été enregistré.
+async function sfDocLirePdf(doc) {
+  const { data, error } = await db.storage.from(SF_DOC_BUCKET).download(doc.pdf_path);
+  if (error || !data) throw sfErreurDite('Le PDF n’a pas pu être lu. Vérifiez votre connexion, puis réessayez');
+  if (await sfEmpreinte(data) !== doc.pdf_empreinte) throw sfErreurDite('Ce fichier n’est plus celui qui a été enregistré\u00A0: ne le remettez pas, supprimez ce document et refaites-le');
+  return data;
+}
+/* L'exemplaire signé, choisi sur l'appareil : un PDF, ou une photo réduite. Son contenu dit ce qu'il
+   est, pas son nom ni le type annoncé. */
+async function sfDocSigne(fichier) {
+  if (fichier.size > SF_PDF_MAX) throw sfErreurDite('Ce fichier dépasse 20\u00A0Mo');
+  const octets = new Uint8Array(await fichier.arrayBuffer());
+  if (!sfsVerifierPdf(octets)) return { blob: new Blob([octets], { type: 'application/pdf' }), ext: 'pdf' };
+  const photo = await sfReduirePhoto(fichier), o = new Uint8Array(await photo.arrayBuffer());
+  const [ext, type] = o[0] === 0xFF && o[1] === 0xD8 ? ['jpg', 'image/jpeg'] : o[0] === 0x89 && o[1] === 0x50 ? ['png', 'image/png']
+    : o[0] === 0x52 && o[8] === 0x57 ? ['webp', 'image/webp'] : [];
+  if (!ext) throw sfErreurDite('Ce fichier n’est ni un PDF ni une photo lisible');
+  return { blob: new Blob([o], { type }), ext };
+}
+/* Les fichiers des documents de ces locataires. Le stockage ne suit pas les cascades : lus AVANT de
+   supprimer le locataire, effacés APRÈS sa ligne (un refus ne laisse pas de document sans fichier). */
+async function sfDocFichiers(locIds) {
+  const { data, error } = await db.from('documents_bail').select('pdf_path, scan_path').in('locataire_id', locIds);
+  return { chemins: (data || []).flatMap(d => [d.pdf_path, d.scan_path]).filter(Boolean), error };
+}
+
+/* ═══ LES QUITTANCES D'UN LOCATAIRE, la fenêtre (THO-13, v=126) ═══════════════════════════════════
+   Trois vues : ses mois ; un mois à préparer ; un document enregistré. Rien n'est écrit avant
+   « Enregistrer ». Tout est relu en base à l'ouverture, et la ligne du mois une seconde fois avant
+   d'écrire : signer sur un pointage périmé, ce serait reconnaître une somme jamais reçue. */
+let sfQuit = null;   // le brouillon ; null : la fenêtre est fermée
+const SF_QUIT_MOIS = 12;   // les plus récents d'abord, les autres à la demande
+
+function sfQuitOuverte() {
+  return !!sfQuit && !!document.getElementById('qt') && !!document.getElementById('modal-detail')?.classList.contains('open');
+}
+function sfQuitFermer() { sfFenetreBailFermer(); sfQuit = null; }
+
+async function sfQuitDemarrer(locId, { cle = null } = {}) {
+  const moi = sfQuit = { locId, vue: 'lecture' };
+  sfQuitRendre();
+  openModal('modal-detail');
+  const l = await db.from('locataires').select('*').eq('id', locId).maybeSingle(), bienId = l.data?.bien_id;
+  const [b, m, d] = await Promise.all([
+    bienId ? db.from('biens').select('*').eq('id', bienId).maybeSingle() : {},
+    bienId ? sfLireTout(() => db.from('loyers_mensuels').select('*').eq('bien_id', bienId).order('annee').order('mois').order('id')) : {},
+    db.from('documents_bail').select('*').eq('locataire_id', locId).in('type', SF_QUITTANCE.types).order('created_at')]);
+  const s = b.data?.sci_id ? await db.from('sci').select(SF_SCI_COURRIER).eq('id', b.data.sci_id).maybeSingle() : {};
+  if (sfQuit !== moi || !document.getElementById('modal-detail')?.classList.contains('open')) return;
+  const erreur = sfPremiereErreur([l, b, m, d, s]);
+  if (erreur || !l.data) {
+    showNotif('Lecture impossible : ' + (erreur?.message || 'ce locataire n’existe plus'), true);
+    sfQuitFermer();
+    return;
+  }
+  Object.assign(moi, { vue: 'mois', loc: l.data, bien: b.data || null, sci: s.data || null, lignes: m.data || [], docs: d.data || [], jour: sfAujourdhuiIso(), enCours: null, tout: false });
+  if (cle) sfQuitOuvrir(cle); else sfQuitRendre();
+}
+
+// Ce document dit-il toujours ce que dit le pointage ?
+const sfQuitMeme = (doc, q) => doc.type === q.type && doc.valeurs?.date_paiement === q.date && ['loyer', 'charges'].every(k => sfCts(doc.valeurs?.[k]) === sfCts(q[k]));
+
+/* Ses mois, le dernier d'abord : ce que chacun permet, et ses documents. `fait` : le document qui
+   répond déjà à ce mois ; `change` : sa quittance ne correspond plus au pointage. */
+function sfQuitMois() {
+  const { loc, bien, lignes, docs, jour } = sfQuit, mois = new Map();
+  for (const l of lignes) {
+    const cle = `${l.annee}-${String(l.mois).padStart(2, '0')}`;
+    let q = sfQuittanceCalcul(l, loc, jour);
+    if (['hors_bail', 'rien_du'].includes(q.refus) || (q.refus && cle > jour.slice(0, 7))) continue;
+    // Une ligne sans nom, dans un mois que deux locataires se partagent : on ne sait pas qui a payé.
+    const autre = mfLocataireForBienMonth(bien.id, Number(l.mois), Number(l.annee));
+    if (autre && autre.id !== loc.id && (!l.locataire_id || !q.type)) q = { refus: 'autre_locataire' };
+    mois.set(cle, { cle, ligne: l, q, docs: [] });
+  }
+  for (const d of docs) {
+    const cle = d.periode_debut.slice(0, 7);
+    if (!mois.has(cle)) mois.set(cle, { cle, ligne: null, q: { refus: 'pas_de_ligne' }, docs: [] });
+    mois.get(cle).docs.push(d);
+  }
+  for (const x of mois.values()) {
+    const quittance = x.docs.find(d => d.type === 'quittance');
+    x.fait = quittance || x.docs.find(d => sfQuitMeme(d, x.q)) || (x.ligne ? null : x.docs[x.docs.length - 1]);
+    x.change = !!quittance && !!x.ligne && !sfQuitMeme(quittance, x.q);
+  }
+  return [...mois.values()].sort((a, b) => a.cle < b.cle ? 1 : -1);
+}
+
+function sfQuitRendre(garde = null) {
+  const r = sfQuit;
+  if (!r) return;
+  const { titre, corps, pied } = r.vue === 'lecture' ? { titre: 'Quittances', corps: '<div class="loading"><div class="spinner"></div>Lecture des loyers…</div>', pied: '<button class="sf-btn sf-btn--ghost" onclick="sfQuitFermer()">Fermer</button>' }
+    : r.vue === 'preparer' ? sfQuitVuePreparer() : r.vue === 'document' ? sfQuitVueDocument() : sfQuitVueMois();
+  sfFenetreBail({ titre, corps: `
+    <div class="bd-acq" id="qt">
+     <div class="bd-acq__corps">${corps}</div>
+      <div class="bd-step-pied">${pied}</div>
+    </div>` }, { garde, verrou: r.vue === 'lecture' || !!r.enCours, vue: ['quittance', r.vue, r.cle, r.doc?.id].join(' ') });
+}
+
+const sfQuitNom = type => type === 'recu' ? 'Reçu' : 'Quittance';
+const sfQuitEtat = d => d.scan_path ? '<span class="sf-pill sf-pill--info">Signé</span>' : '<span class="sf-pill">Enregistré</span>';
+
+// ── 1. Ses mois ─────────────────────────────────────────────────────────────
+function sfQuitVueMois() {
+  const r = sfQuit, { loc, bien } = r, tous = sfQuitMois(), vus = r.tout ? tous : tous.slice(0, SF_QUIT_MOIS);
+  const ligne = x => {
+    const { q, fait } = x, mois = sfMoisLong(x.cle), bouton = (lab, fn) => `<button class="sf-btn sf-btn--secondary sf-btn--sm" onclick="${fn}">${lab}</button>`;
+    const dit = fait ? `${sfQuitNom(fait.type)} du ${sfJourLong(fait.date_document)} · ${sfsEurCts(fait.valeurs?.verse)}`
+      : q.type ? `${sfsEurCts(q.total)} reçus${q.reste ? ` sur ${sfsEurCts(q.total + q.reste)}` : ''} le ${sfJourLong(q.date)}` : SF_QUITTANCE.dits[q.question || q.refus];
+    const autres = x.docs.filter(d => d !== fait);
+    return `<li class="qt-mois">
+          <div class="qt-mois__c">
+            <p class="qt-mois__t">${mois[0].toUpperCase() + mois.slice(1)} ${fait ? sfQuitEtat(fait) : ''}${x.change ? ' <span class="sf-pill sf-pill--alert">Pointage modifié</span>' : ''}</p>
+            <p class="qt-mois__x">${dit}</p>
+            ${autres.map(d => `<button type="button" class="sf-btn sf-btn--ghost sf-btn--sm rv-lien" onclick="sfQuitDocument(${escJs(d.id)})">${sfAccIcon('doc', 14)} ${sfQuitNom(d.type)} du ${sfJourLong(d.date_document)}, ${sfsEurCts(d.valeurs?.verse)}</button>`).join('')}
+          </div>
+          ${fait ? bouton('Ouvrir', `sfQuitDocument(${escJs(fait.id)})`) : q.type ? bouton(q.type === 'recu' ? 'Préparer le reçu' : 'Préparer la quittance', `sfQuitOuvrir('${x.cle}')`)
+            : q.question || q.refus === 'rien_recu' ? bouton('Pointer', `sfQuitPointer('${x.cle}')`) : ''}
+        </li>`;
+  };
+  const aide = 'Une quittance est due, gratuitement, au locataire qui la demande, quand le loyer et les charges sont <b>entièrement payés</b>. Un paiement partiel donne droit à un <b>reçu</b>.<br><br>Un mois apparaît ici quand son loyer est inscrit dans le Suivi mensuel.';
+  return { titre: `Quittances — ${sfReviserNom(loc)}`, corps: vus.length ? `
+      <section class="bd-acq__s">
+        <h3 class="bd-acq__st">${sfAccIcon('doc', 15)} Ses loyers${sfAide(aide, 'les quittances')}</h3>
+        <ul class="qt-liste">${vus.map(ligne).join('')}</ul>
+        ${tous.length > vus.length ? `<div class="bd-acq__sous"><button type="button" class="sf-btn sf-btn--ghost sf-btn--sm rv-lien" onclick="sfQuit.tout = true; sfQuitRendre()">Voir les mois précédents</button></div>` : ''}
+        ${sfReviserSource(SF_QUITTANCE.sources.regle, SF_QUITTANCE.sources.pratique)}
+      </section>` : `
+      <div class="sff-empty">
+        <div class="sff-empty__ic">${sfAccIcon('doc', 34)}</div>
+        <div class="sff-empty__t">${bien ? 'Aucun loyer inscrit pour ce bail' : 'Ce locataire n’est rattaché à aucun bien'}${sfAide(aide, 'les quittances')}</div>
+      </div>`,
+    pied: `<button class="sf-btn sf-btn--ghost" onclick="sfQuitFermer()">Fermer</button>${vus.length ? '' : bien
+      ? `<button class="sf-btn sf-btn--primary" onclick="sfQuitFermer(); sfAllerPointer()">Ouvrir le Suivi mensuel</button>`
+      : `<button class="sf-btn sf-btn--primary" onclick="sfQuitCompleter()">Compléter sa fiche</button>`}` };
+}
+function sfQuitCompleter() {
+  const { locId } = sfQuit;
+  sfQuitFermer();
+  openLocataireModal(locId);
+  sfRevRetour = { locId, vers: sfQuitDemarrer };
+}
+function sfQuitBien() {
+  const { locId, bien, cle } = sfQuit;
+  sfQuitFermer();
+  editBien(bien.id);
+  sfRevRetour = { locId, bienId: bien.id, vers: id => sfQuitDemarrer(id, { cle }) };
+}
+// Compléter le pointage par-dessus cette fenêtre : `mfPopupConfirm` la relit ensuite, sur ce mois.
+function sfQuitPointer(cle) {
+  const [annee, mois] = cle.split('-').map(Number), { bien, lignes } = sfQuit, l = lignes.find(x => x.annee === annee && x.mois === mois);
+  const i = allLoyers.findIndex(x => x.id === l.id);
+  if (i >= 0) allLoyers[i] = l; else allLoyers.push(l);
+  mfOpenEncaissementPopup(null, bien.id, mois, annee);
+}
+
+// ── 2. Un mois à préparer ───────────────────────────────────────────────────
+function sfQuitOuvrir(cle) {
+  const r = sfQuit, x = sfQuitMois().find(m => m.cle === cle);
+  if (x?.fait) return sfQuitDocument(x.fait.id);
+  r.vue = 'mois';
+  if (x?.q.type) {
+    // Un logement conventionné l'est pour des années : la réponse de la dernière quittance est reprise,
+    // à l'écran. Une aide, elle, change en cours d'année : elle se redemande chaque mois.
+    const avant = [...r.docs].reverse().find(d => typeof d.valeurs?.conventionne === 'boolean')?.valeurs, c = avant?.convention;
+    Object.assign(r, { vue: 'preparer', cle, ligne: x.ligne, q: x.q, adresses: r.bien && sfMentions(r.bien, r.sci),
+      rep: { aide: null, aideTexte: '', conv: avant ? avant.conventionne : null, maxTexte: c ? sfValeurChamp(c.loyer_max) : '', accTexte: c?.accessoire ? sfValeurChamp(c.accessoire) : '', vus: {} } });
+    // Chargés d'avance : l'enregistrement suit le geste de près. Un échec se dira en le demandant.
+    Promise.all([sfPolicePdf(), sfChargerBiblio('jspdf')]).catch(() => {});
+  }
+  sfQuitRendre();
+}
+function sfQuitRetour() {
+  if (!sfQuit || sfQuit.enCours) return;
+  Object.assign(sfQuit, { vue: 'mois', cle: null, doc: null, blob: null, rep: null });
+  sfQuitRendre();
+}
+function sfQuitRepondre(cle, v) {
+  const r = sfQuit;
+  if (!r?.rep || r.enCours) return;
+  r.rep[cle] = r.rep[cle] === v ? null : v;   // toucher le choix retenu le retire
+  sfQuitRendre();
+  sfAmenerDansLeChamp(document.getElementById(v && r.rep[cle] ? `qt-${cle}-champs` : 'qt-doc'));
+}
+// L'erreur se dit en quittant le champ, et reste : elle explique pourquoi le document ne s'affiche pas.
+function sfQuitSaisir(cle, champ, quitte = false) {
+  const r = sfQuit;
+  if (!r?.rep || r.enCours) return;
+  r.rep.vus[cle] = quitte;
+  if (!quitte) { r.rep[cle + 'Texte'] = champ.value; sfQuitRendre(champ); }
+  sfnErreur(champ.id, quitte ? sfQuittanceComplete(r.q, r.rep).erreurs[cle] || '' : '');
+}
+function sfQuitCourrier() {
+  const r = sfQuit, complet = sfQuittanceComplete(r.q, r.rep);
+  if (!complet.pret) return null;
+  const valeurs = sfQuittanceValeurs(r.q, complet, { ...r, conventionne: r.rep.conv });
+  return { valeurs, courrier: sfQuittanceDocument(valeurs) };
+}
+
+function sfQuitVuePreparer() {
+  const r = sfQuit, { q, rep, bien, sci, loc, enCours } = r, off = enCours ? 'disabled' : '', src = SF_QUITTANCE.sources;
+  const b = sfBailleur(bien, sci), le = `${sfQuitNom(q.type)} ${sfDeMois(r.cle)}`, titre = `${le} — ${sfReviserNom(loc)}`;
+  const retour = `<button class="sf-btn sf-btn--ghost" onclick="sfQuitRetour()" ${off}>Retour</button>`;
+  const sans = sfSansBailleur(b, 'La quittance', "sfQuitFermer(); sfGoParam('compte')", 'sfQuitBien()');
+  if (sans) return { titre, corps: sans.corps, pied: retour + sans.bouton };
+  if (r.adresses) return { titre, corps: `
+      <p class="bd-acq__intro">Ces mentions figurent sur le document. Stonefolio les garde pour vos prochains courriers.</p>${sfMentionsHtml(r, 'sfQuit', off)}`,
+    pied: `${retour}<button class="sf-btn sf-btn--primary" id="rv-ad-ok" onclick="sfQuitMentions()" ${off}>${enCours ? 'Enregistrement…' : 'Continuer'}</button>` };
+
+  const { erreurs } = sfQuittanceComplete(q, rep), pret = sfQuitCourrier();
+  const question = (cle, texte, aide, champs) => {
+    const o = (v, lab) => `<button type="button" class="sf-choix__o" id="qt-${cle}-${v ? 'oui' : 'non'}" aria-pressed="${rep[cle] === v}" onclick="sfQuitRepondre('${cle}', ${v})" ${off}>${lab}</button>`;
+    return `<div class="rv-q"><p class="rv-q__t"><span id="qt-${cle}-q">${texte}</span>${sfAide(aide, 'cette question')}</p>
+          <div class="sf-choix" role="group" aria-labelledby="qt-${cle}-q">${o(true, 'Oui')}${o(false, 'Non')}</div>
+          ${rep[cle] ? `<div id="qt-${cle}-champs">${champs}</div>` : ''}</div>`;
+  };
+  const champ = (cle, libelle, aide = '') => {
+    const e = rep.vus[cle] ? erreurs[cle] || '' : '';
+    return `<div class="bd-acq__sous sf-field">
+            <span class="sf-tete"><label class="sf-label" for="qt-${cle}">${libelle}</label>${sfAide(aide, libelle)}</span>
+            <input class="sf-input sf-montant${e ? ' sf-input--invalid' : ''}" id="qt-${cle}" type="text" inputmode="decimal" autocomplete="off" value="${esc(rep[cle + 'Texte'])}"
+                   oninput="sfQuitSaisir('${cle}', this)" onblur="sfQuitSaisir('${cle}', this, true)" aria-describedby="qt-${cle}-err" ${e ? 'aria-invalid="true" ' : ''}${off}>
+            <p class="sf-hint sf-hint--error" id="qt-${cle}-err"${e ? '' : ' hidden'}>${esc(e)}</p>
+          </div>`;
+  };
+  const quittance = q.type === 'quittance';
+  return { titre, corps: `
+      <p class="bd-acq__intro">Pointés pour ce mois\u00A0: <strong>${sfsEurCts(q.loyer)}</strong> de loyer et <strong>${sfsEurCts(q.charges)}</strong> de charges, reçus le <strong>${sfJourLong(q.date)}</strong>.${
+        q.surplus ? ` Les ${sfsEurCts(q.surplus)} versés en plus n’y figurent pas.` : ''}</p>
+      <section class="bd-acq__s">
+        <h3 class="bd-acq__st">${sfAccIcon('info', 15)} Avant de l’écrire</h3>
+        ${question('aide', `La Caf ou la MSA vous a-t-elle versé directement une partie de ces ${sfsEurCts(q.total)}\u00A0?`,
+          'Une aide au logement versée au bailleur se <b>déduit</b> du loyer, et le locataire doit le savoir. Le document distingue alors l’aide et ce que le locataire a payé lui-même.',
+          champ('aide', 'Aide reçue pour ce mois (€)'))}
+        ${quittance ? question('conv', 'Ce logement est-il conventionné, avec l’Anah ou avec l’État\u00A0?',
+          'Loc’Avantages, par exemple. La quittance d’un logement conventionné porte aussi son <b>loyer maximal</b>.',
+          champ('max', 'Loyer maximal de la convention, par mois (€)') + champ('acc', 'Loyer accessoire compris dans le loyer, s’il y en a un (€)', 'Un garage ou un jardin loué avec le logement, par exemple.')) : ''}
+        ${sfReviserSource(rep.aide && src.aide, quittance && rep.conv && src.convention)}
+      </section>
+      ${pret ? `
+      <section class="bd-acq__s">
+        <h3 class="bd-acq__st">${sfAccIcon('doc', 15)} Le document</h3>
+        ${sfCourrierHtml(pret.courrier)}
+        ${sfReviserSource(src.regle, quittance && src.modele)}
+        <div class="bd-acq__sous"><button type="button" class="sf-btn sf-btn--ghost sf-btn--sm rv-lien" onclick="sfQuit.adresses = sfMentions(sfQuit.bien, sfQuit.sci, true); sfQuitRendre()" ${off}>${sfAccIcon('crayon', 14)} Modifier les adresses</button></div>
+      </section>` : ''}`,
+    pied: `${retour}<button class="sf-btn sf-btn--primary" id="qt-ok" onclick="sfQuitEnregistrer()" ${pret && !enCours ? '' : 'disabled'}>${enCours ? 'Enregistrement…' : `${sfAccIcon('check', 16)} Enregistrer ${quittance ? 'la quittance' : 'le reçu'}`}</button>` };
+}
+function sfQuitMentions() { return sfMentionsEnregistrer(() => sfQuit, sfQuitRendre); }
+
+async function sfQuitEnregistrer() {
+  const r = sfQuit, pret = r?.vue === 'preparer' && !r.adresses && !r.enCours ? sfQuitCourrier() : null;
+  if (!pret) return;
+  r.enCours = 'document';
+  sfQuitRendre();
+  let relire = false;
+  try {
+    const { data, error } = await db.from('loyers_mensuels').select('*').eq('id', r.ligne.id).maybeSingle();
+    if (error) throw error;
+    if (JSON.stringify(sfQuittanceCalcul(data, r.loc, r.jour)) !== JSON.stringify(r.q)) throw sfErreurDite('Le pointage de ce mois vient de changer\u00A0: relisez le document', { relire: true });
+    const blob = await sfCourrierPdf(pret.courrier), v = pret.valeurs;
+    const doc = await sfArchiver({ type: v.type, loc: r.loc, bien: r.bien, jour: r.jour, periode: v.periode, modele: SF_QUITTANCE.modeles[v.type], valeurs: v, blob });
+    r.docs.push(doc);
+    Object.assign(r, { vue: 'document', doc, blob, rep: null });
+    showNotif(`${sfQuitNom(v.type)} ${v.type === 'recu' ? 'enregistré' : 'enregistrée'}`);
+  } catch (e) {
+    // Une seule quittance par période, en base : celle qui existe s'ouvre.
+    const deja = e?.code === '23505';
+    relire = deja || !!e?.relire;
+    showNotif(deja ? 'Une quittance existe déjà pour ce mois : la voici' : e?.dit || 'Le document n’a pas pu être enregistré. Réessayez.', true);
+  } finally {
+    r.enCours = null;
+    if (sfQuit === r) { if (relire) sfQuitDemarrer(r.locId, { cle: r.cle }); else sfQuitRendre(); }
+  }
+}
+
+// ── 3. Un document enregistré ───────────────────────────────────────────────
+function sfQuitDocument(id) {
+  const r = sfQuit, doc = r?.docs.find(d => d.id === id);
+  if (!doc || r.enCours) return;
+  Object.assign(r, { vue: 'document', doc, blob: null, rep: null, cle: doc.periode_debut.slice(0, 7), accord: '' });
+  sfQuitRendre();
+  // Lu d'avance : un partage doit suivre le geste de près. Un échec se dira en le demandant.
+  sfDocLirePdf(doc).then(b => { if (sfQuit === r && r.doc === doc) r.blob = b; }).catch(() => {});
+}
+
+function sfQuitVueDocument() {
+  const r = sfQuit, { doc, loc, enCours, jour } = r, v = doc.valeurs || {}, off = enCours ? 'disabled' : '', src = SF_QUITTANCE.sources;
+  const e = doc.type === 'recu' ? '' : 'e', change = sfQuitMois().find(x => x.cle === r.cle)?.change;
+  const bouton = (lab, icone, fn, type = 'secondary') => `<button type="button" class="sf-btn sf-btn--${type} sf-btn--sm" id="qt-b-${icone}" onclick="${fn}" ${off}>${sfAccIcon(icone, 14)} ${lab}</button>`;
+  return { titre: `${sfQuitNom(doc.type)} ${sfDeMois(r.cle)} — ${sfReviserNom(loc)}`, corps: `
+      <p class="bd-acq__intro"><strong>${sfsEurCts(v.verse)}</strong> ${v.aide ? `versés par le locataire, après ${sfsEurCts(v.aide)} d’aide au logement,` : 'reçus'} pour la période du <strong>${sfJourLong(doc.periode_debut)}</strong> au <strong>${sfJourLong(doc.periode_fin)}</strong>. Fait${e} le <strong>${sfJourLong(doc.date_document)}</strong>.</p>
+      ${change ? `<p class="bd-acq__note qt-alerte">${sfAccIcon('alerte', 15)} <span>Le pointage de ce mois a changé depuis. Si cette quittance n’est plus juste, supprimez-la et refaites-la.</span></p>` : ''}
+      <section class="bd-acq__s">
+        <h3 class="bd-acq__st">${sfAccIcon('crayon', 15)} Exemplaire signé</h3>
+        ${doc.scan_path ? `
+        <div class="rv-actions">${bouton('Ouvrir', 'doc', 'sfQuitVoirScan()')}${bouton('Remplacer', 'echange', "document.getElementById('qt-scan').click()", 'ghost')}${bouton('Retirer', 'poubelle', 'sfQuitRetirerScan()', 'ghost')}</div>
+        <div class="bd-acq__sous sf-field"><label class="sf-label" for="qt-signe">Date de signature</label>
+          <input type="date" class="sf-input" id="qt-signe" value="${esc(doc.signe_le || '')}" min="${doc.date_document}" max="${jour}" onchange="sfQuitSigneLe(this)" onblur="sfQuitSigneLe(this, true)" aria-describedby="qt-signe-err" ${off}>
+          <p class="sf-hint sf-hint--error" id="qt-signe-err" hidden></p></div>` : `
+        <p class="bd-acq__sx">Imprimez le PDF, signez-le, puis gardez ici l’exemplaire signé, en PDF ou en photo.</p>
+        <div class="rv-actions">${enCours === 'scan' ? '<button type="button" class="sf-btn sf-btn--secondary sf-btn--sm" disabled>Envoi…</button>' : bouton('Ajouter l’exemplaire signé', 'trombone', "document.getElementById('qt-scan').click()")}</div>`}
+        <input type="file" id="qt-scan" accept="application/pdf,image/*" hidden onchange="sfQuitScan(this)">
+      </section>
+      <section class="bd-acq__s">
+        <h3 class="bd-acq__st">${sfAccIcon('envoi', 15)} Remise par e-mail</h3>
+        ${loc.quittance_email_le ? `
+        <p class="bd-acq__sx">${esc(sfReviserNom(loc))} a donné son accord le ${sfJourLong(loc.quittance_email_le)}. ${doc.scan_path ? 'L’exemplaire signé part avec le message.' : 'Le PDF part avec le message, <strong>sans signature</strong>.'}</p>
+        <div class="rv-actions">${bouton('Envoyer par e-mail', 'envoi', 'sfQuitEnvoyer()')}${bouton('Retirer cet accord', 'croix', 'sfQuitAccord(null)', 'ghost')}</div>` : `
+        <p class="bd-acq__sx">Il faut l’accord exprès du locataire. Sans lui, remettez le document sur papier.</p>
+        <div class="sf-field"><label class="sf-label" for="qt-accord">Date de son accord</label>
+          <input type="date" class="sf-input" id="qt-accord" value="${esc(r.accord || '')}" min="${SF_BAIL_ANNEE_MIN}-01-01" max="${jour}" onchange="sfQuitAccordDate(this)" onblur="sfQuitAccordDate(this, true)" aria-describedby="qt-accord-err" ${off}>
+          <p class="sf-hint sf-hint--error" id="qt-accord-err" hidden></p></div>
+        <div class="bd-acq__sous"><button type="button" class="sf-btn sf-btn--secondary sf-btn--sm" id="qt-accord-ok" onclick="sfQuitAccord(sfQuit.accord)" ${r.accord && !enCours ? '' : 'disabled'}>Enregistrer son accord</button></div>`}
+        ${sfReviserSource(src.regle)}
+      </section>
+      <section class="bd-acq__s"><button type="button" class="sf-btn sf-btn--ghost sf-btn--sm rv-lien" onclick="sfQuitSupprimer()" ${off}>${sfAccIcon('poubelle', 14)} Supprimer ce document</button></section>`,
+    pied: `<button class="sf-btn sf-btn--ghost" onclick="sfQuitRetour()" ${off}>Toutes ses quittances</button>
+        <button class="sf-btn sf-btn--primary" id="qt-pdf" onclick="sfQuitTelecharger()" ${off}>${enCours === 'lecture' ? 'Préparation…' : `${sfAccIcon('doc', 16)} Télécharger le PDF`}</button>` };
+}
+
+/* Un geste à la fois sur un document : la garde se pose avant le premier `await`, et tout refus se
+   dit. Rend vrai si le geste a abouti. */
+async function sfQuitGeste(quoi, faire, echec) {
+  const r = sfQuit;
+  if (!r?.doc || r.enCours) return false;
+  r.enCours = quoi;
+  sfQuitRendre();
+  try {
+    await faire(r, r.doc);
+    return true;
+  } catch (e) {
+    showNotif(e?.dit || `${echec} : ${e?.message || 'réessayez'}`, true);
+    return false;
+  } finally {
+    r.enCours = null;
+    if (sfQuit === r) sfQuitRendre();
+  }
+}
+// Une écriture refusée par les règles d'accès ne lève rien : elle ne rend aucune ligne.
+async function sfQuitEcrire(table, id, valeur) {
+  const { data, error } = await db.from(table).update(valeur).eq('id', id).select('id');
+  if (error) throw error;
+  if (!data?.length) throw new Error('la fiche n’a pas pu être modifiée');
+}
+const sfQuitNomPdf = (doc, loc) => sfNomPdf(doc.date_document, `${sfQuitNom(doc.type)} ${sfMoisLong(doc.periode_debut.slice(0, 7))}`, loc.nom);
+
+function sfQuitTelecharger() {
+  return sfQuitGeste('lecture', async (r, doc) => {
+    r.blob = r.blob || await sfDocLirePdf(doc);
+    sfTelechargerFichier(sfQuitNomPdf(doc, r.loc), r.blob);
+    showNotif('Document téléchargé');
+  }, 'Téléchargement impossible');
+}
+async function sfQuitScan(champ) {
+  const fichier = champ.files?.[0];
+  if (!fichier) return;
+  await sfQuitGeste('scan', async (r, doc) => {
+    const { blob, ext } = await sfDocSigne(fichier), chemin = `${currentUser.id}/${doc.id}/signe-${crypto.randomUUID()}.${ext}`, avant = doc.scan_path;
+    await TI_STORAGE.upload(SF_DOC_BUCKET, doc.id, blob, 'signe', { cacheControl: '0', chemin });
+    const valeur = { scan_path: chemin, scan_ajoute_le: new Date().toISOString() };
+    try { await sfQuitEcrire('documents_bail', doc.id, valeur); } catch (e) { await TI_STORAGE.remove(SF_DOC_BUCKET, chemin); throw e; }
+    Object.assign(doc, valeur);
+    if (avant) await TI_STORAGE.remove(SF_DOC_BUCKET, avant);
+    showNotif('Exemplaire signé ajouté');
+  }, 'Exemplaire signé non ajouté');
+}
+// v=105 : la fenêtre s'ouvre pendant le geste, le lien court et sans cache la remplit ensuite.
+async function sfQuitVoirScan() {
+  const w = window.open('', '_blank');
+  if (w) w.opener = null;
+  const src = await TI_STORAGE.lienCourt(SF_DOC_BUCKET, sfQuit?.doc?.scan_path);
+  if (!src) { if (w) w.close(); showNotif('L’exemplaire signé n’a pas pu être ouvert', true); return; }
+  if (w) w.location.href = src; else window.location.href = src;
+}
+async function sfQuitRetirerScan() {
+  const r = sfQuit;
+  if (!r?.doc || r.enCours || !(await sfConfirmer({ titre: 'Retirer l’exemplaire signé', question: 'Effacer cet exemplaire signé ?',
+    detail: 'Le PDF enregistré reste. La date de signature s’efface avec lui.', ok: 'Effacer', danger: true })) || sfQuit !== r) return;
+  await sfQuitGeste('scan', async (_, doc) => {
+    const chemin = doc.scan_path, vide = { scan_path: null, scan_ajoute_le: null, signe_le: null };
+    await sfQuitEcrire('documents_bail', doc.id, vide);
+    Object.assign(doc, vide);
+    const { error } = await TI_STORAGE.remove(SF_DOC_BUCKET, chemin);
+    showNotif(error ? 'Exemplaire retiré, mais son fichier n’a pas pu être effacé' : 'Exemplaire signé retiré', !!error);
+  }, 'Exemplaire signé non retiré');
+}
+/* Une date lue dans son champ : complète, entre `min` et aujourd'hui. Pendant la frappe d'une année, un
+   champ de date annonce l'an 2 puis l'an 20 : l'erreur ne se dit qu'en le quittant. undefined : pas encore. */
+function sfQuitDate(champ, quitte, min) {
+  const v = champ.value || '', ok = !champ.validity?.badInput && (!v || (sfDateEntre(v, 1980, 2100) && v >= min && v <= sfQuit.jour));
+  if (ok || quitte) sfnErreur(champ.id, ok ? '' : champ.validity?.badInput ? 'Cette date est incomplète.' : `Indiquez une date entre le ${sfJourLong(min)} et aujourd’hui.`);
+  return ok ? v || null : undefined;
+}
+/* Enregistrée en quittant le champ, sans rien redessiner : il garde la main, et le clic qui suit n'est
+   pas mangé. L'un après l'autre : deux envois rapprochés pourraient arriver dans le désordre. */
+function sfQuitSigneLe(champ, quitte = false) {
+  const r = sfQuit, doc = r?.doc;
+  if (!doc?.scan_path || r.enCours) return;
+  const v = sfQuitDate(champ, quitte, doc.date_document), avant = doc.signe_le;
+  if (!quitte || v === undefined || v === avant) return;
+  doc.signe_le = v;
+  r.file = (r.file || Promise.resolve()).then(() => sfQuitEcrire('documents_bail', doc.id, { signe_le: v })).then(
+    () => showNotif(v ? 'Date de signature enregistrée' : 'Date de signature retirée'),
+    e => { doc.signe_le = avant; showNotif('Date non enregistrée : ' + (e.message || 'réessayez'), true); if (sfQuit === r) sfQuitRendre(); });
+  return r.file;
+}
+function sfQuitAccordDate(champ, quitte = false) {
+  const r = sfQuit;
+  if (!r?.doc || r.enCours) return;
+  const v = sfQuitDate(champ, quitte, SF_BAIL_ANNEE_MIN + '-01-01') || '';
+  const ok = document.getElementById('qt-accord-ok');
+  r.accord = v;
+  if (ok) ok.disabled = !v;
+}
+function sfQuitAccord(jour) {
+  return sfQuitGeste('accord', async r => {
+    await sfQuitEcrire('locataires', r.loc.id, { quittance_email_le: jour || null });
+    r.loc.quittance_email_le = jour || null;
+    r.accord = '';
+    showNotif(jour ? 'Accord enregistré' : 'Accord retiré');
+  }, 'Accord non enregistré');
+}
+/* Un lien « mailto: » ne joint pas de fichier. Au doigt, la feuille de partage du système le fait ;
+   ailleurs, le document se télécharge et le message s'ouvre, à compléter. Rien ne part tout seul. */
+function sfQuitEnvoyer() {
+  return sfQuitGeste('lecture', async (r, doc) => {
+    if (!r.loc.quittance_email_le) return;
+    let blob = r.scan?.chemin === doc.scan_path ? r.scan?.blob : null;
+    if (doc.scan_path && !blob) {
+      const { data, error } = await db.storage.from(SF_DOC_BUCKET).download(doc.scan_path);
+      if (error || !data) throw sfErreurDite('L’exemplaire signé n’a pas pu être lu. Vérifiez votre connexion, puis réessayez');
+      r.scan = { chemin: doc.scan_path, blob: blob = data };
+    }
+    blob = blob || r.blob || (r.blob = await sfDocLirePdf(doc));
+    const nom = sfQuitNomPdf(doc, r.loc).replace(/pdf$/, doc.scan_path ? doc.scan_path.split('.').pop() : 'pdf'), fichier = new File([blob], nom, { type: blob.type || 'application/pdf' });
+    const quoi = `${doc.type === 'recu' ? 'reçu' : 'quittance'} de loyer ${sfDeMois(r.cle)}`, sujet = quoi[0].toUpperCase() + quoi.slice(1);
+    const signature = doc.valeurs?.bailleur?.nom || '', texte = `Bonjour,\n\nVous trouverez ci-joint votre ${quoi}.\n\nCordialement,\n${signature}`;
+    if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [fichier] })) {
+      try { await navigator.share({ files: [fichier], title: sujet, text: texte }); }
+      catch (e) { if (e?.name !== 'AbortError') throw sfErreurDite('Le partage n’a pas pu s’ouvrir\u00A0: appuyez de nouveau sur «\u00A0Envoyer par e-mail\u00A0»'); }
+      return;
+    }
+    sfTelechargerFichier(nom, blob);
+    Object.assign(document.createElement('a'), { href: `mailto:${encodeURIComponent(r.loc.email || '')}?subject=${encodeURIComponent(sujet)}&body=${encodeURIComponent(texte)}` }).click();
+    showNotif('Document téléchargé : joignez-le au message');
+  }, 'Envoi impossible');
+}
+async function sfQuitSupprimer() {
+  const r = sfQuit, doc = r?.doc;
+  if (!doc || r.enCours || !(await sfConfirmer({ titre: 'Supprimer ce document', question: `Supprimer ${doc.type === 'recu' ? 'ce reçu' : 'cette quittance'} ${sfDeMois(r.cle)} ?`,
+    detail: `Son PDF${doc.scan_path ? ' et son exemplaire signé s’effacent' : ' s’efface'} de Stonefolio. Ce que vous avez déjà remis au locataire reste entre ses mains.`, ok: 'Supprimer', danger: true })) || sfQuit !== r) return;
+  await sfQuitGeste('document', async () => {
+    const { data, error } = await db.from('documents_bail').delete().eq('id', doc.id).select('id');
+    if (error) throw error;
+    if (!data?.length) throw new Error('réessayez');
+    Object.assign(r, { docs: r.docs.filter(d => d !== doc), vue: 'mois', doc: null, blob: null, cle: null });
+    const { error: reste } = await TI_STORAGE.remove(SF_DOC_BUCKET, [doc.pdf_path, doc.scan_path]);
+    showNotif(reste ? 'Document supprimé, mais son fichier n’a pas pu être effacé' : 'Document supprimé', !!reste);
+  }, 'Document non supprimé');
 }
 
 /* LE DÉPÔT EST RENDU — le dernier acte, celui qui referme le bail.
@@ -16139,16 +16793,11 @@ async function saveLocataire() {
 async function deleteLocataire() {
   if(!editingLocataireId) return;
   if(!(await sfConfirmer({ titre: 'Supprimer le locataire', question: 'Supprimer définitivement ce locataire ?',
-    detail: 'Ses documents partent avec lui. Ses <strong>loyers mensuels sont conservés</strong>, '
+    detail: 'Ses documents et ses <strong>quittances</strong> partent avec lui. Ses <strong>loyers mensuels sont conservés</strong>, '
           + 'mais ne lui seront plus rattachés.',
     ok: 'Supprimer', danger: true }))) return;
-  // Nettoyer les documents Storage rattachés (best-effort)
-  const loc = allLocataires.find(x=>x.id===editingLocataireId);
-  if(loc && Array.isArray(loc.documents)){
-    const paths = loc.documents.map(d=>d.storage_path).filter(Boolean);
-    if(paths.length) await TI_STORAGE.remove('locataires-documents', paths);
-  }
-  const { error } = await db.from('locataires').delete().eq('id', editingLocataireId);
+  const loc = allLocataires.find(x=>x.id===editingLocataireId) || { id: editingLocataireId };
+  const error = await sfSupprimerLocataires([loc]);
   if(error) { showNotif('Erreur : '+error.message, true); return; }
   showNotif('Locataire supprimé');
   closeAdmModal();

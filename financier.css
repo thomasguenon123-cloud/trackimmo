@@ -583,6 +583,7 @@
 .mfx-popup__x:hover{ background:var(--sf-surface-3); color:var(--sf-text); }
 .mfx-popup__a{ display:flex; justify-content:flex-end; gap:var(--sf-space-4);
   margin-top:var(--sf-space-6); }
+.mfx-popup__q{ margin-right:auto; }
 /* ⚠️ `mfPopupStatutChange` bascule la classe `.selected`, pas `aria-checked` :
    les deux doivent donc peindre pareil. La maquette n'employait que l'attribut
    parce qu'elle n'avait pas de gestionnaire — reprendre son CSS seul aurait

@@ -2726,6 +2726,33 @@ body:has(.sfn-barre) .sf-topnav__tests{ bottom:calc(84px + env(safe-area-inset-b
 .bd-acq__liste + .sf-source{ margin-top:var(--sf-space-4); }
 .rv-lettre:focus-visible{ outline:var(--sf-focus-width) solid var(--sf-focus); outline-offset:var(--sf-focus-offset); }
 
+/* LES QUITTANCES (v=126) : un mois par ligne, ce qu'il permet à droite ; puis le document, tel
+   qu'il s'imprimera. */
+.qt-liste{ list-style:none; margin:var(--sf-space-4) 0 0; padding:0; }
+.qt-mois{ display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+  gap:var(--sf-space-5); padding:var(--sf-pad-ligne-y) 0; border-bottom:1px solid var(--sf-border); }
+.qt-mois:last-child{ border-bottom:0; }
+.qt-mois__c{ min-width:0; }
+.qt-mois__t{ display:flex; flex-wrap:wrap; align-items:center; gap:var(--sf-space-4); margin:0;
+  font-size:var(--sf-font-body); font-weight:var(--sf-weight-semibold); color:var(--sf-text); }
+.qt-mois__x{ margin:var(--sf-space-2) 0 0; font-size:var(--sf-font-body-sm); color:var(--sf-text-2); line-height:1.55; }
+.qt-doc{ overflow-wrap:anywhere; padding:var(--sf-pad-carte); margin:var(--sf-space-5) 0 var(--sf-space-4);
+  background:var(--sf-surface-2); border:1px solid var(--sf-border); border-radius:var(--sf-radius-sm);
+  font-size:var(--sf-font-body-sm); line-height:1.6; color:var(--sf-text); }
+.qt-doc:focus-visible{ outline:var(--sf-focus-width) solid var(--sf-focus); outline-offset:var(--sf-focus-offset); }
+.qt-doc p{ margin:0 0 var(--sf-space-5); }
+.qt-doc .rv-dl{ margin-bottom:var(--sf-space-6); }
+.qt-doc p.qt-doc__d{ margin-left:50%; }
+.qt-doc p.qt-doc__s{ margin-top:var(--sf-space-7); }
+.qt-doc__t{ font-size:var(--sf-font-body); font-weight:var(--sf-weight-semibold); }
+.qt-doc p.qt-doc__p{ margin:var(--sf-space-7) 0 0; font-size:var(--sf-font-label); color:var(--sf-text-2); }
+.qt-alerte{ display:flex; align-items:flex-start; gap:var(--sf-space-4); margin:0 0 var(--sf-space-6); color:var(--sf-alert); }
+.qt-alerte svg{ flex-shrink:0; margin-top:3px; }
+@media (max-width: 560px){
+  .qt-mois{ grid-template-columns:minmax(0,1fr); gap:var(--sf-space-4); }
+  .qt-mois > .sf-btn{ width:100%; justify-content:center; }
+}
+
 /* Un choix se lit comme un choix : deux ou trois cartes de même poids, et
    celle qui est retenue le montre — bordure, fond, et non la seule couleur. */
 .bd-acq__choix{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--sf-space-4); }

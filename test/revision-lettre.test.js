@@ -19,7 +19,7 @@ const REVISION = { date_revision: '2026-07-20', demande: '2026-12-25', enregistr
   dpe: { classe: 'D', date: '2023-05-10', numero: '2359E1234567A' }, passoire: false };
 const BAIL = { id: 'l', prenom: 'Sacha', nom: 'Exemple', bien_id: 'b', statut: 'Actif', type_bail: 'Vide', date_entree: '2025-07-20', loyer_bail_hc: 606.91, charges_bail: 60, revisions: [REVISION] };
 const BIEN = { id: 'b', titre: 'T2 Anzin', adresse: '12 rue des Lilas, appartement 4', code_postal: '59410', ville: 'Anzin', mode_detention: 'propre', sci_id: null };
-const SCI = { id: 's', nom_sci: 'SCI Exemple', siret: '12345678900019', adresse: '1 rue de l’Exemple, 75001 Paris' };
+const SCI = { id: 's', nom_sci: 'SCI Exemple', siret: '12345678900019', adresse: '1 rue de l’Exemple, 75001 Paris', greffe_ville: 'Paris' };
 
 // La fenêtre ouverte sur la lettre. `r` : ce qui change dans la révision.
 function poser({ r = {}, loc = {}, bien = {}, sci = null, adresse = '3 rue des Iris, 59000 Lille', profil = { first_name: 'Alex', last_name: 'Modèle' }, jour = '2026-12-25' } = {}) {
@@ -89,18 +89,21 @@ test('la dernière révision, pas une autre', () => {
   assert.match(espaces(app.sfCourrierTexte(lire(app, 'sfReviserCourrier()'))), /prévue au 20 juillet 2026[\s\S]*606,91 €/);
 });
 
-test('au nom d’une SCI : son siège, son numéro, « nous », et ce qu’il reste à ajouter à la main', () => {
+test('au nom d’une SCI : son siège, son numéro, la ville de son greffe, et « nous »', () => {
   const sci = { mode_detention: 'sci', sci_id: 's' }, t = texte({ bien: sci, sci: SCI, adresse: '' });
-  assert.match(t, /nous vous demandons la révision[\s\S]*nos salutations distinguées\.\n\nPour la SCI Exemple\n1 rue de l’Exemple\n75001 Paris\nSIREN 123 456 789\n/);
+  assert.match(t, /nous vous demandons la révision[\s\S]*nos salutations distinguées\.\n\nPour la SCI Exemple\n1 rue de l’Exemple\n75001 Paris\nSIREN 123 456 789 RCS Paris\n/);
   assert.doesNotMatch(t, /\b(je|mes)\b|Alex/);
   assert.match(texte({ bien: sci, sci: SCI, r: { demande: '2026-09-09' } }), /nous vous avons demandé le 9 septembre 2026/);
   assert.match(texte({ bien: sci, sci: { ...SCI, nom_sci: 'Les Tilleuls' } }), /\n\nPour Les Tilleuls\n/);
-  // Le code de commerce veut le numéro et la mention RCS : ce qui manque se dit, rien ne s'invente.
-  assert.match(net(vue({ bien: sci, sci: SCI }).corps), /doit aussi porter la mention RCS, suivie de la ville de son greffe : ajoutez-la à la main\.[\s\S]*Sources : ANIL ; code de commerce, article R123-237\./);
-  const sans = { bien: sci, sci: { ...SCI, siret: '1234' } };
-  assert.doesNotMatch(texte(sans), /SIREN/);
-  assert.match(net(vue(sans).corps), /son numéro SIREN et la mention RCS[\s\S]*ajoutez-les à la main/);
-  assert.doesNotMatch(net(vue({}).corps), /RCS/);
+  // Le code de commerce veut les trois : ce qui manque se demande, avec sa source, et rien ne s'invente.
+  for (const [plus, vide] of [[{ greffe_ville: null }, 'greffe'], [{ siret: '1234' }, 'siren'], [{ siret: null }, 'siren'], [{ adresse: null }, 'bailleur']]) {
+    const f = vue({ bien: sci, sci: { ...SCI, ...plus } }).corps;
+    assert.doesNotMatch(f, /id="rv-lettre"/, `sans ${vide}, la lettre s’affiche`);
+    assert.match(f, new RegExp(`id="rv-ad-${vide}"`));
+    assert.match(net(f), /Source : code de commerce, article R123-237\./);
+  }
+  assert.doesNotMatch(vue({ adresse: '' }).corps, /rv-ad-(greffe|siren)|R123-237/, 'une personne n’a ni greffe ni SIREN');
+  assert.doesNotMatch(net(vue({ bien: sci, sci: SCI }).corps), /à la main/);
 });
 
 test('sans savoir au nom de qui écrire, pas de lettre : on demande', () => {
@@ -154,6 +157,17 @@ test('chaque adresse s’écrit là où elle vit, et seulement si elle change', 
   saisir('5 quai Neuf, 69002 Lyon', '12 rue des Lilas');
   await app.sfReviserAdresses();
   assert.deepEqual(json(j).map(e => [e.table, e.valeur, e.filtre]), [['sci', { adresse: '5 quai Neuf, 69002 Lyon' }, ['id', 's']], ['biens', { adresse: '12 rue des Lilas' }, ['id', 'b']]]);
+
+  // Le numéro et le greffe d'une SCI : un numéro impossible est refusé, le reste s'écrit d'un coup.
+  j = base();
+  poser({ bien: { mode_detention: 'sci' }, sci: { ...SCI, siret: null, greffe_ville: null } });
+  Object.assign(lire(app, 'sfRev.adresses'), { siren: '12345', greffe: 'Lyon' });
+  await app.sfReviserAdresses();
+  assert.equal(j.length, 0, 'un SIREN de cinq chiffres passe');
+  Object.assign(lire(app, 'sfRev.adresses'), { siren: '123 456 789', greffe: ' Lyon ' });
+  await app.sfReviserAdresses();
+  assert.deepEqual(json(j).map(e => [e.table, e.valeur]), [['sci', { siret: '123 456 789', greffe_ville: 'Lyon' }]]);
+  assert.match(espaces(app.sfCourrierTexte(lire(app, 'sfReviserCourrier()'))), /SIREN 123 456 789 RCS Lyon/);
 
   j = base();
   poser(); app.sfReviserLettre(true);

@@ -169,7 +169,13 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
     await bouton('Fermer').click();
     await p.evaluate(() => { Object.assign(window.__BANC.tables.biens.find(x => x.id === 'bien-lyon') || {}, { mode_detention: 'sci', sci_id: window.__BANC.tables.sci[0].id }); return sfReviserDemarrer('loc-2'); });
     await bouton('Lettre au locataire').click();
-    await dit(/mention RCS, suivie de la ville de son greffe[\s\S]*nous vous avons demandé[\s\S]*Pour la SCI Exemple\s1 rue de l’Exemple\s75001 Paris\sSIREN 123 456 789/, 'la lettre d’une SCI');
+    // Il manque la ville de son greffe : elle se demande une fois, le reste est repris.
+    attendre(await p.inputValue('#rv-ad-siren') === '12345678900019' && await p.inputValue('#rv-ad-greffe') === '', 'les mentions de la SCI ne sont pas demandées');
+    await deborde('les mentions d’une SCI'); await photo('mentions-sci');
+    await p.fill('#rv-ad-greffe', 'Paris'); await bouton('Voir la lettre').click();
+    await p.waitForSelector('#rv-lettre');
+    attendre(await p.evaluate(() => window.__BANC.tables.sci[0].greffe_ville) === 'Paris', 'la ville du greffe n’est pas gardée');
+    await dit(/nous vous avons demandé[\s\S]*Pour la SCI Exemple\s1 rue de l’Exemple\s75001 Paris\sSIREN 123 456 789 RCS Paris/, 'la lettre d’une SCI');
     await deborde('la lettre d’une SCI'); await photo('lettre-sci');
     await bouton('Fermer').click();
     await p.evaluate(() => sfReviserDemarrer('loc-2'));

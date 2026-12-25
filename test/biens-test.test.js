@@ -330,10 +330,10 @@ test('la purge emporte les locataires des fiches de test, sur ce compte seulemen
   const questions = [];
   ctx.sfConfirmer = async q => { questions.push(q); return true; };
   const retires = [];
-  lire(ctx, 'TI_STORAGE').remove = async (seau, chemins) => { retires.push([seau, chemins]); };
-  const appels = dbEnregistreur(ctx, (table, ops) =>
-    (table === 'locataires' && ops.some(o => o[0] === 'select')
-      ? [{ id: 'l-test', documents: [{ storage_path: 'u-admin/bail.pdf' }] }] : []));
+  lire(ctx, 'TI_STORAGE').remove = async (seau, chemins) => { retires.push([seau, Array.from(chemins), appels.some(x => x.table === 'locataires' && a(x, 'delete'))]); };
+  const appels = dbEnregistreur(ctx, (table, ops) => !ops.some(o => o[0] === 'select') ? []
+    : table === 'locataires' ? [{ id: 'l-test', documents: [{ storage_path: 'u-admin/bail.pdf' }] }]
+    : table === 'documents_bail' ? [{ pdf_path: 'u-admin/q/document.pdf', scan_path: null }, { pdf_path: 'u-admin/r/document.pdf', scan_path: 'u-admin/r/signe.jpg' }] : []);
   await ctx.purgeTestData();
 
   const lecture = appels.find(x => x.table === 'locataires' && a(x, 'select'));
@@ -347,7 +347,11 @@ test('la purge emporte les locataires des fiches de test, sur ce compte seulemen
   assert.ok(iLoc < iBiens, 'les locataires partent AVANT leurs biens');
   assert.deepEqual(appels[iLoc].ops.find(o => o[0] === 'eq'), ['eq', 'user_id', 'u-admin'],
     'la suppression des locataires doit écrire le compte visé, sans s\'en remettre à la RLS');
-  assert.deepEqual(retires, [['locataires-documents', ['u-admin/bail.pdf']]], 'leurs documents partent avec eux');
+  const lus = appels.find(x => x.table === 'documents_bail');
+  assert.deepEqual(Array.from(arg(lus, 'in')[2]), ['l-test'], 'les quittances de ces seuls locataires');
+  assert.ok(appels.indexOf(lus) < iLoc, 'les fichiers se lisent AVANT : la cascade emporte leurs lignes');
+  assert.deepEqual(retires, [['locataires-documents', ['u-admin/bail.pdf', 'u-admin/q/document.pdf', 'u-admin/r/document.pdf', 'u-admin/r/signe.jpg'], true]],
+    'leurs documents et leurs quittances partent avec eux, une fois leurs lignes supprimées');
   assert.match(questions[0].detail, /1 locataire/, 'la confirmation doit dire que le locataire part aussi');
 });
 
