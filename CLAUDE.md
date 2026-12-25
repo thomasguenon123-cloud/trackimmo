@@ -90,7 +90,7 @@
    revenir en arrière), une étape à la fois — puis **vérifiée en lecture** de
    notre côté, sans le croire sur parole. Lecture SQL libre pour vérifier.
    Quand il délègue UN script (24/12, `MIGRATION-MAISON-ET-FRAIS.sql` ; 25/12,
-   `MIGRATION-DPE-ET-REVISION.sql`), la session le joue par `apply_migration`, sans
+   `MIGRATION-DPE-ET-REVISION.sql`, puis `MIGRATION-DOCUMENTS-BAIL.sql`), la session le joue par `apply_migration`, sans
    ses `begin`/`commit` (l'outil les pose) : relevé avant (empreinte des lignes),
    lecture après, en-tête du script en « JOUÉ ». L'accord vaut pour ce script-là.
    ⚠️ **Le connecteur MCP Supabase sert aussi TrackTrading** : le 18/10, Thomas
@@ -98,6 +98,8 @@
    projet visé (`get_project_url` doit rendre l'URL de Stonefolio, celle de la
    CSP d'`index.html`) ; sinon, ne rien lire ni écrire, et le dire à Thomas. Les
    outils demandent un `project_id` (25/12) : le prendre dans cette même adresse.
+   Les connecteurs (Supabase, Linear) changent de nom d'une session à l'autre : les chercher par
+   mot-clé, et vérifier si un appel coupé a eu lieu avant de le refaire.
 6. **Jamais de chiffre recopié** d'une note précédente : on le re-mesure sur le
    code ou la base du jour, et on livre la méthode qui le produit. Plusieurs
    chiffres du backlog se sont révélés faux exactement de cette façon.
@@ -345,12 +347,33 @@ transcription.
   ENREGISTRÉE : un seul contenu, un texte à copier et un PDF à signer. Elle n'affirme que ce que
   les fiches savent ; elle ne s'antidate pas (elle porte le jour de l'enregistrement, et rappelle
   une demande plus ancienne) ; le bailleur ne se suppose pas. Les adresses se demandent une fois et
-  s'écrivent là où elles vivent. Un courrier de société doit porter son SIREN, son siège et « RCS »
-  suivi de la ville du greffe (code de commerce, R123-237) : cette ville n'est pas en base, l'écran
-  dit de l'ajouter. Gardes : `revision-fenetre.test.js`, `revision-rappels.test.js`,
+  s'écrivent là où elles vivent. Un courrier de société, récépissé compris, porte son SIREN, son siège
+  et « RCS » suivi de la ville du greffe (code de commerce, R123-237) : ils se demandent avec les
+  adresses (`sci.greffe_ville`, v=126). Gardes : `revision-fenetre.test.js`, `revision-rappels.test.js`,
   `revision-lettre.test.js`, et à l'écran `banc/reviser.mjs`, qui relit le vrai PDF.
-- **Documents du bail** (demande du 25/12, THO-180 ; cadrage dans Linear, rien de construit) :
-  bail, état des lieux, quittance. ⚠️ **Un texte légal se COPIE, il ne s'écrit jamais** : les
+- **Quittances** (v=126, THO-13) : bouton « Quittances » sur la carte du locataire, « Quittance »
+  dans l'encaissement d'un mois payé. **Les montants reçus décident, jamais le libellé** : quittance
+  si loyer ET charges sont entièrement reçus, sinon un reçu ; ce qui manque au pointage se pointe
+  par-dessus la fenêtre, qui revient sur ce mois. ⚠️ **Deux choses se demandent avant le document** :
+  une aide au logement versée directement au bailleur (elle se déduit et se dit, CCH L832-2 et
+  L842-1 ; la somme écrite est celle que le locataire a versée LUI-MÊME ; redemandée chaque mois) et
+  un logement conventionné (loyer maximal et accessoire, D321-28 ; repris de la dernière quittance).
+  Les mots sont ceux du modèle de l'ANIL ; le reçu cite l'article 21. Elle vaut pour un bail vide,
+  meublé ou mobilité : ni saisonnier, ni parking seul. Pas distingués, et l'écran le dit : l'assurance
+  prise pour le locataire (art. 7), la contribution aux économies d'énergie (art. 23-1). Une aide qui
+  couvre tout : aucun document. **Enregistrée, elle ne bouge plus** : on la supprime et on la refait ;
+  un pointage modifié ensuite se signale. « Signé » seulement avec l'exemplaire signé. E-mail
+  seulement avec l'accord exprès du locataire (`locataires.quittance_email_le`). Un mois que deux
+  locataires se partagent ne s'attribue pas (THO-186). Gardes : `quittance.test.js`,
+  `quittance-document.test.js`, `quittance-fenetre.test.js`, et à l'écran `banc/quittance.mjs`.
+- **Archive des documents du bail** (v=126, THO-181) : table `documents_bail`, fichiers dans l'espace
+  privé `locataires-documents`, sous `<compte>/<document>/`, nom neutre. **La ligne d'abord, avec son
+  chemin choisi d'avance, puis le fichier** ; l'envoi échoue, la ligne repart. Empreinte vérifiée avant
+  de remettre un PDF. En base, seuls bougent l'exemplaire signé et sa date ; une seule quittance par
+  locataire et par période (`23505` : ouvrir celle qui existe). Le document se tire de `valeurs`, et de
+  rien d'autre.
+- **Documents du bail** (demande du 25/12, THO-180 ; cadrage dans Linear ; restent le bail et l'état
+  des lieux ; signature sur papier, puis scan) : ⚠️ **Un texte légal se COPIE, il ne s'écrit jamais** : les
   textes exacts sont dans `docs/textes-officiels/`, verrouillés par `textes-officiels.test.js`.
   Un bail suit la version en vigueur le jour où il est CONCLU OU RENOUVELÉ (contrat type du
   01/10/2026, notice du 18/10/2026 ; un modèle trouvé sur Internet peut être périmé). Chaque
@@ -524,7 +547,7 @@ transcription.
 - **Inscription libre** (arbitrage du 17/10, v=102) : elle reste ouverte.
   Donc : aucun message ne dit si une adresse a déjà un compte ; un compte non
   validé ou bloqué n'accède à AUCUNE donnée, en base (`sf_compte_actif()`,
-  règle restrictive `compte_actif` sur 16 tables et le stockage,
+  règle restrictive `compte_actif` sur 17 tables et le stockage,
   `GARDE-COMPTES-ACTIFS.sql`, jouée et éprouvée le 17/10) et aux
   fonctions serveur (`compteActif`) ; l'administrateur voit le nombre de
   comptes en attente sur l'icône « Utilisateurs » (`sfMajAttente`) et peut
@@ -663,8 +686,13 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 | Révision : ce que la fenêtre montre et écrit · ce qu'elle change aux loyers inscrits · faut-il la rappeler (accueil, carte, échéancier) · dernier loyer convenu, dans cette fenêtre seulement | `sfReviserPlan()` · `sfRevisionReprise()` · `sfRevisionRappel()` · `sfLoyerConvenu()` |
 | Indice de référence des loyers (Insee) : lu · vérifié | `sfIndicesLoyer()` · `sfIndicesValides()` |
 | De l'argent a-t-il été reçu sur cette ligne de loyer ? · un loyer au centime quand il en a | `sfLigneEncaissee()` · `sfEurJuste()` |
-| Un courrier : son contenu (la révision) · en texte · en PDF · au nom de qui | `sfLettreRevision()` · `sfCourrierTexte()` · `sfCourrierPdf()` · `sfBailleur(bien, sci)` |
-| Adresse d'un logement en lignes · SIREN d'une société · nom d'un PDF remis | `sfAdresseLogement()` · `sfSiren()` · `sfNomPdf()` |
+| Un courrier : son contenu (révision, quittance) · en texte · à l'écran · en PDF · au nom de qui, en lignes | `sfLettreRevision()`, `sfQuittanceDocument()` · `sfCourrierTexte()` · `sfCourrierHtml()` · `sfCourrierPdf()` · `sfBailleur(bien, sci)`, `sfBailleurLignes()` |
+| Ce qu'un courrier demande aux fiches (adresses, SIREN, greffe) : ce qui manque · le formulaire · l'écrire · bailleur inconnu | `sfMentions()` · `sfMentionsHtml()` · `sfMentionsEnregistrer()` · `sfSansBailleur()` |
+| Adresse d'un logement en lignes · SIREN d'une société · nom d'un PDF remis · somme en toutes lettres · « d'avril 2026 » | `sfAdresseLogement()` · `sfSiren()` · `sfNomPdf()` · `sfSommeEnLettres()` · `sfDeMois()` |
+| Quittance ou reçu : ce qu'un mois permet · avec les réponses de l'écran · ce que l'archive garde · vaut-elle pour ce bail ? | `sfQuittanceCalcul()` (`SF_QUITTANCE`) · `sfQuittanceComplete()` · `sfQuittanceValeurs()` · `sfQuitCadre()` |
+| Ouvrir les quittances d'un locataire, sur un mois ou non · ses mois et leurs documents | `sfQuitDemarrer(locId, { cle: '2026-11' })` · `sfQuitMois()` |
+| Archiver un document du bail · relire son PDF, vérifié · préparer un exemplaire signé · ses fichiers avant de supprimer un locataire | `sfArchiver()` · `sfDocLirePdf()` · `sfDocSigne()` · `sfDocFichiers()`, appelée par `sfSupprimerLocataires()` |
+| La fenêtre d'un acte du bail (dessiner, fermer) · aller compléter la fiche d'un locataire, et revenir | `sfFenetreBail()`, `sfFenetreBailFermer()` · `sfAllerLocataire(locId, champ, vers)` |
 | Révision, ce que dit le bail : indices possibles d'après la date d'entrée · « 2e trimestre 2025 » · la saisie → ses quatre colonnes, ou son erreur | `sfRevisionTrimestres()` · `sfTrimestreLong()` · `sfRevisionSaisie()` |
 | Texte exact d'un contrat type, de la notice, d'un article du bail | `docs/textes-officiels/` — jamais de mémoire |
 | Règles du DPE (location, gel du loyer, validité, format du numéro, sources) | `SF_DPE` — jamais une date ni une classe recopiée · zone d'un code postal : `sfDpeZone()` |
@@ -958,7 +986,8 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
   pour 2028-2030, la loi dit « A à F ». Remonter à l'article, puis citer l'article.
   Légifrance refuse les lectures automatiques (403), mais sa base est en données ouvertes à la
   DILA (`echanges.dila.gouv.fr/OPENDATA/LEGI/`, ouvert le 25/12 ; méthode dans le LISEZMOI de
-  `docs/textes-officiels/`). Sont aussi ouverts service-public, l'Insee,
+  `docs/textes-officiels/`). L'archive complète (1,2 Go) se prend en six morceaux (`curl -r`), pas
+  d'un trait ; la Caf (`caf.fr`) est fermée au réseau des sessions. Sont aussi ouverts service-public, l'Insee,
   l'ANIL, le ministère de l'Écologie et les questions de l'Assemblée (25/12). Une réponse
   ministérielle récente peut changer la règle : la chercher AVANT d'écrire le code (v=123).
 - **Dans un motif, `\s` traverse les lignes** : « Lagny-sur-Marne 77400 » suivi, à
@@ -990,6 +1019,11 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
   annonce VOISINE** : lire la page entière, puis couper (v=112).
 - **Un champ absent de `TI_BIENS.CHAMPS` affichait son nom interne** (« DETENTION »,
   vu par Thomas) : `sfnChamp` lit le registre, puis le `lab` de `SFN_SECTIONS` (v=116).
+- **Une notification recouvre ce qui est dessous** (v=126, en ligne depuis toujours) : sur téléphone,
+  le bouton principal d'une fenêtre, et elle avalait la touche pendant trois secondes. Elle ne porte
+  que du texte et laisse passer le doigt (garde `tactile.test.js`).
+- **Un corps qui défile cache son débordement en largeur** (v=126) : `overflow-y:auto` rend aussi la
+  largeur défilante, et le parent mesure 0. Au banc, mesurer `.bd-acq__corps` avec `#detail-content`.
 - `node --check` ne voit pas une variable hors portée.
 - Une couleur qui « ne prend pas » : chercher qui l'écrit en JS (style en ligne).
 - Quand un affichage diffère selon l'écran : chercher un second mapping.
@@ -1004,9 +1038,11 @@ visible, sur les fausses annonces de `banc/annonces.mjs`) et `node banc/photos.m
 (les photos de l'annonce, à l'écran, trois largeurs) et `node banc/pret.mjs` (la date du
 prêt tapée au clavier, de la déclaration à la fiche et retour) et `node banc/revision.mjs` (la
 révision dans la fiche du locataire) et `node banc/reviser.mjs` (réviser, annuler, finir après une
-coupure, puis la lettre et son PDF, relu) et `node banc/dates-locataire.mjs` (les quatre
+coupure, puis la lettre et son PDF, relu) et `node banc/quittance.mjs` (de la carte au document signé,
+son PDF relu, sur une base qui garde ce qu'on écrit : `vivante` dans le faux Supabase) et `node banc/dates-locataire.mjs` (les quatre
 dates d'un départ, tapées) et `node banc/dpe.mjs` (de la fiche vide au DPE vérifié). Une page ajoutée à
-`navigate()` s'ajoute au banc (garde `verification.test.js`). Un portail qui
+`navigate()` s'ajoute au banc, un banc nouveau au workflow (garde `verification.test.js`). Le banc
+général se lance en trois commandes à la fois : `--vues=bureau`, `ipad`, `iphone`. Un portail qui
 trompe la lecture devient un cas de `annonces.mjs` AVANT d'être corrigé. Le
 workflow « Vérification » lance tout, avec `scripts/verifier.mjs`, sur chaque
 branche et chaque PR.
