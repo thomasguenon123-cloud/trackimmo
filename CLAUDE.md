@@ -43,8 +43,8 @@
   dont on lit le journal. Cache de `setup-node` coupé, jeton non conservé par
   `checkout`. Garde : `publication.test.js`.
 - **Bibliothèques hébergées dans `vendor/`** depuis la v=102 (supabase-js,
-  Chart.js, pdf.js et son travailleur, html2canvas, jsPDF, pdf-lib, police
-  Montserrat), versions exactes prises sur npm, licences jointes, empreintes
+  Chart.js, pdf.js et son travailleur, html2canvas, jsPDF, pdf-lib, polices
+  Montserrat et Noto Sans), versions exactes prises sur npm, licences jointes, empreintes
   dans `vendor/empreintes.json` et dans les `integrity` d'`index.html`.
   **Aucun CDN, aucune police Google.** Une politique de sécurité (CSP, balise
   meta d'`index.html`) refuse tout script venu d'ailleurs et liste les seuls
@@ -54,12 +54,14 @@
   (`defer`) : Chart.js, pdf.js, html2canvas, jsPDF et pdf-lib (1,2 Mo) se
   chargent à la première utilisation, une fois, AVEC leur empreinte
   (`SF_BIBLIOS`, `sfChargerBiblio()`). Leur seconde empreinte vit donc dans
-  `SF_BIBLIOS`, plus dans `index.html`.
+  `SF_BIBLIOS`, plus dans `index.html`. **Un PDF en texte se fait avec jsPDF** (v=125), qui
+  embarque Noto Sans (`SF_POLICE_PDF`, lue par `fetch` avec son empreinte) : les polices
+  d'office d'un PDF n'écrivent pas « Nguyễn ». Mesuré : pas besoin de fontkit.
 - **Supabase** (projet `immo-pipeline`, eu-west-1) : Postgres + RLS sur toutes
   les tables, Storage, Auth (mot de passe + Google restreint aux comptes
   connus), Edge Functions (`admin-invite-user`, `admin-delete-user`,
-  `news-proxy`, `taux-credit`, et `photo-annonce`, déployée le 24/12 pour la
-  v=115) — sources dans `supabase/functions/`, seule
+  `news-proxy`, `taux-credit`, `photo-annonce`, déployée le 24/12 pour la v=115, et
+  `indice-loyer`, écrite et testée hors ligne pour la v=125) — sources dans `supabase/functions/`, seule
   source de vérité, testées hors ligne par `test/fonctions-serveur.mjs`.
 - Le premier testeur extérieur est sur **iPad** : pas de survol, `title=`
   invisible, glisser-déposer au doigt.
@@ -322,20 +324,38 @@ transcription.
   **DPE périmé : refusé** (Thomas, 25/12, « si c'est une obligation légale » : la loi ne parle
   pas de validité, l'ANIL et le ministère exigent un DPE valide pour justifier la classe).
   Chaque entrée de `revisions` porte `date_revision` (la date visée, « AAAA-MM-JJ »),
-  `premier_mois`, `loyer_avant`, `passoire` et `dpe: { numero, classe }`. Garde :
-  `revision-loyer.test.js`. **Dans la fiche du locataire** (v=124) : ce que dit le
+  `premier_mois`, `loyer_avant`, `passoire` et `dpe: { numero, classe }` ; et, pour répondre à
+  une contestation pendant trois ans, `demande`, `enregistree_le`, `loyer_apres`, `loyer_max`,
+  `charges` et les deux indices avec leur parution. Garde : `revision-loyer.test.js`. **Dans la fiche du locataire** (v=124) : ce que dit le
   BAIL et rien d'autre (la clause, son indice, sa date si elle n'est pas l'anniversaire). Une
   clause n'est jamais présumée ; la liste des indices suit la date d'entrée et ne propose que
-  ceux que la règle accepte ; `revisions` ne part jamais de cette fiche. Restent à faire : la
-  fenêtre « Réviser le loyer », les rappels, l'indice de l'Insee, la lettre. Garde :
+  ceux que la règle accepte ; `revisions` ne part jamais de cette fiche. Garde :
   `revision-fiche.test.js`, et au clavier `banc/revision.mjs`.
+- **Réviser le loyer : fenêtre, rappels, lettre** (v=125, THO-12), sur le patron du congé :
+  la fenêtre collecte, « Enregistrer la révision » écrit d'un bloc. Ce que Stonefolio ne peut pas
+  savoir se demande AVANT tout montant (classé F ou G pendant ce bail, non soumis au DPE, déjà
+  révisé ailleurs). Jamais au-dessus du plafond ; chaque refus dit sa raison, sa source et où y
+  répondre. **Un loyer encaissé, ou à un autre montant que celui du bail, est signalé, jamais
+  touché.** Deux tables sans transaction : à la hausse le bail d'abord, à la baisse les loyers
+  d'abord ; une coupure laisse des loyers trop bas, jamais trop hauts, et la fenêtre propose de
+  finir. Renoncer, ou « déjà révisé ailleurs », se note (`sans_hausse`) et arrête le rappel.
+  ⚠️ Sans la fonction `indice-loyer`, la fenêtre dit que l'indice n'a pas pu être lu et ne calcule
+  rien : **elle se met en service avec la v=125, pas après.** **La lettre** se tire de la révision
+  ENREGISTRÉE : un seul contenu, un texte à copier et un PDF à signer. Elle n'affirme que ce que
+  les fiches savent ; elle ne s'antidate pas (elle porte le jour de l'enregistrement, et rappelle
+  une demande plus ancienne) ; le bailleur ne se suppose pas. Les adresses se demandent une fois et
+  s'écrivent là où elles vivent. Un courrier de société doit porter son SIREN, son siège et « RCS »
+  suivi de la ville du greffe (code de commerce, R123-237) : cette ville n'est pas en base, l'écran
+  dit de l'ajouter. Gardes : `revision-fenetre.test.js`, `revision-rappels.test.js`,
+  `revision-lettre.test.js`, et à l'écran `banc/reviser.mjs`, qui relit le vrai PDF.
 - **Documents du bail** (demande du 25/12, THO-180 ; cadrage dans Linear, rien de construit) :
   bail, état des lieux, quittance. ⚠️ **Un texte légal se COPIE, il ne s'écrit jamais** : les
   textes exacts sont dans `docs/textes-officiels/`, verrouillés par `textes-officiels.test.js`.
   Un bail suit la version en vigueur le jour où il est CONCLU OU RENOUVELÉ (contrat type du
   01/10/2026, notice du 18/10/2026 ; un modèle trouvé sur Internet peut être périmé). Chaque
   règle se vérifie deux fois, dans le texte puis chez service-public ou à l'ANIL. Ce qui manque
-  se dit ; un document définitif ne bouge plus ; tout se fabrique sur l'appareil. L'inventaire
+  se dit ; un document définitif ne bouge plus ; tout se fabrique sur l'appareil (la brique existe :
+  `sfCourrierPdf()`). L'inventaire
   appartient au LOGEMENT, jamais au modèle. Une SCI familiale a un bail vide de trois ans, pas
   six : `mfEcheancesBail` se trompe encore (THO-185).
 - **Frais de notaire et d'agence** (v=114, demande du 23/12) : ceux de l'annonce
@@ -639,6 +659,11 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 | Séparer le bien des annonces voisines · écarter un montant invraisemblable | `sfAnnonceSansVoisines()` · `sfAnnonceVraisemblable()` |
 | Frais de notaire et d'agence d'une annonce · nom du bien (maison ou non) | `sfAnnonceFrais()` · `sfAnnonceNom()` |
 | Révision d'un loyer : possible ou refusée, et jusqu'à combien · laquelle demander, et quand · classé F ou G pendant ce bail ? | `sfRevisionCalcul()` (`SF_REVISION`) · `sfRevisionVisee()` · `sfRevisionPassoire()` |
+| Révision : ce que la fenêtre montre et écrit · ce qu'elle change aux loyers inscrits · faut-il la rappeler (accueil, carte, échéancier) · dernier loyer convenu, dans cette fenêtre seulement | `sfReviserPlan()` · `sfRevisionReprise()` · `sfRevisionRappel()` · `sfLoyerConvenu()` |
+| Indice de référence des loyers (Insee) : lu · vérifié | `sfIndicesLoyer()` · `sfIndicesValides()` |
+| De l'argent a-t-il été reçu sur cette ligne de loyer ? · un loyer au centime quand il en a | `sfLigneEncaissee()` · `sfEurJuste()` |
+| Un courrier : son contenu (la révision) · en texte · en PDF · au nom de qui | `sfLettreRevision()` · `sfCourrierTexte()` · `sfCourrierPdf()` · `sfBailleur(bien, sci)` |
+| Adresse d'un logement en lignes · SIREN d'une société · nom d'un PDF remis | `sfAdresseLogement()` · `sfSiren()` · `sfNomPdf()` |
 | Révision, ce que dit le bail : indices possibles d'après la date d'entrée · « 2e trimestre 2025 » · la saisie → ses quatre colonnes, ou son erreur | `sfRevisionTrimestres()` · `sfTrimestreLong()` · `sfRevisionSaisie()` |
 | Texte exact d'un contrat type, de la notice, d'un article du bail | `docs/textes-officiels/` — jamais de mémoire |
 | Règles du DPE (location, gel du loyer, validité, format du numéro, sources) | `SF_DPE` — jamais une date ni une classe recopiée · zone d'un code postal : `sfDpeZone()` |
@@ -841,6 +866,8 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 - **Une donnée lue « une fois par session » ment dès qu'elle change ailleurs** : prêts et
   bilans se relisent à chaque ouverture de la page qui les additionne (v=117). Et `null`
   (pas lu, ou en échec) n'est pas `[]` (aucun) : le second se compte, le premier se dit.
+- **`allSCI` n'est remplie que par certaines pages** (v=125) : ailleurs elle est vide, et une SCI
+  paraît absente. Une fenêtre qui en a besoin la lit en base, avec le bien (`sfReviserDemarrer`).
 - **Une action référentielle est un chemin d'écriture** : lire les
   `ON DELETE` / `ON UPDATE` des clés étrangères, pas seulement les `update`.
 - **Tout texte lu dans l'URL est hostile** (`error_description`, paramètres,
@@ -902,7 +929,7 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 - **`<summary>`** : Safari a longtemps ignoré `display:flex` dessus, et il
   n'admet que du contenu phrasé. Le flex va sur un `<span>` intérieur.
 - **`hidden` perd contre une classe qui pose `display`** (`.sff-block`,
-  `.form-group`, `.sfn-f`…) : ajouter la règle `[hidden]{display:none}`.
+  `.form-group`, `.sfn-f`, `.btn-close`…) : ajouter la règle `[hidden]{display:none}`.
 - **`toLocaleString('fr-FR')` sépare les milliers par U+202F** : « 150 000 »
   affiché n'est pas « 150 000 » tapé. Comparer des montants par
   `sfLireNombre()`, jamais par chaîne (deux contrôles s'y sont trompés en v=97).
@@ -975,7 +1002,8 @@ erreurs, CSP, écran vide, débordement), le même avec `--piege` (injections), 
 visible, sur les fausses annonces de `banc/annonces.mjs`) et `node banc/photos.mjs`
 (les photos de l'annonce, à l'écran, trois largeurs) et `node banc/pret.mjs` (la date du
 prêt tapée au clavier, de la déclaration à la fiche et retour) et `node banc/revision.mjs` (la
-révision dans la fiche du locataire) et `node banc/dates-locataire.mjs` (les quatre
+révision dans la fiche du locataire) et `node banc/reviser.mjs` (réviser, annuler, finir après une
+coupure, puis la lettre et son PDF, relu) et `node banc/dates-locataire.mjs` (les quatre
 dates d'un départ, tapées) et `node banc/dpe.mjs` (de la fiche vide au DPE vérifié). Une page ajoutée à
 `navigate()` s'ajoute au banc (garde `verification.test.js`). Un portail qui
 trompe la lecture devient un cas de `annonces.mjs` AVANT d'être corrigé. Le

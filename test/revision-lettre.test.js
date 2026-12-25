@@ -192,7 +192,7 @@ function papier({ sans = '' } = {}) {
       splitTextToSize: (t, large) => { const l = ['']; for (const m of t.split(' ')) { if ((l[l.length - 1] + m).length * 1.9 > large) l.push(''); l[l.length - 1] += (l[l.length - 1] ? ' ' : '') + m; } return l; },
       text: (t, x, y) => vu.textes.push(...[].concat(t).map(s => [s, x, y])), output: () => 'pdf' };
   } };
-  app.fetch = async (u, o) => { vu.lu = [u, o?.integrity]; return { ok: true, arrayBuffer: async () => new Uint8Array([0, 1, 0, 0, 65]).buffer }; };
+  app.fetch = async (u, o) => { vu.lu = [u, o?.integrity]; vu.lectures = (vu.lectures || 0) + 1; return { ok: true, arrayBuffer: async () => new Uint8Array([0, 1, 0, 0, 65]).buffer }; };
   app.sfTelechargerFichier = (nom, contenu) => vu.fichiers.push([nom, contenu]);
   injecter(app, { sfPolicePromesse: null });
   return vu;
@@ -201,6 +201,7 @@ function papier({ sans = '' } = {}) {
 test('le PDF dit les mêmes mots que le texte, dans sa propre police', async () => {
   const vu = papier();
   poser();
+  assert.equal(vu.lectures, 1, 'la police attend déjà quand la lettre s’affiche');
   await app.sfReviserPdf();
   assert.deepEqual(json(vu.fichiers), [['20261225_Revision_du_loyer_Exemple.pdf', 'pdf']]);
   const mots = t => espaces(t).split(/\s+/).filter(m => m && m !== ':').sort();
@@ -208,6 +209,7 @@ test('le PDF dit les mêmes mots que le texte, dans sa propre police', async () 
   assert.deepEqual(mots(vu.textes.map(x => x[0]).join(' ')), mots(app.sfCourrierTexte(c) + ' ' + entete), 'un mot diffère entre le PDF et le texte');
   assert.equal(vu.polices[0], '\0\x01\0\0A', 'la police arrive en octets');
   assert.deepEqual(vu.lu, [lire(app, 'SF_POLICE_PDF.src'), lire(app, 'SF_POLICE_PDF.integrity')], 'lue avec son empreinte');
+  assert.equal(vu.lectures, 1, 'chargée d’avance, une seule fois');
   assert.equal(vu.pages, undefined, 'une seule page');
   assert.ok(vu.textes.every(([, x, y]) => x >= 20 && x <= 190 && y > 15 && y < 290), 'rien hors de la feuille');
   assert.equal(lire(app, 'sfRev.enCours'), false);

@@ -22,7 +22,7 @@
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import { demarrer } from './serveur.mjs';
-import { jeu } from './donnees.mjs';
+import { jeu, revision } from './donnees.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require('playwright');
@@ -59,6 +59,9 @@ const ECRANS = [
   { nom: 'locataire-revision', aller: `navigate('locataires'); closeAdmModal(); (async () => { await sfReviserDemarrer('loc-2');
       sfReviserRepondre('passoire', false); sfReviserRepondre('ailleurs', false); })()` },
   { nom: 'locataire-revision-refusee', aller: `navigate('locataires'); sfReviserDemarrer('loc-1')` },
+  // La lettre, d'une révision enregistrée : ses adresses, puis elle-même.
+  ...['lettre', 'adresses'].map(vue => ({ nom: 'locataire-revision-' + vue, aller: `navigate('locataires'); (async () => { await sfReviserDemarrer('loc-2');
+      sfRev.loc = sfRevisionAvec(sfRev.loc, ${JSON.stringify(revision(!!args.piege))}, 606.91); sfRev.bien.adresse ||= '12 rue de l’Exemple'; sfReviserLettre(${vue === 'adresses'}); })()` })),
   ...['sci', 'annuaire', 'echeances', 'bilans'].map(t => ({ nom: `administration-${t}`, aller: `adminTab = '${t}'; navigate('administration')` })),
   { nom: 'simulations', aller: `navigate('simulateur')` },
   { nom: 'simulation-lecture', aller: `sfsOuvrir({ id: 'sim-1', mode: 'lecture' })` },

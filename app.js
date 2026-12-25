@@ -9785,9 +9785,8 @@ const SF_REVISION = {
     regle: { lab: 'loi du 6 juillet 1989, article 17-1', url: 'https://www.legifrance.gouv.fr/loda/id/JORFTEXT000000509310/' },
     calcul: { lab: 'service-public.gouv.fr', url: 'https://www.service-public.gouv.fr/particuliers/vosdroits/F13723' },
     indice: { lab: 'Insee', url: 'https://www.insee.fr/fr/information/1300612' },
-    dpe: { lab: 'ANIL', url: 'https://www.anil.org/aj-irl-revision-loyers/' },
+    anil: { lab: 'ANIL', url: 'https://www.anil.org/aj-irl-revision-loyers/' },
     passoire: { lab: 'ministère du Logement, 11 août 2026', url: 'https://questions.assemblee-nationale.fr/q17/17-12551QE.htm' },
-    lettre: { lab: 'ANIL', url: 'https://www.anil.org/aj-irl-revision-loyers/' },
     societe: { lab: 'code de commerce, article R123-237', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000045710304' },
   },
 };
@@ -13610,7 +13609,7 @@ function sfReviserRefus(refus, { c, r }) {
     case 'dpe_a_verifier': return { t: 'Il faut d’abord le DPE du logement', x: 'La hausse est interdite en classe F et G. Relevez sur le DPE la classe, la date et le numéro : la classe lue dans une annonce ne suffit pas.', source: src.regle, action: dpe('Renseigner le DPE') };
     case 'dpe_perime': {
       const v = sfDpeValidite(bien.dpe_date);
-      return { t: v.valable ? 'Le DPE ne sera plus valable' : 'Le DPE n’est plus valable', x: `Il vaut jusqu’au ${le(v.jusquau)}. Réviser demande un DPE en cours de validité : c’est lui qui justifie que le logement n’est pas classé F ou G.`, source: src.dpe, action: dpe('Mettre à jour le DPE') };
+      return { t: v.valable ? 'Le DPE ne sera plus valable' : 'Le DPE n’est plus valable', x: `Il vaut jusqu’au ${le(v.jusquau)}. Réviser demande un DPE en cours de validité : c’est lui qui justifie que le logement n’est pas classé F ou G.`, source: src.anil, action: dpe('Mettre à jour le DPE') };
     }
     case 'bail_passoire': return { t: 'Pas de révision pendant ce bail', x: 'Un logement classé F ou G depuis la signature garde son loyer jusqu’à un renouvellement signé, même si sa classe s’est améliorée.', source: src.passoire, autre: { lab: 'Modifier ma réponse', fait: `sfReviserRepondre('passoire', null)` } };
     case 'trop_tot': return { t: `Première révision le ${sfJourLong(dates.prochaine)}`, x: 'Un loyer se révise une fois par an, à la date prévue au bail ou à son anniversaire. Vous pourrez la préparer deux mois avant.' };
@@ -14160,6 +14159,8 @@ function sfReviserLettre(modifier = false) {
   const b = sfBailleur(r.bien, r.sci), logement = r.bien.adresse || '';
   r.vue = 'lettre';
   r.adresses = b && (modifier || !b.adresse || !logement) ? { bailleur: b.adresse, logement } : null;
+  // Chargés d'avance : le PDF suit le geste de près. Un échec se dira en le demandant.
+  Promise.all([sfPolicePdf(), sfChargerBiblio('jspdf')]).catch(() => {});
   sfReviserRendre();
 }
 const sfReviserCourrier = () => sfLettreRevision(sfRev.loc, sfRev.bien, sfBailleur(sfRev.bien, sfRev.sci));
@@ -14206,7 +14207,7 @@ function sfReviserVueLettre() {
   return cadre(`
       <p class="bd-acq__intro">Signez-la et gardez-en une copie. L’ANIL conseille un envoi <strong>en recommandé avec avis de réception</strong>.</p>
       ${aussi.length ? sfReviserListe(aussi) : ''}
-      ${sfReviserSource(src.lettre, b.sci && src.societe)}
+      ${sfReviserSource(src.anil, b.sci && src.societe)}
       <div class="rv-lettre" id="rv-lettre" tabindex="0" role="region" aria-label="Texte de la lettre">${esc(sfCourrierTexte(sfReviserCourrier())).replace(/\d+-\d+/g, '<span class="rv-insecable">$&</span>')}</div>
       <button type="button" class="sf-btn sf-btn--ghost sf-btn--sm rv-lien" onclick="sfReviserLettre(true)" ${off}>${sfAccIcon('crayon', 14)} Modifier les adresses</button>`, `
         <button class="sf-btn sf-btn--secondary" id="rv-copier" onclick="sfReviserCopier()" ${off}>Copier le texte</button>

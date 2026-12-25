@@ -32,6 +32,13 @@ function bailRevisable() {
   const iso = `${e.getFullYear()}-${String(e.getMonth() + 1).padStart(2, '0')}-10`;
   return { date_entree: iso, clause_revision: true, irl_trimestre: t || 4, irl_annee: t ? e.getFullYear() : e.getFullYear() - 1, revision_jour: null, revisions: null };
 }
+// Une révision telle que l'historique du bail la garde (l'exemple de service-public).
+export function revision(piege = false) {
+  const r = { date_revision: '2026-07-20', demande: '2026-12-25', enregistree_le: '2026-12-25', premier_mois: '2027-01', loyer_avant: 600, loyer_apres: 606.91, loyer_max: 606.91, charges: 60,
+    indice: { zone: 'metropole', avant: { trimestre: '2025-T2', valeur: 146.68, paru: '2025-07-13' }, apres: { trimestre: '2026-T2', valeur: 148.37, paru: '2026-07-12' }, maj: '2026-10-15' },
+    dpe: { classe: 'D', date: '2023-06-11', numero: '2369E0000000A' }, passoire: false };
+  return piege ? { ...r, dpe: pieger(r.dpe, '') } : r;
+}
 /* Les vrais indices de l'Insee (test/irl-insee.xml, relevés le 25/12/2026), puis une suite fictive
    jusqu'au dernier trimestre fini : le banc doit calculer quel que soit le jour où il tourne. */
 export function indices() {

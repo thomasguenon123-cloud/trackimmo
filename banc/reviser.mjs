@@ -4,9 +4,11 @@
    réponses ; le montant et la date se tapent au clavier sans perdre la main ; un montant trop haut
    est refusé sur son champ ; un clic donné en quittant un champ compte ; ce qui part en base est ce
    qui est à l'écran, et rien d'autre ; une coupure au milieu se répare ; une fiche complétée ramène ici.
+   Puis la lettre : les adresses une fois, le texte copié, et le vrai PDF, relu par un lecteur de PDF.
    L'horloge est figée au 25/12/2026 : l'exemple est celui de service-public (600 €, puis 606,91 €).
    Usage : node banc/reviser.mjs [--captures=dossier]. Code 0 si tout passe. */
 import { createRequire } from 'node:module';
+import fs from 'node:fs';
 import path from 'node:path';
 import { demarrer } from './serveur.mjs';
 import { jeu } from './donnees.mjs';
@@ -16,10 +18,11 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const s = await demarrer(), b = await chromium.launch();
 let rouges = 0;
 await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(async ([width, height, doigt]) => {
-  const defauts = [], c = await b.newContext({ viewport: { width, height }, hasTouch: doigt, isMobile: doigt, deviceScaleFactor: captures ? 2 : 1, colorScheme: 'dark', locale: 'fr-FR' });
+  const defauts = [], c = await b.newContext({ viewport: { width, height }, hasTouch: doigt, isMobile: doigt, deviceScaleFactor: captures ? 2 : 1, colorScheme: 'dark', locale: 'fr-FR', permissions: ['clipboard-read', 'clipboard-write'] });
   await c.route(u => !u.href.startsWith(s.url), r => r.abort());
   const d = jeu({}), bail = d.tables.locataires.find(l => l.id === 'loc-2');
   Object.assign(bail, { date_entree: '2025-07-20', irl_trimestre: 2, irl_annee: 2025, jour_paiement: 5 });
+  Object.assign(d.tables.biens.find(x => x.id === bail.bien_id), { mode_detention: 'propre', sci_id: null });
   // Quatre loyers encaissés, décembre en attente, et octobre noté à un autre montant puis payé.
   for (const mois of [8, 9, 10, 11, 12]) d.tables.loyers_mensuels.push({ id: 'r-' + mois, user_id: 'u1', bien_id: bail.bien_id, locataire_id: 'loc-2', annee: 2026, mois,
     loyer_du: 600, charges_dues: 60, statut: mois < 12 ? 'Payé' : 'En attente', montant_encaisse: mois < 12 ? 600 : null, charges_encaissees: mois < 12 ? 60 : null });
@@ -38,6 +41,15 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
   const deborde = async ou => { const x = await p.evaluate(() => { const z = document.getElementById('detail-content'); return z.scrollWidth - z.clientWidth; }); attendre(x <= 0, `${ou} déborde de ${x} px`); };
   const carte = p.locator('.mfx-loccard', { hasText: 'Sacha' });
   const ouvrir = async () => { await carte.getByRole('button', { name: 'Réviser le loyer' }).click(); await p.waitForSelector('#modal-detail .bd-step-pied'); await p.waitForFunction(() => sfRev?.vue !== 'lecture'); };
+  // Un PDF relu par pdf.js, celui du site : ses mots dans l'ordre, ses pages, ses polices.
+  const lirePdf = octets => p.evaluate(async b64 => {
+    await sfChargerBiblio('pdfjs');
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdfjs-3.11.174/pdf.worker.min.js';
+    const doc = await pdfjsLib.getDocument({ data: Uint8Array.from(atob(b64), x => x.charCodeAt(0)), isEvalSupported: false }).promise;
+    const t = []; for (let i = 1; i <= doc.numPages; i++) t.push(...(await (await doc.getPage(i)).getTextContent()).items.map(x => x.str));
+    return { pages: doc.numPages, texte: t.join(' ') };
+  }, octets.toString('base64'));
+  const mots = t => t.normalize('NFKC').split(/\s+/).filter(m => m && m !== ':').sort().join(' ');
   const taper = async (id, touches) => { await p.locator(id).scrollIntoViewIfNeeded(); await p.focus(id); for (const x of touches) await p.keyboard.press(x); };
   try {
     await p.goto(s.url + '/index.html');
@@ -107,6 +119,40 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
     attendre(JSON.stringify([apres.loyer, apres.lignes, apres.revisions?.length]) === '[605,[600,600,600,600,605],1]', 'en base : ' + JSON.stringify(apres));
     attendre(JSON.stringify([r.date_revision, r.demande, r.premier_mois, r.loyer_avant, r.loyer_apres, r.loyer_max, r.passoire, r.dpe?.numero, r.indice?.apres])
       === '["2026-07-20","2026-09-09","2026-10",600,605,606.91,false,"2369E0000000A",{"trimestre":"2026-T2","valeur":148.37,"paru":"2026-07-12"}]', 'l’historique : ' + JSON.stringify(r));
+
+    // La lettre. Deux adresses à donner, une fois : vides, elles sont réclamées sur leur champ.
+    await bouton('Préparer la lettre').click();
+    await bouton('Voir la lettre').click();
+    attendre(await p.evaluate(() => document.activeElement?.id) === 'rv-ad-bailleur' && await p.locator('#rv-ad-bailleur-err').isVisible(), 'l’adresse manquante n’est pas réclamée sur son champ');
+    await photo('adresses');
+    await taper('#rv-ad-bailleur', '3 rue des Iris, 59000 Lille'); await taper('#rv-ad-logement', '12 rue des Lilas, appartement 4');
+    await bouton('Voir la lettre').click();
+    await p.waitForSelector('#rv-lettre');
+    const gardees = await p.evaluate(() => [window.__BANC.prefs.adresse_bailleur, window.__BANC.tables.biens.find(x => x.id === sfRev.bien.id).adresse]);
+    attendre(JSON.stringify(gardees) === '["3 rue des Iris, 59000 Lille","12 rue des Lilas, appartement 4"]', 'les adresses gardées : ' + JSON.stringify(gardees));
+    // La demande date du 9 septembre : la lettre porte le jour où elle est écrite, et la rappelle.
+    await dit(/Le 25 décembre 2026[\s\S]*12 rue des Lilas, appartement 4, 69007 Lyon[\s\S]*je vous ai demandé le 9 septembre 2026 la révision prévue au 20 juillet 2026[\s\S]*Loyer maximum \(600,00 × 148,37 ÷ 146,68\) : 606,91 €[\s\S]*Loyer demandé, hors charges : 605,00 €[\s\S]*665,00 € à régler[\s\S]*Banc Essai[\s\S]*3 rue des Iris/, 'la lettre');
+    await deborde('la lettre'); await photo('lettre');
+    const pied = await p.locator('#modal-detail .bd-step-pied .sf-btn').evaluateAll(x => x.map(b => { const q = b.getBoundingClientRect(); return q.bottom <= innerHeight && q.right <= innerWidth && q.height >= 40; }));
+    attendre(pied.length === 3 && pied.every(Boolean), 'un bouton de la lettre est hors de l’écran ou trop petit : ' + pied);
+    await bouton('Copier le texte').click();
+    const [copie, affiche] = await p.evaluate(async () => [await navigator.clipboard.readText(), document.getElementById('rv-lettre').innerText]);
+    attendre(copie.length > 900 && copie.trim() === affiche.trim(), 'le texte copié n’est pas celui qu’on lit');
+    const [remis] = await Promise.all([p.waitForEvent('download'), bouton('Télécharger le PDF').click()]);
+    const octets = fs.readFileSync(await remis.path());
+    if (captures) fs.writeFileSync(path.join(captures, `reviser-${width}-lettre.pdf`), octets);
+    attendre(remis.suggestedFilename() === '20261225_Revision_du_loyer_Exemple.pdf', 'le nom du PDF : ' + remis.suggestedFilename());
+    const lu = await lirePdf(octets);
+    attendre(lu.pages === 1 && octets.length < 120000, `le PDF : ${lu.pages} page(s), ${octets.length} octets`);
+    attendre(mots(lu.texte) === mots(copie + ' Banc Essai Sacha Exemple 12 rue des Lilas, appartement 4 69007 Lyon'), 'le PDF ne dit pas la même chose que le texte : ' + lu.texte);
+    // Des noms que les polices d'office d'un PDF n'écrivent pas ; un autre qu'aucune des nôtres n'écrit.
+    const noms = await p.evaluate(async () => {
+      const c = { ...sfReviserCourrier(), a: ['Nguyễn Thị Hồng', 'Łukasz Kovačević', 'Đorđe Şahin'] }, b = new Uint8Array(await (await sfCourrierPdf(c)).arrayBuffer());
+      const refus = await sfCourrierPdf({ ...c, a: ['李 小龙'] }).then(() => 'accepté', e => e.dit);
+      return [btoa(b.reduce((s, x) => s + String.fromCharCode(x), '')), refus];
+    });
+    attendre(/Nguyễn Thị Hồng Łukasz Kovačević Đorđe Şahin/.test((await lirePdf(Buffer.from(noms[0], 'base64'))).texte.replace(/\s+/g, ' ')), 'des noms sont abîmés dans le PDF');
+    attendre(/ne s’écrit pas en PDF/.test(noms[1]), 'un nom illisible passe : ' + noms[1]);
     await bouton('Fermer').click();
     await p.waitForTimeout(500);
     attendre(/665 €/.test((await carte.innerText()).replace(/[\u00A0\u202F]/g, ' ')) && !/Révision possible/.test(await carte.innerText()), 'la carte ne suit pas : ' + await carte.innerText());
@@ -115,6 +161,18 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
     await ouvrir();
     await dit(/Loyer déjà révisé[\s\S]*20 juillet 2027[\s\S]*605,00 € dès octobre 2026, au lieu de 600,00 €/, 'la révision faite');
     await deborde('l’historique');
+    // La lettre se retrouve ici, sans redemander les adresses. Au nom d'une SCI, elle dit « nous ».
+    await bouton('Lettre au locataire').click();
+    await p.waitForSelector('#rv-lettre');
+    await bouton('Modifier les adresses').click();
+    attendre(await p.inputValue('#rv-ad-bailleur') === '3 rue des Iris, 59000 Lille', 'l’adresse gardée n’est pas reprise');
+    await bouton('Fermer').click();
+    await p.evaluate(() => { Object.assign(window.__BANC.tables.biens.find(x => x.id === 'bien-lyon') || {}, { mode_detention: 'sci', sci_id: window.__BANC.tables.sci[0].id }); return sfReviserDemarrer('loc-2'); });
+    await bouton('Lettre au locataire').click();
+    await dit(/mention RCS, suivie de la ville de son greffe[\s\S]*nous vous avons demandé[\s\S]*Pour la SCI Exemple\s1 rue de l’Exemple\s75001 Paris\sSIREN 123 456 789/, 'la lettre d’une SCI');
+    await deborde('la lettre d’une SCI'); await photo('lettre-sci');
+    await bouton('Fermer').click();
+    await p.evaluate(() => sfReviserDemarrer('loc-2'));
     await bouton('Annuler la dernière révision').click();
     const question = p.locator('#sf-confirm');
     attendre(/Revenir à 600,00/.test(await question.innerText()), 'la confirmation ne dit pas le loyer qui revient');
