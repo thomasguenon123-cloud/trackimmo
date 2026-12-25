@@ -233,6 +233,9 @@
   gap:var(--sf-space-5); margin-bottom:var(--sf-space-5); }
 .adm-modal-body .sf-field{ margin-bottom:var(--sf-space-5); }
 .locf-grid .sf-field{ margin-bottom:0; }
+#loc-revision > .locf-sect{ margin-top:var(--sf-space-7); }   /* première de son bloc, pas de la fenêtre */
+#loc-revision[hidden], #loc-revision-detail[hidden]{ display:none; }
+.sf-field > .locf-grid{ margin-bottom:0; }
 /* La pastille de statut accueille désormais un SVG, plus un emoji de 18 px. */
 .mf-statut-opt .ic{ display:flex; align-items:center; justify-content:center;
   color:var(--sf-text-3); }

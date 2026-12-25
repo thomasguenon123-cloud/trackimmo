@@ -107,7 +107,7 @@ test('aucun champ de date ne redessine sa page à chaque annonce : le champ se p
   const champs = [...app.matchAll(/<input\b(?:[^>]|(?<==)>)*?type="date"[^>]*>/g)].map(m => m[0]);
   assert.ok(champs.length >= 14, `témoin : ${champs.length} champs de date`);
   const suivis = champs.filter(c => /onchange=|oninput=/.test(c));
-  assert.equal(suivis.length, 5, 'témoin : les quatre dates d\'un départ et celle du prêt');
+  assert.equal(suivis.length, 6, 'témoin : l\'entrée, les quatre dates d\'un départ et celle du prêt');
   for (const c of suivis) {
     assert.match(c, /onchange="(\w+)\(this\)" onblur="\1\(this, true\)"/, c);
     assert.match(c, /min="[^"]+" max="[^"]+"/, c);

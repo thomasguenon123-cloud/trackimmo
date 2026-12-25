@@ -848,9 +848,11 @@ textarea.sf-input{ height:auto; min-height:88px; padding:var(--sf-space-4) var(-
 
 /* Le panneau vit dans <body>, en `fixed` : un parent en `overflow:hidden` — le
    tableau, une fenêtre modale — le tronquerait sinon. Son plan est au-dessus
-   des modales, faute de quoi un select DANS une modale s'ouvrirait dessous. */
+   de TOUTES les fenêtres, juste sous la confirmation. ⚠️ Jusqu'à la v=123 il se réglait sur
+   `--sf-z-modal` (400) : les fenêtres du locataire et d'une SCI sont à 2000-2001, leurs
+   listes s'ouvraient derrière elles, et rien ne pouvait s'y choisir à la souris. */
 .sf-pick__panel{
-  position:fixed; z-index:calc(var(--sf-z-modal) + 100);
+  position:fixed; z-index:calc(var(--sf-z-confirm) - 1);
   max-height:min(320px, 60vh); overflow-y:auto;
   background:var(--sf-surface); border:var(--sf-border-width) solid var(--sf-border-strong);
   border-radius:var(--sf-radius-md); box-shadow:var(--sf-elev-3);

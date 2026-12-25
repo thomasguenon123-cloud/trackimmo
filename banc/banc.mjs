@@ -55,6 +55,7 @@ const ECRANS = [
   { nom: 'suivi-declaration-en-propre', aller: `mfTab = 'performance'; mfDeclarantId = 'propre'; navigate('module-financier')` },
   { nom: 'suivi-mensuel', aller: `mfTab = 'suivi'; navigate('module-financier')` },
   { nom: 'locataires', aller: `navigate('locataires')` },
+  { nom: 'locataire-formulaire', aller: `navigate('locataires'); openLocataireModal('loc-1')` },
   ...['sci', 'annuaire', 'echeances', 'bilans'].map(t => ({ nom: `administration-${t}`, aller: `adminTab = '${t}'; navigate('administration')` })),
   { nom: 'simulations', aller: `navigate('simulateur')` },
   { nom: 'simulation-lecture', aller: `sfsOuvrir({ id: 'sim-1', mode: 'lecture' })` },

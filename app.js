@@ -9816,6 +9816,48 @@ function sfRevisionIndices(loc, rang) {
   return { avant: `${a + rang - 1}-T${t}`, apres: `${a + rang}-T${t}` };
 }
 
+/* Les indices qu'un bail peut porter, d'après sa date d'entrée, le plus récent d'abord :
+   ceux que `sfRevisionIndices` accepte. La fiche du locataire ne propose que ceux-là. */
+function sfRevisionTrimestres(entree) {
+  if (!sfDateEntre(entree, 1950, 2100)) return [];
+  const an = Number(entree.slice(0, 4)), liste = [];
+  for (let a = an; a >= an - 3; a--) for (let t = 4; t >= 1; t--) {
+    if (!sfRevisionIndices({ date_entree: entree, irl_trimestre: t, irl_annee: a }, 1).refus) liste.push(`${a}-T${t}`);
+  }
+  return liste;
+}
+// « 2025-T2 » → « 2e trimestre 2025 »
+function sfTrimestreLong(cle) {
+  const m = /^(\d{4})-T([1-4])$/.exec(cle || '');
+  return m ? `${m[2] === '1' ? '1er' : m[2] + 'e'} trimestre ${m[1]}` : '';
+}
+
+/* Ce que la fiche du locataire dit de la révision → ses quatre colonnes, ou l'erreur et son
+   champ. Un bail qui ne se révise pas, ou sans clause, ne garde ni indice ni date : la base
+   les veut ensemble. L'anniversaire du bail ne s'écrit pas, c'est la règle par défaut. */
+function sfRevisionSaisie({ type, clause, indice, jour, mois, entree }) {
+  const vide = { clause_revision: null, irl_trimestre: null, irl_annee: null, revision_jour: null };
+  if (type && !SF_REVISION.baux.includes(type)) return { valeurs: vide };
+  if (clause !== true) return { valeurs: { ...vide, clause_revision: clause === false ? false : null } };
+  const erreur = (champ, message) => ({ erreur: { champ, message } });
+  const valeurs = { ...vide, clause_revision: true };
+  if (indice) {
+    const m = /^(\d{4})-T([1-4])$/.exec(indice);
+    if (!m) return erreur('loc-irl', 'Choisissez l’indice dans la liste.');
+    valeurs.irl_annee = Number(m[1]); valeurs.irl_trimestre = Number(m[2]);
+    if (entree && !sfRevisionTrimestres(entree).includes(indice)) {
+      return erreur('loc-irl', 'Cet indice ne va pas avec la date d’entrée : vérifiez l’un et l’autre sur le bail.');
+    }
+  }
+  if (!jour !== !mois) return erreur(jour ? 'loc-rev-mois' : 'loc-rev-jour', 'Indiquez le jour et le mois, ou aucun des deux.');
+  if (jour) {
+    const convenu = `${String(mois).padStart(2, '0')}-${String(jour).padStart(2, '0')}`;
+    if (!sfDateEntre(`2024-${convenu}`, 2024, 2024)) return erreur('loc-rev-jour', 'Ce jour n’existe pas dans ce mois.');
+    if (convenu !== String(entree || '').slice(5)) valeurs.revision_jour = convenu;
+  }
+  return { valeurs };
+}
+
 // Au centime le plus proche, en nombres entiers : une virgule flottante perdrait un demi-centime.
 function sfRevisionMontant(loyer, avant, apres) {
   const [l, i0, i1] = [loyer, avant, apres].map(x => Math.round(Number(x) * 100));
@@ -14555,6 +14597,86 @@ function mfFmtSize(bytes) {
   return sfNombre(bytes/1024/1024, { maximumFractionDigits: 1 }) + ' Mo';
 }
 
+/* ─── La révision du loyer, dans la fiche du locataire (THO-12, v=124) ───
+   Ce que dit le BAIL, et rien d'autre : la clause, son indice, sa date. Le seul endroit où
+   ces champs se saisissent. La règle vit dans `sfRevision*` ; l'historique (`revisions`)
+   n'est jamais envoyé d'ici. Tant que les colonnes n'existent pas, rien ne s'affiche. */
+function locRevisionHtml(l) {
+  if (!sfBiensV120()) return '';
+  const choix = [[true, 'Oui', 'oui'], [false, 'Non', 'non']].map(([v, lab, cle]) =>
+    `<button type="button" class="sf-choix__o" data-v="${cle}" aria-pressed="${l?.clause_revision === v}" onclick="locRevisionClause(this)">${lab}</button>`).join('');
+  const [mois, jour] = (l?.revision_jour || '').split('-').map(Number);
+  const options = (vide, liste, choisi) => `<option value="">${vide}</option>`
+    + liste.map(([v, lab]) => `<option value="${v}" ${v === choisi ? 'selected' : ''}>${lab}</option>`).join('');
+  return `<div id="loc-revision">
+    <div class="locf-sect">${sfAccIcon('graph',15)} Révision du loyer</div>
+    <div class="sf-field"><span class="sf-tete"><span class="sf-label" id="loc-clause-l">Révision annuelle prévue au bail</span>${sfAide('Le loyer ne peut augmenter en cours de bail que si une <b>clause de révision</b> y est écrite. Sans elle, il reste le même jusqu’au renouvellement.', 'la révision prévue au bail')}</span>
+      <div class="sf-choix" id="loc-clause" role="group" aria-labelledby="loc-clause-l">${choix}</div></div>
+    <div id="loc-revision-detail">
+      <div class="sf-field"><span class="sf-tete"><label class="sf-label" for="loc-irl">Indice de référence (IRL) écrit au bail</label>${sfAide('Le trimestre de l’<b>indice de référence des loyers</b> cité par la clause de révision. Si le bail n’en cite aucun, c’est le dernier indice publié le jour de sa signature. La liste dépend de la date d’entrée.', 'l’indice du bail')}</span>
+        <select class="sf-input sf-select" id="loc-irl" aria-label="Indice de référence écrit au bail" aria-describedby="loc-irl-err" onchange="sfnErreur('loc-irl','')">${locRevisionOptions(l?.date_entree, l?.irl_annee ? `${l.irl_annee}-T${l.irl_trimestre}` : '')}</select>
+        <p class="sf-hint sf-hint--error" id="loc-irl-err" hidden></p></div>
+      <div class="sf-field"><span class="sf-tete"><span class="sf-label" id="loc-rev-l">Date de révision, si le bail en fixe une autre que son anniversaire</span>${sfAide('Certains baux fixent une date commune, par exemple le 1er janvier. Laissez vide si le bail n’en dit rien : la révision se fait à l’anniversaire de la date d’entrée.', 'la date de révision')}</span>
+        <div class="locf-grid" role="group" aria-labelledby="loc-rev-l">
+          <div><select class="sf-input sf-select" id="loc-rev-jour" aria-label="Jour de révision" aria-describedby="loc-rev-jour-err" onchange="locRevisionDateOk()">${options('Jour', Array.from({ length: 31 }, (_, i) => [i + 1, i ? i + 1 : '1er']), jour)}</select>
+            <p class="sf-hint sf-hint--error" id="loc-rev-jour-err" hidden></p></div>
+          <div><select class="sf-input sf-select" id="loc-rev-mois" aria-label="Mois de révision" aria-describedby="loc-rev-mois-err" onchange="locRevisionDateOk()">${options('Mois', MOIS_LONGS.map((m, i) => [i + 1, m]), mois)}</select>
+            <p class="sf-hint sf-hint--error" id="loc-rev-mois-err" hidden></p></div>
+        </div></div>
+    </div>
+  </div>`;
+}
+
+// Un indice gardé qui ne va plus avec la date reste choisi : l'écarter en silence l'effacerait.
+function locRevisionOptions(entree, choisi) {
+  const liste = sfRevisionTrimestres(entree);
+  if (choisi && !liste.includes(choisi)) liste.push(choisi);
+  return `<option value="">${liste.length ? '— Choisir —' : 'Indiquez d’abord la date d’entrée'}</option>`
+    + liste.map(t => `<option value="${t}" ${t === choisi ? 'selected' : ''}>${sfTrimestreLong(t)}</option>`).join('');
+}
+
+function locRevisionClauseDite() {
+  const v = document.querySelector('#loc-clause .sf-choix__o[aria-pressed="true"]')?.dataset.v;
+  return v === 'oui' ? true : v === 'non' ? false : null;
+}
+
+function locRevisionClause(btn) {
+  const deja = btn.getAttribute('aria-pressed') === 'true';
+  document.querySelectorAll('#loc-clause .sf-choix__o').forEach(b => b.setAttribute('aria-pressed', String(b === btn && !deja)));
+  locRevisionMontrer();
+}
+
+// Un bail mobilité ou saisonnier ne se révise pas ; sans clause, ni indice ni date à dire.
+function locRevisionMontrer() {
+  const zone = document.getElementById('loc-revision');
+  if (!zone) return;
+  const type = document.getElementById('loc-type-bail').value;
+  zone.hidden = !!type && !SF_REVISION.baux.includes(type);
+  document.getElementById('loc-revision-detail').hidden = locRevisionClauseDite() !== true;
+}
+
+// La date d'entrée change : la liste des indices suit. Pendant la frappe (« an 2 », « an 20 »),
+// elle attend ; l'erreur se dit quand on quitte le champ.
+function locDateEntree(champ, quitte) {
+  const incomplete = !!champ.validity?.badInput;
+  const ok = !incomplete && (!champ.value || sfDateEntre(champ.value, 1950, 2100));
+  if (ok || quitte) sfnErreur(champ.id, ok ? '' : incomplete ? 'Cette date est incomplète.' : 'Vérifiez l’année de cette date.');
+  const sel = document.getElementById('loc-irl');
+  if (!ok || !sel) return;
+  sel.innerHTML = locRevisionOptions(champ.value, sel.value);
+  sel.dispatchEvent(new Event('change'));   // la liste habillée relit son libellé
+}
+
+function locRevisionDateOk() { sfnErreur('loc-rev-jour', ''); sfnErreur('loc-rev-mois', ''); }
+
+// null : les champs ne sont pas à l'écran, rien n'est envoyé pour eux.
+function locRevisionLire() {
+  if (!document.getElementById('loc-revision')) return null;
+  const v = id => document.getElementById(id).value;
+  return sfRevisionSaisie({ type: v('loc-type-bail'), clause: locRevisionClauseDite(), indice: v('loc-irl'),
+    jour: v('loc-rev-jour'), mois: v('loc-rev-mois'), entree: v('loc-date-entree') });
+}
+
 // ─── Modal Locataire ───
 function openLocataireModal(id, presetBienId) {
   editingLocataireId = id;
@@ -14621,7 +14743,7 @@ function openLocataireModal(id, presetBienId) {
       </select></div>
     <div class="locf-grid">
       <div class="sf-field"><label class="sf-label">Type de bail</label>
-        <select class="sf-input" id="loc-type-bail">
+        <select class="sf-input" id="loc-type-bail" onchange="locRevisionMontrer()">
           <option value="">— Préciser —</option>
           ${TYPES_BAIL.map(t=>`<option value="${t}" ${l?.type_bail===t?'selected':''}>${t}</option>`).join('')}
         </select></div>
@@ -14630,7 +14752,8 @@ function openLocataireModal(id, presetBienId) {
     </div>
     <div class="locf-grid">
       <div class="sf-field"><span class="sf-tete"><label class="sf-label" for="loc-date-entree">Date d'entrée <span class="sf-label__req">*</span></label>${sfAide('Requise dès qu’un locataire actif est rattaché à un bien : c’est elle qui détermine les loyers générés.', 'la date d’entrée')}</span>
-        <input class="sf-input" id="loc-date-entree" type="date" value="${esc(l?.date_entree||'')}"></div>
+        <input class="sf-input" id="loc-date-entree" type="date" onchange="locDateEntree(this)" onblur="locDateEntree(this, true)" min="1950-01-01" max="2100-12-31" aria-describedby="loc-date-entree-err" value="${esc(l?.date_entree||'')}">
+        <p class="sf-hint sf-hint--error" id="loc-date-entree-err" hidden></p></div>
       ${/* ⚠️ QUELLE DATE ? La question s'est posée dès le premier congé saisi
             (Thomas, 22/08/2026) : la réception du congé, ou la fin du préavis ?
             Le champ ne le disait pas, et tout le calcul dépend de la réponse —
@@ -14649,6 +14772,7 @@ function openLocataireModal(id, presetBienId) {
     </div>
     <div class="sf-field"><label class="sf-label">Dépôt de garantie (€)</label>
       <input class="sf-input sf-montant" id="loc-depot" type="text" inputmode="decimal" autocomplete="off" value="${esc(sfValeurChamp(l?.depot_garantie||''))}" placeholder="850"></div>
+    ${locRevisionHtml(l)}
 
     <!-- Statut -->
     <div class="locf-sect">${sfAccIcon('horloge',15)} Statut</div>
@@ -14694,6 +14818,7 @@ function openLocataireModal(id, presetBienId) {
     </div>`;
 
   refreshLocDocsView();
+  locRevisionMontrer();
   document.getElementById('adm-modal-overlay').classList.add('open');
 }
 
@@ -14785,6 +14910,26 @@ async function saveLocataire() {
       return;
     }
   }
+
+  // « 0202 » au lieu de 2026 : tout le bail en dépend, loyers compris.
+  const entree = document.getElementById('loc-date-entree');
+  if (entree?.validity?.badInput || (data.date_entree && !sfDateEntre(data.date_entree, 1950, 2100))) {
+    locDateEntree(entree, true);
+    entree.focus();
+    return;
+  }
+
+  // Une saisie incomplète de la révision se dit sous son champ ; la fiche ne part pas sans elle.
+  const revision = locRevisionLire();
+  if (revision?.erreur) {
+    const { champ, message } = revision.erreur, sel = document.getElementById(champ);
+    sfnErreur(champ, message);
+    const cible = sel?.closest('.sf-pick')?.querySelector('.sf-pick__btn') || sel;
+    cible?.focus();
+    cible?.scrollIntoView({ block: 'center' });
+    return;
+  }
+  Object.assign(data, revision?.valeurs);
 
   // Un locataire actif rattache a un bien SANS date d'entree est un piege :
   // autoGenerateLoyers sort en return 0 sans rien dire, aucun loyer n'est cree,
@@ -14965,7 +15110,8 @@ async function saveLocataire() {
     closeAdmModal();
 
     if(sfEstOccupant(data) && data.bien_id && data.date_entree && savedId) {
-      const locSauve = { ...data, id: savedId };
+      // L'historique ne part pas avec la fiche, mais il dit le loyer des mois d'avant une révision.
+      const locSauve = { ...data, revisions: avantFiche?.revisions, id: savedId };
       /* ⚠️ LA QUESTION NE SE POSE QUE SUR CE CHEMIN, ET C'EST DÉLIBÉRÉ.
          Les deux autres appelants d'`autoGenerateLoyers` ne sont pas des
          arrivées : `sfCongeRevoquer` régénère un bail existant — le bailleur
