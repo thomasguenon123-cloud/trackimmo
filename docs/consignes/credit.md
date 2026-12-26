@@ -1,7 +1,7 @@
 # Simulations de crédit
 
 > À lire avant de toucher à : une simulation, le taux proposé, la tendance des taux, le PDF de la banque, le dossier banque.
-> Dans le code : `sfs*`, `sfSim*`, `sfPdf*`, `SF_PDF*`, `sfTaux*`, `SF_TAUX*`, `sfTendance*`, `supabase/functions/taux-credit/`, `bkdoc*`, `BKDOC_*`.
+> Dans le code : `sfs*`, `sfSim*`, `sfPdf*`, `SF_PDF*`, `sfTaux*`, `SF_TAUX*`, `sfTendance*`, `supabase/functions/taux-credit/`, `bkdoc*`, `BKDOC_*`, `sfEmprunteur*`, `sfRevenusAssocies*`, `SF_SITUATION*`, `SF_CONTRATS*`.
 > Voir aussi : `impots.md` pour le prêt réel et ses intérêts. Règles communes : `CLAUDE.md`. ⚠️ Ce fichier est public.
 
 ## Règles
@@ -64,10 +64,24 @@
   serveur est facultative et vérifiée (`sfSerieValide`) ; une partie absente se
   tait. Garde : `simulateur.test.js`.
 
+- **L'apport** (v=135, THO-197) : le coût de l'opération se lit au-dessus, l'apport et le montant emprunté sont ses deux parts, et
+  écrire l'un change l'autre. L'apport n'est PAS en base : il se déduit (`sfSimApport()`), donc le plan remis à la banque tombe
+  toujours juste. Un prêt plus grand que le coût (garantie, frais de dossier) : apport nul, jamais négatif. Sans bien ou sans prix, il
+  ne se demande pas. Choisir le bien dans la liste vaut venir de sa fiche (`sfsSuivreBien()`) : ce qui est vide se remplit, les
+  chiffres enregistrés restent (une offre importée sans bien reçoit ainsi son loyer). Pour un bien en SCI, les revenus proposés sont ceux des associés, et l'écran dit s'il en manque.
+- **Le dossier banque présente l'emprunteur** (v=135) : les associés d'une SCI, ou vous en nom propre, avec la même carte
+  (`bkdocPersonne()`). Ce qui n'est pas dit n'y figure pas ; sans rien à dire, pas de page. Votre situation (profession, employeur,
+  contrat) se demande dans la fenêtre du dossier et se garde dans `user_preferences.emprunteur`, que vous seul lisez : pas dans
+  `profiles`, qu'un administrateur lit. ⚠️ `MIGRATION-EMPRUNTEUR.sql` n'est PAS joué : sans la colonne, rien ne se demande.
+  Garde : `deja-su.test.js`, et à l'écran `banc/deja-su.mjs`.
+
 ## Sources uniques
 
 | Règle | Source unique |
 |---|---|
+| L'apport d'un financement (coût moins montant emprunté) · l'écran des deux champs | `sfSimApport()` · `sfsApportMaj()` |
+| Revenus des associés d'une SCI, et ceux qui manquent | `sfRevenusAssocies()` |
+| La situation de l'emprunteur en nom propre : la lire (gardée, sinon connue d'une SCI) · la garder | `sfEmprunteur()` · `sfEmprunteurGarder()` |
 | Calcul d'un crédit (mensualité assurance comprise, coût, endettement) | `sfSimCalcul()` · depuis une ligne en base : `sfSimDepuisLigne()` · jugement : `sfSimEndettement()` |
 | Taux de crédit proposé | `sfTauxParDefaut()` · taux officiel : `sfTauxReference()` · sa mention : `sfTauxMention()` |
 | Ligne d'une simulation (liste et Plan de financement de la fiche) | `sfsLigneHtml()` · simulation retenue d'un bien : `sfsCreditRetenu()` |

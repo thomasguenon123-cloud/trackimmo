@@ -1,7 +1,7 @@
 # Les données, de la saisie à l'écran
 
 > À lire avant de toucher à : un champ qu'on ajoute ou qu'on retire, un formulaire qui s'ouvre depuis une fiche, une donnée affichée à deux endroits, la fin d'un parcours.
-> Dans le code : `getFormData*`, `getLocataire*`, `saveLocataire*`, `openLocataire*`, `saveContact*`, `openContact*`, `saveEcheance*`, `openEcheance*`, `toggleEcheance*`, `saveSCI*`, `openSCI*`, `saveVisite*`, `saveSim*`, `mfSaveCharge*`, `mfOpenCharge*`, `test/carte-donnees.test.js`.
+> Dans le code : `getFormData*`, `getLocataire*`, `saveLocataire*`, `openLocataire*`, `saveContact*`, `openContact*`, `saveEcheance*`, `openEcheance*`, `toggleEcheance*`, `saveSCI*`, `openSCI*`, `saveVisite*`, `saveSim*`, `mfSaveCharge*`, `mfOpenCharge*`, `sfReprendre*`, `sfFaireSienne*`, `test/carte-donnees.test.js`, `test/deja-su.test.js`.
 > Voir aussi : la fiche du sujet, `interface.md`, `pages.md`. Règles communes : `CLAUDE.md`. ⚠️ Ce fichier est public.
 
 ## Règles
@@ -10,7 +10,8 @@ Consigne de Thomas (26/12, THO-197) : que la donnée « soit pertinente et navig
 que les erreurs trouvées par le crible ne se refassent pas. Chaque règle vient d'un défaut constaté à l'écran ce jour-là.
 
 - **Une donnée demandée a un lecteur.** Avant d'ajouter un champ, nommer l'écran, le calcul ou le document qui s'en sert. Sinon, ne
-  pas le demander. Trouvé : sept champs du locataire (garant, employeur…) que rien ne relit. Garde : `carte-donnees.test.js`, où
+  pas le demander. Trouvé : sept champs du locataire (garant, employeur…) que rien ne relit. Thomas les garde (26/12) :
+  « facultatives et repliées », dans le « Dossier du candidat » de sa fenêtre, rien d'effacé. Garde : `carte-donnees.test.js`, où
   chaque champ enregistré nomme son lecteur ; sa liste de dettes ne fait que raccourcir.
 - **Un choix proposé agit.** Un réglage qui ne change rien ment, et peut fausser un chiffre. Trouvé : une charge « Mensuelle »
   comptée une seule fois (corrigé en v=133), un « Rappel » jamais lu, une échéance « Annuelle » sans suivante (v=132).
@@ -22,9 +23,19 @@ que les erreurs trouvées par le crible ne se refassent pas. Chaque règle vient
   chiffre faux. Une décision de ce genre se prend, s'explique et se note ; elle ne lui revient que si deux réponses se valent.
 - **Un formulaire part de ce qu'on sait déjà.** Ouvert depuis un bien, un locataire ou une SCI, il en reprend les valeurs, dit d'où
   elles viennent, et les laisse modifiables. Il ne remplace jamais une saisie. Trouvé : le loyer et les charges de la fiche
-  redemandés pour le locataire ; l'adresse, le DPE et les travaux redemandés pour une visite.
-- **Une donnée relevée ailleurs remonte.** Ce qui s'apprend sur place se PROPOSE à la fiche (le modèle : la classe énergie d'une
-  visite), sans rien remplacer d'un geste.
+  redemandés pour le locataire ; l'adresse, le DPE et les travaux redemandés pour une visite. Corrigé en v=135 par UN mécanisme :
+  `sfReprendre(id, valeur, origine)` remplit un champ vide ou encore proposé, écrit l'origine dans `#<id>-dit`, et la première
+  frappe la fait sienne. Choisir le bien dans une liste vaut venir de sa fiche : le même appel, au `change`.
+- **Reprendre, rappeler ou proposer : trois gestes, selon la donnée.** Une donnée CONNUE se reprend dans le champ (l'adresse, le
+  loyer de la fiche). Un CONSTAT se rappelle à côté du champ vide (les travaux, pendant une visite) : rempli d'avance, il passerait
+  pour vérifié. Un montant qui ENGAGE se propose avec un bouton (une charge réelle, qui entre dans la déclaration ; un dépôt de
+  garantie). Jamais à l'ouverture d'une fiche existante : l'enregistrer pour un téléphone y écrirait ce que personne n'a dit.
+- **Une donnée relevée ailleurs remonte.** Ce qui s'apprend sur place se PROPOSE à la fiche, sans rien remplacer d'un geste
+  (`sfcReporter()`, v=135 : une information seule en une phrase, plusieurs en liste, l'ancienne valeur montrée, chacune décochable).
+- **Une donnée qui se déduit ne se garde pas** (v=135). L'apport est le coût moins le montant emprunté (`sfSimApport()`) : enregistré à
+  part, il ne s'accorderait plus avec eux au premier prix négocié. Avant de demander une colonne, chercher si deux nombres la donnent déjà.
+- **Montrer plutôt que recopier** (v=135). L'annuaire montre les agences des fiches sans créer de contact (`sfIntermediaires()`) :
+  une copie en base vieillirait seule.
 - **Le réel prend la place de l'estimé dès qu'il existe**, et une seule fonction le dit. Trouvé : un loyer de bail connu, et le
   comparateur qui gardait le loyer estimé (v=132, `sfLoyerDuBail()`) ; un prix négocié que l'achat ne demandait pas
   (v=133, `sfPrix()`).
@@ -42,7 +53,8 @@ que les erreurs trouvées par le crible ne se refassent pas. Chaque règle vient
 - **Une modification n'emporte que ce qu'on a changé.** Trouvé : ajouter une note à une échéance faite la remettait « à faire »,
   parce que l'ajout et la modification partageaient le même lot de valeurs.
 
-Corrigé en v=132 et v=133 (lot 1) : `donnees-qui-suivent.test.js`, `achat-et-charges.test.js`, et à l'écran `banc/suite.mjs`. Le reste se rejoue par `banc/essais/crible.mjs`.
+Corrigé en v=132 et v=133 (lot 1) : `donnees-qui-suivent.test.js`, `achat-et-charges.test.js`, et à l'écran `banc/suite.mjs` ;
+en v=135 (lot 2) : `deja-su.test.js`, et à l'écran `banc/deja-su.mjs`. Le reste se rejoue par `banc/essais/crible.mjs`.
 
 ## Avant de livrer un écran
 

@@ -204,6 +204,7 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 | Montant saisi dans un champ (« 168 000 », « 1 200,50 ») | `sfLireNombre()` — jamais `parseFloat` sur une saisie |
 | Texte sans accents, majuscules et signes gardés · date française → ISO · ISO → « 1er janvier 2028 » | `sfSansAccents()` · `sfDateFrancaise()` · `sfJourLong()` |
 | Redessiner une fenêtre sans remplacer le champ qu'on remplit | `sfRedessinerAutour()` |
+| Remplir un champ avec ce qu'une autre fiche sait, en disant d'où ça vient | `sfReprendre()` — jamais par-dessus une saisie |
 | Date du jour, date d'un objet `Date` (YYYY-MM-DD, heure locale) | `sfAujourdhuiIso()` · `sfDateIso()` |
 | Une explication derrière un « ? » | `sfAide()` — jamais un `title=`, jamais une ligne grise sous la valeur |
 | Un chiffre clé des pages à la charte (libellé, « ? », valeur, sous-ligne) | `sfKpi()` |

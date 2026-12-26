@@ -9590,7 +9590,8 @@ async function bkdocGenerate(){
     const sci = sciId ? bkdocCtx.scis.find(s => s.id === sciId) : null;
     const simId = document.getElementById('bkdoc-sim').value;
     const sim = simId ? bkdocCtx.sims.find(s => s.id === simId) : null;
-    const emprunteur = bkdocLireEmprunteur();
+    // Sans la colonne, rien ne se demande : on présente ce qu'une SCI sait déjà de la même personne.
+    const emprunteur = sci ? null : bkdocLireEmprunteur() || sfEmprunteur(bkdocCtx.scis);
     await sfEmprunteurGarder(emprunteur);
 
     bkdocProgress('Préparation des photos…');
@@ -10469,11 +10470,11 @@ function sfLoyerAttendu(b, sauf = null, typeBail = '') {
   const baux = allLocataires.filter(l => l.bien_id === b.id && l.id !== sauf && l.type_bail !== 'Saisonnier'
     && l.statut !== 'Candidat' && sfLoyerBail(l) > 0);
   const fin = l => sfEstOccupant(l) ? '9999' : String(l.date_sortie || l.date_entree || '');
+  const meuble = t => t === 'Meublé' || t === 'Bail mobilité', chiffre = meuble(typeBail) ? parseFloat(b.fiscalite?.loyer_meuble) || 0 : 0;
   const l = baux.sort((x, y) => fin(x) < fin(y) ? 1 : -1)[0];
-  if (l) return { loyer: sfLoyerBail(l), charges: parseFloat(l.charges_bail) || 0, origine: sfEstOccupant(l) ? 'Comme le bail en cours' : 'Comme le bail précédent' };
-  const meuble = typeBail === 'Meublé' || typeBail === 'Bail mobilité' ? parseFloat(b.fiscalite?.loyer_meuble) || 0 : 0;
-  const loyer = meuble || parseFloat(b.loyer_en_etat) || 0;
-  return loyer > 0 ? { loyer, charges: parseFloat(b.charges_locataire_etat) || 0, origine: meuble ? 'Le loyer meublé de la fiche du bien' : 'D’après la fiche du bien' } : null;
+  if (l && (!chiffre || meuble(l.type_bail))) return { loyer: sfLoyerBail(l), charges: parseFloat(l.charges_bail) || 0, origine: sfEstOccupant(l) ? 'Comme le bail en cours' : 'Comme le bail précédent' };
+  const loyer = chiffre || parseFloat(b.loyer_en_etat) || 0;
+  return loyer > 0 ? { loyer, charges: parseFloat(b.charges_locataire_etat) || 0, origine: chiffre ? 'Le loyer meublé de la fiche du bien' : 'D’après la fiche du bien' } : null;
 }
 // Le DERNIER loyer convenu, même s'il ne vaut que le mois prochain : pour l'écrire, jamais
 // pour dire ce qu'un mois doit.
@@ -12893,7 +12894,8 @@ const MF_FREQUENCES = { Mensuelle: { mois: 1, par: 'mois' }, Trimestrielle: { mo
 function sfChargeDeLaFiche(bien, categorie, frequence = null) {
   const [champ, usage] = MF_CHARGE_FICHE[categorie] || [], parMois = parseFloat(bien?.[champ]) || 0;
   // Elle revient déjà toute seule sur ce bien : la proposer encore la compterait deux fois.
-  if (!(parMois > 0) || allChargesSaisies.some(c => c.bien_id === bien.id && c.categorie === categorie && sfChargePas(c) && !c.date_fin)) return null;
+  if (!(parMois > 0) || allChargesSaisies.some(c => c.bien_id === bien.id && c.categorie === categorie && sfChargePas(c)
+    && !(c.date_fin && String(c.date_fin).slice(0, 10) < sfAujourdhuiIso()))) return null;
   const rythme = MF_FREQUENCES[frequence] ? frequence : usage;
   return { montant: Math.round(parMois * MF_FREQUENCES[rythme].mois * 100) / 100, frequence: rythme, par: MF_FREQUENCES[rythme].par };
 }
@@ -17432,11 +17434,6 @@ function locRevisionLire() {
     jour: v('loc-rev-jour'), mois: v('loc-rev-mois'), entree: v('loc-date-entree') });
 }
 
-/* LE STATUT SUIT LA SAISIE, TANT QU'ON N'Y TOUCHE PAS (THO-197, v=132). Un locataire
-   dont on donne le bien et la date d'entrée restait « Candidat », le choix par défaut :
-   aucun loyer créé, sans un mot, alors que l'achat venait d'annoncer que cela suffit.
-   Il devient « Actif » à l'écran, et l'écran le dit. Un statut choisi ne bouge plus ;
-   un bien déjà occupé non plus : ce peut être le prochain locataire. */
 /* LE DÉPÔT DE GARANTIE, PLAFONNÉ PAR LA LOI, en mois de loyer hors charges (THO-197, v=135). Relu le
    26/12/2026 dans la loi du 6 juillet 1989 (base LEGI : art. 22, 25-6, et 25-17, « Aucun dépôt de garantie
    ne peut être exigé par le bailleur »), puis chez service-public (F31269, F34759) et à l'ANIL. Un
@@ -17460,16 +17457,17 @@ function locReprendre() {
   sfReprendre('loc-charges', r?.charges || 0, r?.origine);
   locDepotMaj();
 }
-// Ce que la loi permet en dépôt : proposé tant que le champ est vide, rappelé quand on le dépasse
-// sur un nouveau bail. (Un bail en cours garde le sien, même si le loyer a baissé depuis.)
+// Ce que la loi permet en dépôt : proposé tant que le champ est vide, rappelé quand on le dépasse. Pour un
+// bail neuf seulement : celui d'un bail en cours s'est fixé à la signature, et le loyer a pu bouger depuis.
 function locDepotMaj() {
   const v = id => document.getElementById(id)?.value || '', bloc = document.getElementById('loc-depot-max');
   if (!bloc) return;
   const max = sfDepotMax(v('loc-type-bail'), sfLireNombre(v('loc-loyer'))), depot = sfLireNombre(v('loc-depot'));
-  const trop = !!max && depot > max.montant && !editingLocataireId;
-  bloc.hidden = !max || (depot !== null && !trop);
+  const avant = editingLocataireId && allLocataires.find(l => l.id === editingLocataireId), neuf = !avant || avant.statut === 'Candidat';
+  const trop = !!max && depot > max.montant;
+  bloc.hidden = !neuf || !max || (depot !== null && !trop);
   if (bloc.hidden) return;
-  bloc.innerHTML = `<span class="sfn-estim__t">${trop ? sfAccIcon('alerte', 14) + ' ' : ''}${!max.mois ? 'Un bail mobilité interdit tout dépôt de garantie.'
+  bloc.innerHTML = `<span class="sfn-estim__t">${trop ? sfAccIcon('alerte', 14) + ' ' : ''}${!max.mois ? 'Pas de dépôt de garantie pour un bail mobilité : la loi l’interdit.'
       : trop ? `La loi permet au plus ${max.dit} de loyer hors charges : <b>${esc(sfEurJuste(max.montant))}</b>.`
       : `Au plus ${max.dit} de loyer hors charges : <b>${esc(sfEurJuste(max.montant))}</b>.`}</span>
     ${max.mois ? '<button type="button" class="sf-btn sf-btn--secondary sf-btn--sm" onclick="locDepotPrendre()">Mettre ce montant</button>' : ''}
@@ -17499,6 +17497,11 @@ function locMontrer(id) {
   el?.focus();
 }
 
+/* LE STATUT SUIT LA SAISIE, TANT QU'ON N'Y TOUCHE PAS (THO-197, v=132). Un locataire
+   dont on donne le bien et la date d'entrée restait « Candidat », le choix par défaut :
+   aucun loyer créé, sans un mot, alors que l'achat venait d'annoncer que cela suffit.
+   Il devient « Actif » à l'écran, et l'écran le dit. Un statut choisi ne bouge plus ;
+   un bien déjà occupé non plus : ce peut être le prochain locataire. */
 let locStatutChoisi = false;
 function locStatutSuivre() {
   if (locStatutChoisi) return;
@@ -18281,7 +18284,7 @@ function sfIntermediaires() {
   }
   return out;
 }
-const sfTitresBiens = biens => biens.map(b => b.titre || 'Bien').join(', ');
+const sfTitresBiens = biens => biens.slice(0, 2).map(b => b.titre || 'Bien').join(', ') + (biens.length > 2 ? ` et ${biens.length - 2} autre${biens.length > 3 ? 's' : ''}` : '');
 // Un contact neuf, avec ce que la fiche en dit : il reste à enregistrer.
 function admContactDepuisFiche(bienId) {
   const i = sfIntermediaires().find(x => !x.contact && x.biens.some(b => b.id === bienId));
@@ -21924,18 +21927,17 @@ async function sfsPreremplir(bienId) {
 }
 
 /* Choisir le bien dans la liste vaut venir de sa fiche (v=135) : ce qu'on sait de lui remplit ce qui est
-   vide, ou encore proposé. Une simulation enregistrée garde ses chiffres ; seul l'apport se recalcule. */
+   vide, ou encore proposé. Les chiffres d'une simulation enregistrée ne sont pas proposés : ils restent,
+   et l'apport se recalcule. (Une offre importée sans bien n'a pas de loyer : il arrive avec le bien.) */
 async function sfsSuivreBien() {
   const $ = id => document.getElementById(id), id = $('s-bien').value, jeton = sfsJeton;
-  if (!sfsSimulation?.id) {
-    const { s, origines } = await sfsPreremplir(id || null);
-    if (jeton !== sfsJeton || $('s-bien')?.value !== id) return;   // un autre bien, ou une autre page
-    sfReprendre('s-nom', s.nom_simulation);
-    sfReprendre('s-montant', s.montant_emprunte || 0);
-    sfReprendre('s-duree', s.duree_ans);
-    sfReprendre('s-revenus', s.revenus_mensuels || 0, origines.revenus);
-    sfReprendre('s-loyer-banque', s.loyer_exige_banque || 0, origines.loyer);
-  }
+  const { s, origines } = await sfsPreremplir(id || null);
+  if (jeton !== sfsJeton || $('s-bien')?.value !== id) return;   // un autre bien, ou une autre page
+  if ($('sfs-lecture')?.hidden !== false) sfReprendre('s-nom', s.nom_simulation);   // un PDF lu a donné le nom de la banque
+  sfReprendre('s-montant', s.montant_emprunte || 0);
+  sfReprendre('s-duree', s.duree_ans);
+  sfReprendre('s-revenus', s.revenus_mensuels || 0, origines.revenus);
+  sfReprendre('s-loyer-banque', s.loyer_exige_banque || 0, origines.loyer);
   const apport = $('s-apport');
   sfsApportMaj(apport && apport.value.trim() && apport.dataset.propose !== '1' ? 's-apport' : 's-montant');
   sfsMaj();

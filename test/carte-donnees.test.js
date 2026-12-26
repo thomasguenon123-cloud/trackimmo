@@ -43,9 +43,12 @@ function clesEcrites(nom) {
 const tous = (lecteur, cles) => Object.fromEntries(cles.split(' ').map(k => [k, lecteur]));
 // Un pense-bête n'a pas d'autre usage que d'être relu dans sa propre fenêtre. Rien d'autre n'y a droit.
 const PENSE_BETE = ['notes', 'adresse'];
+// Aucun calcul ne les lit, et Thomas les garde (26/12/2026) : « facultatives et repliées ». Ces sept-là, dans
+// le « Dossier du candidat », et rien d'autre. Un champ neuf n'y entre pas sans sa décision.
+const FACULTATIF = 'facultatif';
 // Saisie sans usage, connue et attendue dans THO-197. Cette liste ne fait que RACCOURCIR.
 const DETTE = 'dette';
-const DETTES_MAX = 8;
+const DETTES_MAX = 1;
 
 const CARTE = {
   getFormData: { duree_credit_ans: 'sfsPreremplir', source: DETTE, ...tous('renderBienDetail', 'titre ville code_postal type_bien surface_m2 prix_affiche lien_annonce statut balise '
@@ -55,7 +58,7 @@ const CARTE = {
   getLocataireFormData: {
     ...tous('mfCarteLocataire', 'nom prenom email telephone type_bail charges_bail depot_garantie documents statut'), notes: 'openLocataireModal',
     bien_id: 'mfLocataireForBienMonth', date_entree: 'sfProrataBail', date_sortie: 'sfProrataBail', loyer_bail_hc: 'sfLoyerBail', jour_paiement: 'sfJourEcheance',
-    ...tous(DETTE, 'date_naissance profession employeur revenus_mensuels garant_nom garant_lien garant_revenus'),
+    ...tous(FACULTATIF, 'date_naissance profession employeur revenus_mensuels garant_nom garant_lien garant_revenus'),
   },
   mfSaveCharge: { ...tous('mfSuiviCharge', 'libelle categorie montant date_charge recuperable_locataire'), notes: 'mfOpenChargeModal', bien_id: 'mfChargesDuMois', lissable: 'mfChargesDuMois', frequence: 'sfChargePas' },
   sfcCompteRenduDepuisEcran: { ...tous('sfcRenderLecture', 'date_visite type_visite adresse bien_id locataire_id conforme note_sur_5 notes') },
@@ -82,7 +85,7 @@ test('chaque champ enregistré par un formulaire est sur la carte', () => {
 test('chaque lecteur nommé se sert vraiment du champ', () => {
   let n = 0;
   for (const [ecrivain, carte] of Object.entries(CARTE)) for (const [cle, lecteur] of Object.entries(carte)) {
-    if (lecteur === DETTE) continue;
+    if (lecteur === DETTE || lecteur === FACULTATIF) continue;
     assert.ok(!(lecteur in CARTE), `${ecrivain}.${cle} : un formulaire ne compte pas comme lecteur`);
     if (/^(open|mfOpen)/.test(lecteur)) assert.ok(PENSE_BETE.includes(cle), `${ecrivain}.${cle} : se relire dans son propre formulaire n'est pas un usage`);
     const c = corps(lecteur);
@@ -91,6 +94,14 @@ test('chaque lecteur nommé se sert vraiment du champ', () => {
     n++;
   }
   assert.ok(n >= 80, `témoin : ${n} lecteurs vérifiés`);
+});
+
+test('les informations facultatives du candidat sont celles de sa section repliée, une pour une', () => {
+  const cles = Object.entries(CARTE).flatMap(([e, c]) => Object.keys(c).filter(k => c[k] === FACULTATIF).map(k => `${e}.${k}`));
+  const ids = [...SRC.match(/const LOC_DOSSIER = \[([^\]]+)\]/)[1].matchAll(/'loc-([\w-]+)'/g)].map(m => m[1]);
+  const lus = [...corps('getLocataireFormData').matchAll(/(\w+):\s+(?:v|num)\('loc-([\w-]+)'\)/g)].filter(m => ids.includes(m[2])).map(m => `getLocataireFormData.${m[1]}`);
+  assert.equal(ids.length, 7, 'témoin');
+  assert.deepEqual(cles.sort(), lus.sort());
 });
 
 test('la dette des saisies sans usage ne fait que raccourcir', () => {

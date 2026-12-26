@@ -1,7 +1,7 @@
 # La fiche d'un bien
 
 > À lire avant de toucher à : le formulaire ou la fiche d'un bien, les frais d'achat, le loyer de marché, la détention, les biens de test, un compte rendu de visite.
-> Dans le code : `sfn*`, `SFN_*`, `bdAcq*`, `bd*`, `sfMarche*`, `SF_MARCHE*`, `sfResidence*`, `SF_RESIDENCE*`, `sfFrais*`, `sfNotaire*`, `sfPlafond*`, `SF_PLAFOND*`, `sfCommune*`, `sfGeo*`, `sfc*`, `sfCr*`, `SF_CR*`, `sfGrille*`, `SF_GRILLE*`, `renderBien*`, `loyers/`, `tiNormalize*`, `tiResolve*`, `handleBien*`, `refreshBien*`, `saveBien*`, `openAction*`, `saveAction*`.
+> Dans le code : `sfn*`, `SFN_*`, `bdAcq*`, `bd*`, `sfMarche*`, `SF_MARCHE*`, `sfResidence*`, `SF_RESIDENCE*`, `sfFrais*`, `sfNotaire*`, `sfPlafond*`, `SF_PLAFOND*`, `sfCommune*`, `sfGeo*`, `sfc*`, `sfCr*`, `SF_CR*`, `sfGrille*`, `SF_GRILLE*`, `renderBien*`, `loyers/`, `tiNormalize*`, `tiResolve*`, `handleBien*`, `refreshBien*`, `saveBien*`, `openAction*`, `saveAction*`, `sfInter*`, `sfMemeContact*`, `sfContact*`, `sfAssurerContacts*`.
 > Voir aussi : `dpe.md`, `annonce.md`, `interface.md`. Règles communes : `CLAUDE.md`. ⚠️ Ce fichier est public.
 
 ## Règles
@@ -50,6 +50,14 @@
   rendu ou un échange, la fiche descend jusqu'à sa barre d'onglets quand elle
   est hors de l'écran (`bdVersOnglets`), et l'onglet ouvert est ramené dans la
   barre qui défile. Garde : `comptes-rendus.test.js`.
+- **La visite et la fiche se parlent** (v=135, THO-197 ; v=120 pour la classe énergie). La fiche fait foi. La saisie reprend son
+  adresse et RAPPELLE, sans les remplir, sa classe énergie, ses travaux et ses charges. À l'enregistrement, ce que la visite vient
+  de relever se propose à la fiche ; ce qui l'a déjà été ne se redemande pas ; le bouton « Mettre la fiche à jour » de la lecture
+  reste tant qu'un écart existe. ⚠️ Une classe énergie déjà notée ne se remplace jamais d'un geste : on mène à la fiche. La ville se
+  retire d'une adresse seulement derrière une virgule ou un code postal (« 12 rue de Lyon », à Lyon). Garde : `deja-su.test.js`.
+- **L'intermédiaire et l'annuaire** (v=135) : sous « Intermédiaire », vos contacts et vos autres fiches se proposent ; un nom choisi
+  remplit le téléphone et le mail vides, un nom inconnu retire ce qui venait du précédent. L'annuaire montre les intermédiaires
+  joignables de vos fiches. Même téléphone ou même mail : même personne ; même nom aussi, sauf si les téléphones se contredisent.
 - **Saisie assistée** (v=97) : l'assistance ne remplace JAMAIS une saisie —
   elle remplit un champ vide ou propose. Le code postal donne la ville et
   inversement (geo.api.gouv.fr ; un service muet ne bloque personne) ; le titre
@@ -100,6 +108,8 @@
 | Une résidence gérée ? (titre, texte) · ce qu'en dit l'écran, et ses sources | `sfResidenceGeree()` · `sfResidenceHtml()` (`SF_RESIDENCE`) |
 | Commune d'une fiche et son code Insee, arrondissements compris · ses loyers sont-ils plafonnés ? | `sfCommuneFiche(cp, ville)` · `sfPlafond(code)` (`SF_PLAFOND`) |
 | Montant saisi à l'année, compté par mois | `sfnChampAnnuel()`, appliqué dans `getFormData()` |
+| Ce que la visite dit et que la fiche ne dit pas · le reporter, d'un accord · une adresse sans sa ville | `sfcEcarts()` · `sfcReporter()` · `sfcRue()` |
+| Les intermédiaires de vos fiches, et leur contact · est-ce la même personne ? · les proposer sous un champ | `sfIntermediaires()` · `sfMemeContact()` · `sfInterProposer()` |
 
 ## Pièges
 
