@@ -339,6 +339,9 @@ test('plusieurs communes pour un code postal : on demande, on ne choisit pas', a
   await f.maj();
   assert.equal(f.els['f-ville'].value, 'Tulette');
   assert.equal(f.els['f-marche-lieu'].textContent, ' · Tulette');
+  // Un code postal rural couvre parfois plus de quarante communes : aucune ne se tait.
+  const rural = await fiche({ ...T2, 'f-cp': '26790', 'f-ville': 'x' }, { communes: { 26790: Array.from({ length: 46 }, (_, i) => [`Commune ${i}`, String(26001 + i)]) } });
+  assert.equal((rural.html('f-marche').match(/<button/g) || []).length, 46);
   // Un nom venu du réseau reste du texte.
   const piege = await fiche({ ...T2, 'f-cp': '26790', 'f-ville': 'x' }, { communes: { 26790: [['"><img src=x onerror=alert(1)>', '26357'], ['B', '26275']] } });
   assert.match(piege.html('f-marche'), /&lt;img src=x/, 'témoin : le nom est bien affiché');

@@ -5946,7 +5946,7 @@ function sfnMarcheObstacle(d, genre) {
   if (l.muet) return `<p>Loyer de marché non disponible pour le moment.</p><button type="button" class="sf-btn sf-btn--secondary sf-btn--sm" onclick="sfnMarcheReessayer()">Réessayer</button>`;
   if (l.arrondissement) return `<p>Pour vous proposer un loyer de marché, écrivez le code postal de l’arrondissement : à ${l.arrondissement}, le loyer en dépend.</p>`;
   if (l.choix) return `<p id="f-marche-choix">Plusieurs communes ont ce code postal. Laquelle ?</p>
-    <div class="sf-choix" role="group" aria-labelledby="f-marche-choix">${l.choix.slice(0, 40).map(v =>
+    <div class="sf-choix" role="group" aria-labelledby="f-marche-choix">${l.choix.map(v =>
       `<button type="button" class="sf-choix__o" aria-pressed="false" data-v="${esc(v)}" onclick="sfnMarcheChoisir(this)">${esc(v)}</button>`).join('')}</div>`;
   return `<p>Loyer de marché non disponible${l.nom ? ` pour ${esc(l.nom)}` : ' : vérifiez le code postal'}.</p>`;
 }
