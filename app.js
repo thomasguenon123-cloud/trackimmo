@@ -7009,6 +7009,7 @@ async function saveBien() {
     sfnModifie = false;
     showNotif(creation ? 'Bien ajouté' : 'Fiche enregistrée');
     await loadBiens();
+    if('date_achat' in data && (avantSave?.date_achat || null) !== data.date_achat) await loadMfFinancialData();
     // Enregistrée, la fiche s'ouvre : on y voit ce qu'on vient de saisir.
     // Une création revient ensuite, par « ← », à l'écran d'où elle partait.
     if(creation){ bienDetailBack = sfnRetour.page; bienDetailTab = 'bien'; }
@@ -7285,6 +7286,7 @@ async function inlineSaveBienField(span, newValue) {
     span.classList.add('saved-flash');
     setTimeout(() => span.classList.remove('saved-flash'), 600);
     showNotif('Mis à jour');
+    if(field === 'date_achat') await loadMfFinancialData();   // elle décide des loyers qui comptent
     // Un montant change : les chiffres clés, les totaux et les parts de la fiche suivent.
     if(['prix_affiche','prix_achat','date_achat','frais_notaire','travaux','frais_agence','creation_sci','mensualite_credit','loyer_en_etat','charges_locataire_etat','charge_copro','assurance_logement','taxe_fonciere',
         // … et ce qui se dit autrement qu'il ne se saisit, ou décide de la règle de location (v=120).
@@ -8180,6 +8182,7 @@ async function renderBienDetail(el) {
                       const loc = sfLocataireDuLoyer(l, b.id, mois, annee) || locActif;
                       const st = sfLoyerEtat(l, mois, annee, loc);
                       const tip = st === 'avenir' ? `${lab} : échéance à venir`
+                                : !sfPossede(b, mois, annee) ? `${lab} : avant votre achat`
                                 : !l ? `${lab} : rien de saisi`
                                 : st === 'none' ? `${lab} : hors bail — le bail ne couvre pas ce mois`
                                 : `${lab} : ${esc(l.statut||'')} — ${sfEur(l.montant_encaisse||0)} sur ${sfEur(l.loyer_du||0)} dus`;
@@ -8807,6 +8810,7 @@ async function bdAcqConfirmer() {
     bdAcq.vue = 'succes';
     bdAcqRender();
     await loadBiens?.();
+    if(patchBien.date_achat) await loadMfFinancialData();
     bdRefresh();
   } catch(e) {
     bdAcq.enCours = false;
@@ -8864,7 +8868,9 @@ async function bdRemettreEnProspection(bienId) {
       ...(sfBiensV133() ? { date_achat: null } : {}) };   // le prix convenu, lui, reste vrai
     const { error } = await db.from('biens').update(patch).eq('id', b.id).eq('user_id', currentUser.id);
     if(error) throw error;
+    const datait = !!b.date_achat;
     Object.assign(b, patch);
+    if(datait) await loadMfFinancialData();
     showNotif(`Bien remis en prospection · ${BD_STATUT_RETOUR}`);
     bdRefresh();
     if(currentPage === 'biens') applyFilters();
@@ -10757,12 +10763,13 @@ function mfConsolide(annee) {
   const biens = mfBiensExercice(annee);
   const nb = mfMoisEcoules(annee);
   let encaisse = 0, du = 0, charges = 0, mensualites = 0, prev = 0;
-  let loues = 0, vacants = 0, mensuVacants = 0, hors = 0;
+  let loues = 0, vacants = 0, mensuVacants = 0, hors = 0, detenus = 0;
   for (const b of biens) {
     const r = mfReelExercice(b, annee);
     encaisse += r.loyer_encaisse; du += r.loyer_du;
     charges += r.charges_payees; mensualites += r.mensualites_credit;
     prev += computeCF(b) * r.detenus;
+    detenus = Math.max(detenus, r.detenus);
     if (r.hors_credit) hors++;
     if (mfLoueSurExercice(b, annee)) loues++;
     else { vacants++; mensuVacants += r.mensualites_credit; }
@@ -10770,6 +10777,7 @@ function mfConsolide(annee) {
   const cashflow = encaisse - charges - mensualites;
   return {
     biens, nb, encaisse, du, charges, mensualites, cashflow,
+    detenus,   // mois écoulés où l'on possédait au moins un de ces biens
     previsionnel: prev, ecart: cashflow - prev,
     loues, vacants, mensuVacants, mentionCredit: sfMentionCredit(hors, biens.length),
     occupation: biens.length ? (loues / biens.length) * 100 : null,
@@ -10876,9 +10884,9 @@ function mfRenderShell() {
     ${k.biens.length ? `
     <div class="mfx-kpis">
       <div class="mfx-kpi mfx-kpi--hi">
-        <span class="mfx-kpi__l">Cashflow réel${sfAide(`Les loyers encaissés moins les charges et les crédits, sur les ${k.nb} mois écoulé${k.nb > 1 ? 's' : ''} de l’exercice.`, 'Cashflow réel')}</span>
+        <span class="mfx-kpi__l">Cashflow réel${sfAide(`Les loyers encaissés moins les charges et les crédits, sur les ${k.detenus} mois écoulé${k.detenus > 1 ? 's' : ''} ${k.detenus < k.nb ? 'depuis l’achat' : 'de l’exercice'}.`, 'Cashflow réel')}</span>
         <span class="mfx-kpi__v ${k.cashflow >= 0 ? 'mfx-kpi__v--gain' : 'mfx-kpi__v--loss'}">${sfEur(k.cashflow)}</span>
-        <span class="mfx-kpi__s">sur l’exercice · soit ${sfEur(k.nb ? k.cashflow / k.nb : 0)} par mois${k.mentionCredit && `, ${k.mentionCredit}`}</span>
+        <span class="mfx-kpi__s">${k.detenus < k.nb ? 'depuis l’achat' : 'sur l’exercice'} · soit ${sfEur(k.detenus ? k.cashflow / k.detenus : 0)} par mois${k.mentionCredit && `, ${k.mentionCredit}`}</span>
       </div>
       <div class="mfx-kpi">
         <span class="mfx-kpi__l">Rendement net${sfAide(rn === null
@@ -12786,7 +12794,9 @@ function mfChargeMaj() {
 // Une charge qui se répète et qui a déjà compté change-t-elle de montant ou de fréquence ?
 function mfChargeChange() {
   const l = mfChargeEdition?.ligne;
-  if (!l || !sfChargePas(l) || String(l.date_charge).slice(0, 10) > sfAujourdhuiIso()) return false;
+  // Déjà arrêtée : il n'y a pas de suite à lui donner, on la corrige.
+  if (!l || !sfChargePas(l) || String(l.date_charge).slice(0, 10) > sfAujourdhuiIso()
+    || (l.date_fin && String(l.date_fin).slice(0, 10) < sfAujourdhuiIso())) return false;
   const montant = sfLireNombre(document.getElementById('charge-montant').value);
   return (montant > 0 && montant !== Number(l.montant)) || document.getElementById('charge-frequence').value !== l.frequence;
 }
@@ -15412,6 +15422,8 @@ function sfQuitMois() {
   const { loc, bien, lignes, docs, jour } = sfQuit, mois = new Map();
   for (const l of lignes) {
     const cle = `${l.annee}-${String(l.mois).padStart(2, '0')}`;
+    // Avant l'achat, le loyer était dû au vendeur : la quittance aussi (v=134).
+    if (!sfPossede(allBiens.find(b => b.id === bien.id) || bien, Number(l.mois), Number(l.annee))) continue;
     let q = sfQuittanceCalcul(l, loc, jour);
     if (['hors_bail', 'rien_du'].includes(q.refus) || (q.refus && cle > jour.slice(0, 7))) continue;
     // Une ligne sans nom, dans un mois que deux locataires se partagent : on ne sait pas qui a payé.
@@ -16715,8 +16727,16 @@ function sfLireCharges() {
 function sfPrendreFinances(loyersRes, chargesRes) {
   if(loyersRes.error)  showNotif('Erreur loyers : '+loyersRes.error.message, true);
   if(chargesRes.error) showNotif('Erreur charges : '+chargesRes.error.message, true);
-  allLoyers  = sfLignesComptees(loyersRes.data  || []);
+  allLoyers  = sfLoyersAVous(sfLignesComptees(loyersRes.data  || []));
   sfPoserCharges(sfLignesComptees(chargesRes.data || []));
+}
+/* LES LOYERS D'AVANT L'ACHAT ÉTAIENT CEUX DU VENDEUR (v=134, THO-197). Un locataire déjà en place, des
+   loyers inscrits « déjà encaissés », puis la date d'achat : neuf mois du vendeur entraient dans le
+   cashflow (+2 600 € par mois au lieu de −100 €) et dans la déclaration. Écartés AU CHARGEMENT, en un
+   point, comme les biens de test. Rien n'est effacé : une date corrigée les rend. D'où la relecture
+   dès que la date change (inlineSaveBienField, saveBien, bdAcqConfirmer, bdRemettreEnProspection). */
+function sfLoyersAVous(lignes) {
+  return lignes.filter(l => sfPossede(allBiens.find(b => b.id === l.bien_id), Number(l.mois), Number(l.annee)));
 }
 async function loadMfFinancialData() {
   if(!currentUser) return;

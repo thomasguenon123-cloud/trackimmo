@@ -244,3 +244,91 @@ test('une charge annuelle se propose à sa date, jamais en silence, et une seule
   await a.ctx.mfChargeNeRevientPlus();
   assert.deepEqual(a.ecrits, [['update', 'charges_reelles', { date_fin: '2025-10-15' }]]);
 });
+
+/* LES LOYERS DU VENDEUR (v=134). Un locataire en place, ses loyers inscrits « déjà encaissés », puis la
+   date d'achat : +2 600 € par mois au lieu de −100 €, et neuf mois du vendeur dans la déclaration. */
+test('un loyer inscrit avant l’achat ne compte nulle part, et revient si la date se corrige', () => {
+  const lignes = [...Array.from({ length: 11 }, (_, i) => loyer(i + 1)), { ...loyer(3), id: 'x', bien_id: 'autre' }];
+  const lu = bien => { const a = app({ bien, locataires: [{ ...BAIL }] }); a.ctx.sfPrendreFinances({ data: json(lignes) }, { data: [] }); return a; };
+  const a = lu({ date_achat: '2026-10-12' }), b = a.bien();
+  assert.deepEqual(Array.from(lire(a.ctx, 'allLoyers'), l => [l.bien_id, l.mois]), [['b', 10], ['b', 11], ['autre', 3]], 'le mois de l’achat est à vous ; un autre bien n’est pas touché');
+  assert.equal(Math.round(a.ctx.cfDisplayData(b).value), Math.round((2 * 900 - 3 * 700) / 3));
+  assert.equal(a.ctx.mfReelExercice(b, 2026).loyer_encaisse, 1800);
+  assert.equal(a.ctx.mfBilanFeedCompute([b], 2026).loyers, 1800, 'la déclaration non plus');
+  const sans = lu({});
+  assert.equal(lire(sans.ctx, 'allLoyers').length, 12, 'témoin : sans date, rien ne s’écarte');
+  assert.equal(sans.ctx.mfBilanFeedCompute([sans.bien()], 2026).loyers, 9900);
+});
+
+test('chaque geste qui change la date d’achat relit les loyers, et lui seul', async () => {
+  const pose = (bien = {}, champs = {}) => { const a = app({ bien, champs }); a.relus = 0; a.ctx.loadMfFinancialData = async () => { a.relus++; }; a.ctx.loadBiens = async () => {}; a.ctx.bdAcqRender = () => {}; return a; };
+  const span = (field, type) => ({ dataset: { id: 'b', field, type }, classList: { add() {}, remove() {} } });
+  // La fiche, sur place.
+  let a = pose();
+  assert.equal(await a.ctx.inlineSaveBienField(span('date_achat', 'date'), '2026-10-12'), true);
+  assert.deepEqual([a.relus, a.bien().date_achat], [1, '2026-10-12']);
+  await a.ctx.inlineSaveBienField(span('travaux', 'number'), '5000');
+  assert.equal(a.relus, 1, 'un autre champ ne relit rien');
+  assert.equal(await a.ctx.inlineSaveBienField(span('date_achat', 'date'), '2027-01-01'), false, 'une date à venir est refusée');
+  assert.equal(a.bien().date_achat, '2026-10-12');
+  // L'achat.
+  a = pose({ statut: 'Compromis signé', mode_detention: null });
+  injecter(a.ctx, { bdAcq: { bienId: 'b', mode: 'acquisition', vue: 'gestion', detention: 'propre', locChoix: 'aucun', prix: 155000, date: '2026-10-12' } });
+  await a.ctx.bdAcqConfirmer();
+  assert.equal(a.relus, 1);
+  // Le retour en prospection : la date part, le prix convenu reste.
+  for (const [date, attendu] of [['2026-10-12', 1], [null, 0]]) {
+    a = pose({ date_achat: date, prix_achat: 155000 });
+    a.ctx.sfConfirmer = async () => true;
+    await a.ctx.bdRemettreEnProspection('b');
+    assert.deepEqual([a.relus, a.bien().date_achat, a.bien().prix_achat, a.bien().statut], [attendu, null, 155000, 'Compromis signé']);
+  }
+  // Le formulaire.
+  for (const [avant, apres, attendu] of [[null, '2026-10-12', 1], ['2026-10-12', null, 1], ['2026-10-12', '2026-10-12', 0]]) {
+    a = pose({ date_achat: avant }, { 'btn-save': '' });
+    injecter(a.ctx, { editingId: 'b', bienPhotos: [], bienDocs: [], sfnPhotos: null, sfnEnvoi: false });
+    a.ctx.sfnValider = () => []; a.ctx.sfnAller = a.ctx.sfReviserRevenir = () => {};
+    a.ctx.getFormData = () => ({ titre: 'T2 Rennes', statut: 'Acheté', mode_detention: 'propre', date_achat: apres });
+    await a.ctx.saveBien();
+    assert.ok(a.ecrits.length >= 2, 'témoin : la fiche s’enregistre');
+    assert.equal(a.relus, attendu, `${avant} → ${apres}`);
+  }
+});
+
+test('pas de quittance pour un mois où le bien n’était pas à vous', () => {
+  const mois = bien => {
+    const a = app({ bien, locataires: [{ ...BAIL }] });
+    injecter(a.ctx, { sfQuit: { loc: { ...BAIL }, bien: a.bien(), lignes: [loyer(9), loyer(10)], docs: [], jour: '2026-12-26' } });
+    return Array.from(a.ctx.sfQuitMois(), x => x.cle);
+  };
+  assert.deepEqual(mois({ date_achat: '2026-10-12' }), ['2026-10']);
+  assert.deepEqual(mois({}), ['2026-10', '2026-09'], 'témoin');
+});
+
+test('une charge déjà arrêtée se corrige, elle ne prend pas de suite', async () => {
+  const finie = { ...CHARGE, date_fin: '2026-10-14' };
+  const a = app({ charges: [finie], champs: { ...FORM, 'charge-fin': '2026-10-14' } });
+  injecter(a.ctx, { mfChargeEdition: { ligne: lire(a.ctx, 'allChargesSaisies')[0], suite: true } });
+  await a.ctx.mfSaveCharge('c');
+  assert.deepEqual(a.ecrits.map(e => [e[0], e[2].montant, e[2].date_fin]), [['update', 140, '2026-10-14']]);
+});
+
+test('le bandeau du Suivi financier divise par les mois où l’on possédait un bien', () => {
+  const bandeau = biens => {
+    const a = app({ loyers: [loyer(11), loyer(12)], locataires: [{ ...BAIL }] });
+    injecter(a.ctx, { allBiens: biens });
+    a.els.content = { innerHTML: '' };
+    a.ctx.mfRenderShell();
+    return [a.ctx.mfConsolide(2026).detenus, a.els.content.innerHTML.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')];
+  };
+  const recent = { ...BIEN, date_achat: '2026-10-12' };
+  const [n, h] = bandeau([recent]);
+  assert.equal(n, 3);
+  assert.match(h, /depuis l’achat · soit -100 € par mois/);
+  assert.match(h, /sur les 3 mois écoulés depuis l’achat/);
+  const ancien = { ...BIEN, id: 'ancien', mensualite_credit: 0 };
+  assert.equal(bandeau([ancien, recent])[0], 12, 'l’ordre des biens n’y change rien');
+  const [m, g] = bandeau([recent, ancien]);
+  assert.equal(m, 12);
+  assert.match(g, /sur l’exercice · soit/);
+});
