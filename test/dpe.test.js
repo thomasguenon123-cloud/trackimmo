@@ -252,8 +252,9 @@ test('la classe relevée en visite se propose à la fiche, sans jamais la rempla
     const b = { ...BIEN, ...COLONNES, ...bien }, ctx = app({ bien: b }), questions = [], ecrits = [], menes = [];
     ctx.sfConfirmer = async q => { questions.push(plat(q.question)); return reponse; };
     ctx.sfAllerDpe = id => menes.push(id);
-    lire(ctx, 'db').from = () => ({ update: v => { ecrits.push(json(v)); return { eq: () => ({ eq: async () => ({ error: null }) }) }; } });
-    await ctx.sfcProposerDpe({ bien_id: 'b1', grille: { dpe: 'E' } });
+    const rendu = { eq: () => rendu, select: async () => ({ data: [{ id: 'b1' }], error: null }) };
+    lire(ctx, 'db').from = () => ({ update: v => { ecrits.push(json(v)); return rendu; } });
+    await ctx.sfcApresEnregistrement({ bien_id: 'b1', type_visite: 'achat', grille: { dpe: 'E' } }, ['dpe'], {});
     return { questions, ecrits, menes, classe: b.dpe_classe };
   };
   assert.deepEqual(await essai({}), { questions: ['Noter la classe E sur la fiche du bien ?'], ecrits: [{ dpe_classe: 'E' }], menes: [], classe: 'E' });

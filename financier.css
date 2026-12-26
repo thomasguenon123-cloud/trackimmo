@@ -236,6 +236,17 @@
 #loc-revision > .locf-sect{ margin-top:var(--sf-space-7); }   /* première de son bloc, pas de la fenêtre */
 #loc-revision[hidden], #loc-revision-detail[hidden]{ display:none; }
 .sf-field > .locf-grid{ margin-bottom:0; }
+/* Le dossier du candidat, replié : son titre dit ce qu'il garde (v=135). */
+.locf-plus{ margin-top:var(--sf-space-7); }   /* son titre est premier de <summary>, sans marge */
+.locf-plus__s{ display:block; list-style:none; cursor:pointer; user-select:none; }
+.locf-plus__s::-webkit-details-marker{ display:none; }
+.locf-plus__s:focus-visible{ outline:var(--sf-focus-width) solid var(--sf-focus); outline-offset:2px; border-radius:var(--sf-radius-xs); }
+.locf-plus:not([open]) .locf-sect{ margin-bottom:0; }
+.locf-plus__t{ flex-shrink:0; white-space:nowrap; }
+.locf-plus__dit{ margin-left:auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  font-size:var(--sf-font-caption); font-weight:var(--sf-weight-regular); color:var(--sf-text-2); }
+.locf-plus__chev{ display:inline-flex; flex-shrink:0; transition:transform var(--sf-dur) var(--sf-ease); }
+.locf-plus[open] .locf-plus__chev{ transform:rotate(180deg); }
 /* La pastille de statut accueille désormais un SVG, plus un emoji de 18 px. */
 .mf-statut-opt .ic{ display:flex; align-items:center; justify-content:center;
   color:var(--sf-text-3); }

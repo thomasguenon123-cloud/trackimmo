@@ -124,7 +124,7 @@ export function jeu({ admin = false, piege = false } = {}) {
   };
   return {
     profil: { id: 'u1', status: 'active', role: admin ? 'admin' : 'user', first_name: 'Banc', last_name: 'Essai' },
-    prefs: { user_id: 'u1', notaire_pct: 7, duree_credit_ans: 20, assurance_mois: 33, seuil_rentabilite: 5, tmi: 30, adresse_bailleur: null },
+    prefs: { user_id: 'u1', notaire_pct: 7, duree_credit_ans: 20, assurance_mois: 33, seuil_rentabilite: 5, tmi: 30, adresse_bailleur: null, emprunteur: null },
     tables: piege ? pieger(tables, '') : tables,
     indices: indices(),
   };
