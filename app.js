@@ -21709,6 +21709,8 @@ async function sfsCreditRetenu(bienId) {
 const SF_FISCAL = {
   // Les revenus de 2027 : un bien acheté aujourd'hui ne se loue pas avant.
   revenus: 2027,
+  // Le jour où ces règles ont été relues dans leurs textes, dit à l'écran (comme SF_DPE).
+  verifie: '2026-12-26',
   /* LA LOI DE FINANCES POUR 2027 — texte n° 413 de l'Assemblée, considéré comme
      adopté le 18/12/2026 : le barème (art. 2), le meublé (art. 17), « Relance
      logement » (art. 23). `publiee` : sa date au Journal officiel, `null` tant
@@ -22075,15 +22077,15 @@ function sfFiscalNotes(b, e) {
   const recettesMeuble = ((Number(e.loyerMeuble) || 0) + (Number(e.chargesLoc) || 0)) * 12;
   if (e.loyerMeuble > 0 && recettesMeuble > F.loueurPro) notes.push(
     `Meublé : au-delà de ${sfEur(F.loueurPro)} de recettes par an, vous devenez loueur professionnel si elles dépassent aussi les salaires, pensions et autres revenus d’activité de votre foyer. `
-    + `D’autres règles s’appliquent alors, que ce tableau ne compte pas.`);
+    + `D’autres règles s’appliquent alors, que ce tableau ne compte pas (code général des impôts, article 155).`);
   const prix = Number(b.prix_affiche) || 0;
   if (b.statut !== 'Acheté' && F.relance.types.includes(b.type_bien) && prix > 0 && e.travaux >= prix * F.relance.partTravaux && jour <= F.relance.jusquAu) notes.push(
     `Location nue : avec autant de travaux, ce bien peut ouvrir droit au dispositif « Relance logement », pas compté ici.`
     + sfAide(`Il permet d’amortir un logement loué nu. Les conditions principales : un immeuble collectif, une rénovation lourde d’au moins ${sfPctNum(F.relance.partTravaux * 100, 0)} du prix, `
-        + `${F.relance.ans} ans de location en résidence principale, un loyer et des ressources du locataire plafonnés. À vérifier avec un comptable avant d’acheter.`, '« Relance logement »'));
+        + `${F.relance.ans} ans de location en résidence principale, un loyer et des ressources du locataire plafonnés. À vérifier avec un comptable avant d’acheter (code général des impôts, article 31).`, '« Relance logement »'));
   if (F.deficitEnergie.classes.includes(b.dpe_classe) && e.travaux > 0 && jour <= F.deficitEnergie.jusquAu) notes.push(
     `Location nue : des travaux d’énergie qui font passer ce logement de la classe ${esc(b.dpe_classe)} à D ou mieux avant la fin de ${F.deficitEnergie.jusquAu.slice(0, 4)} `
-    + `portent à ${sfEur(F.deficitEnergie.plafond)} par an le déficit déductible de vos autres revenus. Ils ne sont pas comptés ici.`);
+    + `portent à ${sfEur(F.deficitEnergie.plafond)} par an le déficit déductible de vos autres revenus (code général des impôts, article 156). Ils ne sont pas comptés ici.`);
   return notes;
 }
 
@@ -22176,7 +22178,7 @@ function sfFiscalContenuHtml(b, ctx = {}) {
       </div>
     </div>
     <div id="sfcf-resultats">${sfFiscalResultatsHtml(b, ctx)}</div>
-    <p class="sfcf-pied"><em class="sf-source">Règles fiscales des revenus ${SF_FISCAL.revenus} : ${sfFiscalSourcesHtml()}. ${SF_FISCAL.loi.publiee ? '' : 'Le budget est adopté, pas encore publié : il peut encore changer. '}Estimation à valider avec un comptable.</em></p>`;
+    <p class="sfcf-pied"><em class="sf-source">Règles fiscales des revenus ${SF_FISCAL.revenus}, vérifiées le ${sfJourLong(SF_FISCAL.verifie)} : ${sfFiscalSourcesHtml()}. ${SF_FISCAL.loi.publiee ? '' : 'Le budget est adopté, pas encore publié : il peut encore changer. '}Estimation à valider avec un comptable.</em></p>`;
 }
 
 /* Ce qui se recalcule à chaque saisie : le crédit et le tableau. Les champs et

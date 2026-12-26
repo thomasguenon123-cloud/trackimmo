@@ -308,6 +308,10 @@ test('ce que le tableau ne compte pas se dit, et seulement au bien concerné', (
   assert.equal(notes({ travaux: 48000, statut: 'Acheté' }), '', 'le bien est acheté : la question ne se pose plus');
   // Travaux d'énergie : 21 400 € au lieu de 10 700 €, jusqu'à la fin de 2027.
   assert.match(notes({ dpe_classe: 'F' }), /de la classe F à D ou mieux avant la fin de 2027 portent à 21 400 € par an/);
+  // Une règle affichée cite son article.
+  assert.match(notes({}, { loyerMeuble: 1880, chargesLoc: 50 }), /article 155\)/);
+  assert.match(notes({ travaux: 48000 }), /article 31\)/);
+  assert.match(notes({ dpe_classe: 'F' }), /article 156\)/);
   assert.equal(notes({ dpe_classe: 'D' }), '', 'déjà D');
   assert.equal(notes({ dpe_classe: 'F', travaux: 0 }), '', 'sans travaux, rien à annoncer');
   // Ces deux règles ont une date de fin : après elle, elles ne se proposent plus.
@@ -411,7 +415,7 @@ test('la fiche rend le bloc « Après impôt » dans l’onglet Finances', async
   assert.equal((finances.match(/Le plus favorable/g) || []).length, 1, 'un seul régime est le plus favorable');
   assert.equal((finances.match(/class="sf-choix__o"/g) || []).length, 5, 'les cinq tranches');
   assert.match(finances, /data-v="30" aria-pressed="true"/, 'votre tranche est cochée');
-  assert.match(finances, /<em class="sf-source">Règles fiscales des revenus 2027 : <a href="https:\/\/www\.(assemblee-nationale|legifrance\.gouv)\.fr\//, 'la loi, citée la première');
+  assert.match(finances, /<em class="sf-source">Règles fiscales des revenus 2027, vérifiées le 26 décembre 2026 : <a href="https:\/\/www\.(assemblee-nationale|legifrance\.gouv)\.fr\//, 'la loi, citée la première');
   assert.match(finances, /<a href="https:\/\/www\.impots\.gouv\.fr\//, 'les autres sources, citées à l’écran');
   assert.match(finances, /Estimation à valider avec un comptable/);
   // Chaque régime a son « ? », et aucun ne dit plus ce que la loi ne dit plus.
