@@ -85,6 +85,8 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
   if (await p.inputValue('#f-loyer') !== '420' || await p.inputValue('#f-charges-loc') !== '60') defauts.push(`accepté, la fiche porte ${await p.inputValue('#f-loyer')} € et ${await p.inputValue('#f-charges-loc')} € de charges`);
   await dit('#f-marche', /^Loyer de marché repris : 480 € charges comprises pour 46 m², moins 60 € de charges\.$/, 'ce qui a été repris ne se dit pas');
   await dit('#sfn-rdt-val', /^5,1 %$/, "le rendement n'apparaît pas");
+  // Aucune mensualité encore : le chiffre se dit hors crédit (THO-195).
+  await dit('#sfn-cf-sub', /^par mois, hors crédit$/, 'un cashflow sans mensualité ne le dit pas');
   if (doigt && await p.evaluate(() => document.activeElement?.tagName) === 'INPUT') defauts.push('le clavier reste ouvert après « Utiliser »');
   await photo('repris');
 
@@ -101,6 +103,17 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
   await p.waitForFunction(() => currentPage === 'bien-detail', null, { timeout: 8000 }).catch(() => defauts.push('la fiche ne s’enregistre pas'));
   const envoi = await p.evaluate(() => window.__BANC_ECRITURES.filter(e => e.table === 'biens' && 'loyer_en_etat' in e.valeur).map(e => [e.valeur.loyer_en_etat, e.valeur.charges_locataire_etat]).at(-1));
   if (JSON.stringify(envoi) !== '[434.5,45.5]') defauts.push('envoyé en base : ' + JSON.stringify(envoi));
+
+  // 2 bis. La même fiche sans mensualité : « hors crédit », puis la mensualité proposée, et la mention s'en va (THO-195).
+  await p.evaluate(() => { allBiens.find(x => x.id === 'bien-long').mensualite_credit = 0; sfOuvrirFiche('bien-long', 'finances'); });
+  await toucher('text=Estimer la mensualité');
+  await p.waitForSelector('#f-mensualite-estim button', { timeout: 5000 }).catch(() => defauts.push('aucune mensualité proposée'));
+  await p.waitForTimeout(300);
+  if (!await visible('#f-mensualite')) defauts.push('« Estimer la mensualité » n’amène pas la mensualité à l’écran');
+  await dit('#sfn-cf-sub', /^par mois, hors crédit$/, 'la fiche sans mensualité');
+  await photo('hors-credit');
+  await toucher('text=Utiliser cette estimation');
+  await dit('#sfn-cf-sub', /^par mois$/, 'la mensualité acceptée, la mention reste');
 
   // 3. Un immeuble : la commune se choisit, puis chaque logement se tape.
   await p.evaluate(() => { sfnModifie = false; navigate('nouveau'); });

@@ -2038,6 +2038,27 @@ function computeCF(b) {
   return loyer - ch;
 }
 
+/* ─── « HORS CRÉDIT » (THO-195) ───
+   Sans mensualité, un cashflow ne compte aucun crédit : 99 000 € de prix, 420 € de
+   loyer, et « +347 € par mois » en vert. Le chiffre reste, avec ces deux mots à côté
+   (Thomas, 26/12/2026). Vrai aussi pour un achat au comptant : rien de plus à saisir.
+   ⚠️ FAUX quand ce chiffre retranche des intérêts d'emprunt saisis en charge (v=118) :
+   `interets` est la part que CE chiffre en a retranchée. Le prévisionnel, lui, ne lit que
+   la fiche : jamais d'intérêts saisis. */
+function sfHorsCredit(bien, interets = 0) {
+  return !((parseFloat(bien?.mensualite_credit) || 0) > 0) && !(interets > 0);
+}
+// Pour un total : tous ses biens, une partie, ou aucun ('').
+function sfMentionCredit(hors, total) {
+  if (!hors) return '';
+  return hors === total ? 'hors crédit' : `dont ${hors} bien${hors > 1 ? 's' : ''} hors crédit`;
+}
+const sfNoteCredit = mention => mention ? ` <small>· ${mention}</small>` : '';
+// Le prévisionnel rappelé sous un réel : il ne redit pas « hors crédit » après lui.
+function sfRappelPrevisionnel(prev, prevHors, reelHors) {
+  return `prévisionnel ${prev >= 0 ? '+' : '−'}${sfEur(Math.abs(prev))}${prevHors && !reelHors ? ' hors crédit' : ''}`;
+}
+
 // ── INFORMATIONS ESSENTIELLES ────────────────────────────────────────────────
 // Sans l'une d'elles, un bien ne peut pas être chiffré honnêtement.
 //
@@ -2066,7 +2087,7 @@ function sfBienComplet(b) { return sfManquants(b).length === 0; }
 // Fiche à qui il manque une information essentielle → AUCUN chiffre.
 // Autres statuts               → prévisionnel, étiqueté comme tel.
 function cfDisplayData(b) {
-  const prev = computeCF(b);
+  const prev = computeCF(b), prevHorsCredit = sfHorsCredit(b);
   const hasPrev = !!(b.mensualite_credit || b.loyer_en_etat);
   const acquis = b.statut === 'Acheté';
   const manque = sfManquants(b);
@@ -2075,13 +2096,16 @@ function cfDisplayData(b) {
     && (parseFloat(l.montant_encaisse) || 0) > 0);
   // Le réel prime : quand les loyers sont encaissés, le cashflow est constaté,
   // même si la fiche reste incomplète par ailleurs.
-  if(hasLoyers) return { mode:'reel', value: mfCashflowReel12M(b).cashflow / 12, prev, hasPrev, attenteReel:false, manque };
+  if(hasLoyers) {
+    const r = mfCashflowReel12M(b);
+    return { mode:'reel', value: r.cashflow / 12, horsCredit: r.hors_credit, prev, prevHorsCredit, hasPrev, attenteReel:false, manque };
+  }
   // ⚠️ Sans loyer estimé, `computeCF` retranche les charges d'un loyer nul et
   // sort un gros négatif : la plateforme déclarait « Déficitaire » une fiche
   // dont le loyer n'avait jamais été saisi. Une donnée manquante n'est pas une
   // conclusion — on ne chiffre pas.
-  if(manque.length) return { mode:'incomplet', value:null, prev, hasPrev, attenteReel:false, manque };
-  return { mode:'previsionnel', value: hasPrev ? prev : null, prev, hasPrev, attenteReel: acquis, manque };
+  if(manque.length) return { mode:'incomplet', value:null, horsCredit:false, prev, prevHorsCredit, hasPrev, attenteReel:false, manque };
+  return { mode:'previsionnel', value: hasPrev ? prev : null, horsCredit: hasPrev && prevHorsCredit, prev, prevHorsCredit, hasPrev, attenteReel: acquis, manque };
 }
 // Separateur de milliers : l'ESPACE INSECABLE ordinaire U+00A0 (« 12 600 »),
 // celle des releves bancaires. `toLocaleString('fr-FR')` pose une espace fine
@@ -2333,11 +2357,11 @@ function sfAccIcon(n, t) {
 const SF_LEXIQUE = {
   'cashflow-reel': {
     terme: 'Cashflow réel',
-    texte: "Ce qui est réellement entré et sorti : les loyers que vous avez POINTÉS comme encaissés, moins les charges saisies et la mensualité de crédit. Un loyer dû mais non pointé n'y figure pas — c'est voulu, un loyer attendu n'est pas un loyer reçu.",
+    texte: "Ce qui est réellement entré et sorti : les loyers que vous avez POINTÉS comme encaissés, moins les charges saisies et la mensualité de crédit. Un loyer dû mais non pointé n'y figure pas — c'est voulu, un loyer attendu n'est pas un loyer reçu. « Hors crédit » : aucun crédit n'est compté, parce qu'aucune mensualité n'est renseignée.",
   },
   'cashflow-previsionnel': {
     terme: 'Cashflow prévisionnel',
-    texte: "Ce que le bien RAPPORTERAIT si tout se passait comme prévu : le loyer du bail, moins les charges connues et le crédit. Il sert à comparer des biens avant l'achat. Le réel, lui, se calcule sur ce qui est encaissé.",
+    texte: "Ce que le bien RAPPORTERAIT si tout se passait comme prévu : le loyer du bail, moins les charges connues et le crédit. Il sert à comparer des biens avant l'achat. Le réel, lui, se calcule sur ce qui est encaissé. « Hors crédit » : aucun crédit n'est compté, parce qu'aucune mensualité n'est renseignée.",
   },
   'mode-detention': {
     terme: 'Mode de détention',
@@ -2759,9 +2783,10 @@ function sfPointsAttention() {
   // 5. Un bien acquis sans mensualite faussee aussi le cashflow, dans l'autre sens.
   const sansMensu = acquis.filter(b => !((parseFloat(b.mensualite_credit) || 0) > 0));
   if (sansMensu.length) {
+    const hors = sansMensu.every(b => mfCashflowReel12M(b).hors_credit);
     pts.push({ rang: 4, type: 'info', icone: 'banque',
       titre: `${sansMensu.length} bien${pl(sansMensu.length,'','s')} acquis sans mensualité de crédit`,
-      enjeu: `Leur cashflow est calculé comme s'ils étaient payés comptant.`,
+      enjeu: `${pl(sansMensu.length,'Son','Leur')} cashflow ${hors ? 'est affiché <strong>hors crédit</strong>' : 'ne compte pas la mensualité'}.`,
       action: 'Renseigner', cible: `sfAllerMensualite()`, cle: 'mensualite' });
   }
 
@@ -3034,10 +3059,11 @@ function renderAccueil(el) {
   const prospection = comptes.filter(b => b.statut !== 'Acheté' && b.statut !== 'Abandonné');
 
   // ── Patrimoine reel, memes helpers que le Module financier ──
-  let patCF = 0, patLoyers = 0;
+  let patCF = 0, patLoyers = 0, patHors = 0;
   for (const b of acquis) {
     const r = mfCashflowReel12M(b);
     patCF += r.cashflow;
+    if (r.hors_credit) patHors++;
     patLoyers += r.loyer_encaisse;
   }
 
@@ -3090,7 +3116,7 @@ function renderAccueil(el) {
       <div class="sf-kpi">
         <span class="sf-kpi__label">Cashflow réel${sfAide('Ce qui est réellement entré et sorti : les loyers encaissés, moins les charges et le crédit, en moyenne par mois sur les 12 derniers mois.', 'Cashflow réel')}</span>
         <span class="sf-kpi__value ${patCF>=0?'sf-kpi__value--gain':'sf-kpi__value--loss'}">${patCF>=0?'+':'−'}${sfEur(Math.abs(patCF/12))}</span>
-        <span class="sf-kpi__sub">par mois</span>
+        <span class="sf-kpi__sub">${['par mois', sfMentionCredit(patHors, acquis.length)].filter(Boolean).join(', ')}</span>
       </div>
       <div class="sf-kpi">
         <span class="sf-kpi__label">Loyers encaissés${sfAide('Les loyers pointés comme encaissés sur les 12 derniers mois, charges comprises.', 'Loyers encaissés')}</span>
@@ -3457,12 +3483,13 @@ function renderBiensContent(biens) {
   const chiffres = comptes.filter(b => cfDisplayData(b).value != null);
   const aFaire   = comptes.filter(b => !sfBienComplet(b));
   const somme    = chiffres.reduce((s,b) => s + cfDisplayData(b).value, 0);
+  const mention  = sfMentionCredit(chiffres.filter(b => cfDisplayData(b).horsCredit).length, chiffres.length);
   const seuil    = parseFloat(userPrefs?.seuil_rentabilite) || 5;
   const auSeuil  = chiffres.filter(b => (sfRendement(b) ?? 0) >= seuil).length;
   const capital  = comptes.reduce((s,b) => s + (parseFloat(b.prix_affiche) || 0), 0);
   // L'explication de chaque chiffre est rangée derrière son « ? » (v=100).
-  const kpi = (lab,val,aide,cl) => `<div class="sfb-kpi"><span class="sfb-kpi__l">${lab}${sfAide(aide, lab)}</span>
-    <span class="sfb-kpi__v${cl?' '+cl:''}">${val}</span></div>`;
+  const kpi = (lab,val,aide,cl,sous) => `<div class="sfb-kpi"><span class="sfb-kpi__l">${lab}${sfAide(aide, lab)}</span>
+    <span class="sfb-kpi__v${cl?' '+cl:''}">${val}</span>${sous?`<span class="sf-sans-credit">${sous}</span>`:''}</div>`;
   /* Ce que les indicateurs écartent se dit dans leur « ? », plus en pied de
      tableau : les fiches incomplètes sous « à compléter », les fiches de test
      sous le cashflow. */
@@ -3474,13 +3501,13 @@ function renderBiensContent(biens) {
   const cfVal = chiffres.length ? (somme>=0?'+':'−')+fmt(Math.abs(somme))+' €' : '—';
 
   if($('sfb-kpis')) $('sfb-kpis').innerHTML = bienOnglet==='detenus'
-    ? kpi('Cashflow mensuel', cfVal, 'Les loyers moins les charges et les crédits, par mois.' + test, cfCl)
+    ? kpi('Cashflow mensuel', cfVal, 'Les loyers moins les charges et les crédits, par mois.' + test, cfCl, mention)
       + kpi('Au-dessus de votre seuil', `${auSeuil} <span class="sfb-kpi__sur">sur ${chiffres.length}</span>`,
             `Les biens dont le rendement brut dépasse ${seuil} %, votre seuil réglé dans Préférences métier.`)
       + kpi('Capital engagé', fmt(capital)+' €', "Le total des prix d'achat.")
       + kpi('Biens à compléter', String(aFaire.length), 'Une information essentielle manque à leur fiche.' + exclues,
             aFaire.length ? 'sfb-kpi__v--alerte' : '')
-    : kpi('Cashflow projeté', cfVal, 'Ce que rapporteraient ces biens par mois, si vous les achetiez aux conditions saisies.' + test, cfCl)
+    : kpi('Cashflow projeté', cfVal, 'Ce que rapporteraient ces biens par mois, si vous les achetiez aux conditions saisies.' + test, cfCl, mention)
       + kpi('Au-dessus de votre seuil', `${auSeuil} <span class="sfb-kpi__sur">sur ${chiffres.length}</span>`,
             `Les fiches dont le rendement brut dépasse ${seuil} %, votre seuil réglé dans Préférences métier.`)
       + kpi('Budget étudié', fmt(capital)+' €', 'Le total des prix affichés.')
@@ -3559,7 +3586,7 @@ function renderBiensTableau(l) {
           : d.value == null
             ? '<span class="sfb-vide-val">—</span>'
             : `<span class="sfb-cf__v ${d.value>0?'sf-gain':d.value<0?'sf-loss':''}">${(d.value>=0?'+':'−')+sfEur(Math.abs(d.value))}</span>
-               <span class="sfb-src sfb-src--${srcCls}">${srcLbl}</span>`}</td>
+               <span class="sfb-src sfb-src--${srcCls}">${srcLbl}</span>${d.horsCredit ? '<span class="sf-sans-credit">hors crédit</span>' : ''}`}</td>
         <td onclick="event.stopPropagation()">${sfDetenu(b)
           ? `<span class="statut-pill phase-${(PHASE_MAP[b.statut]||'generic')}">${esc(b.statut || '—')}</span>`
           : `<span class="inline-edit"
@@ -3725,7 +3752,7 @@ function renderKanbanCard(b, draggable=true) {
     ${sfBienDeTest(b)?'<div class="test-ribbon">TEST</div>':''}
     <div class="kc-top">
       <div class="kc-title">${esc(b.titre)}</div>
-      <div class="kc-cf ${cfC}">${cfTxt}</div>
+      <div class="kc-cf ${cfC}">${cfTxt}${d.horsCredit ? '<span class="sf-sans-credit">hors crédit</span>' : ''}</div>
     </div>
     <div class="kc-loc">${sfAccIcon('pin',12)} ${esc(loc)}</div>
     <div class="kc-meta">
@@ -3953,7 +3980,7 @@ function renderCard(b) {
         : '<span class="sfb-vide-val">Ville à renseigner</span>'} · ${esc(b.type_bien || '—')}${b.surface_m2?' · '+esc(b.surface_m2)+' m²':''}</p>
     </div>
     <div class="sfb-card__cf">
-      <span class="sfb-card__cfl">Cashflow<span class="sfb-src sfb-src--${srcCls}">${srcLbl}</span></span>
+      <span class="sfb-card__cfl">Cashflow<span class="sfb-src sfb-src--${srcCls}">${srcLbl}</span>${d.horsCredit ? '<span class="sf-sans-credit">hors crédit</span>' : ''}</span>
       <span class="sfb-card__cfv ${d.value>0?'sf-gain':d.value<0?'sf-loss':''}">${
         d.value != null ? (d.value>0?'+':'')+fmt(d.value)+' €' : '—'}</span>
     </div>
@@ -5590,12 +5617,13 @@ function sfnAttendreAnnonce(sansReponse) {
 function sfResumeCashflow(d) {
   const lab = d.mode === 'reel' ? sfLex('cashflow-reel') : sfLex('cashflow-previsionnel');
   const nom = d.mode === 'reel' ? 'Cashflow réel' : 'Cashflow prévisionnel';
-  if (d.value == null) return { lab, nom, val: 'Non disponible', cls: 'none', sub: '' };
+  if (d.value == null) return { lab, nom, court: nom, val: 'Non disponible', cls: 'none', sub: '' };
   const val = (d.value >= 0 ? '+' : '−') + sfEur(Math.abs(d.value));
+  const unite = d.horsCredit ? 'par mois, hors crédit' : 'par mois';
   const sub = d.mode === 'reel' && d.hasPrev
-      ? `par mois · prévisionnel ${d.prev >= 0 ? '+' : '−'}${sfEur(Math.abs(d.prev))}`
-    : 'par mois';
-  return { lab, nom, val, cls: d.value >= 0 ? 'gain' : 'loss', sub };
+    ? `${unite} · ${sfRappelPrevisionnel(d.prev, d.prevHorsCredit, d.horsCredit)}` : unite;
+  // `court` : là où l'unité ne s'affiche pas (la barre du formulaire, sur téléphone).
+  return { lab, nom, court: d.horsCredit ? nom + ' hors crédit' : nom, val, cls: d.value >= 0 ? 'gain' : 'loss', sub };
 }
 
 // Un champ de la fiche, rendu depuis sa définition dans TI_BIENS.CHAMPS.
@@ -6348,7 +6376,7 @@ function sfnMaj() {
     ? 'Il manque : ' + s.manque.map(c => c.lab.toLowerCase()).join(', ') + '.'
     : 'Fiche complète.');
 
-  if ($('sfn-barre-lab')) $('sfn-barre-lab').textContent = s.cf.nom;
+  if ($('sfn-barre-lab')) $('sfn-barre-lab').textContent = s.cf.court;
   const bv = $('sfn-barre-cf');
   if (bv) { bv.textContent = s.cf.val; bv.className = 'sfn-barre__v sfn-barre__v--' + s.cf.cls; }
   sfnResumes(s.data);
@@ -7347,6 +7375,11 @@ function sfAllerDpe(bienId) {
 }
 
 // Une fiche sans loyer mène à celui du marché : le même formulaire, sur ce champ.
+// Depuis les Finances d'une fiche : la section du crédit, où une mensualité est proposée (THO-195).
+function sfAllerCredit(bienId) {
+  sfnVersSection = 'credit';
+  editBien(bienId);
+}
 function sfAllerLoyerMarche(bienId) {
   sfnVersLoyer = true;
   editBien(bienId);
@@ -7467,6 +7500,7 @@ async function renderBienDetail(el) {
     return { ...p, val, pct: emprunt ? (val / emprunt) * 100 : 0 }; });
 
   const mensu        = parseFloat(b.mensualite_credit) || 0;
+  const noteCredit   = sfNoteCredit(sfHorsCredit(b) && 'hors crédit');
   const loyerHC      = parseFloat(b.loyer_en_etat) || 0;
   const chargesLoc   = parseFloat(b.charges_locataire_etat) || 0;
   const loyerAttendu = loyerHC + chargesLoc;
@@ -7731,10 +7765,11 @@ async function renderBienDetail(el) {
                     </div>
                   </div>
                   <div class="sff-solde">
-                    <span class="sff-solde__l">Solde mensuel</span>
+                    <span class="sff-solde__l">Solde mensuel${noteCredit}</span>
                     <span class="sff-solde__v ${cf>=0?'sf-gain':'sf-loss'}">${cf>=0?'+':'−'}${sfEur(Math.abs(cf))}</span>
                     ${mensu ? `<span class="sff-solde__s">Le loyer couvre ${sfPct(Math.round(loyerAttendu/mensu*100))} de la mensualité de crédit.</span>` : ''}
-                  </div>` : ''}
+                  </div>
+                  ${!mensu && emprunt ? `<div class="sff-cta"><button type="button" class="sf-btn sf-btn--secondary sf-btn--sm" onclick="sfAllerCredit(${escJs(b.id)})">Estimer la mensualité</button></div>` : ''}` : ''}
 
                 <p class="sff-sep">Composition du loyer</p>
                 <div class="sff-lines sff-lines--plain">
@@ -7761,7 +7796,7 @@ async function renderBienDetail(el) {
                 ${lignePlate('Loyer après travaux','loyer_apres_travaux')}
                 ${lignePlate('Charges refacturées après travaux','charges_locataire_travaux')}
                 <div class="sff-line sff-line--tot">
-                  <span class="sff-line__l">Solde mensuel après travaux</span>
+                  <span class="sff-line__l">Solde mensuel après travaux${noteCredit}</span>
                   <span class="sff-line__v ${cfTravaux>=0?'sf-gain':'sf-loss'}">${cfTravaux>=0?'+':'−'}${sfEur(Math.abs(cfTravaux))}</span>
                   <span></span>
                 </div>
@@ -7914,11 +7949,11 @@ async function renderBienDetail(el) {
                     <div class="sff-line"><span class="sff-line__l">Loyers encaissés</span><span class="sff-line__v">${sfEur(reel12.loyer_encaisse)}</span><span></span></div>
                     <div class="sff-line"><span class="sff-line__l">${mfLibelleChargesPayees(reel12.interets_dans_mensualite)}</span><span class="sff-line__v">${sfEur(reel12.charges_payees)}</span><span></span></div>
                     <div class="sff-line"><span class="sff-line__l">Mensualités de crédit</span><span class="sff-line__v">${sfEur(reel12.mensualites_credit)}</span><span></span></div>
-                    <div class="sff-line sff-line--tot"><span class="sff-line__l">${sfLex('cashflow-reel')}</span><span class="sff-line__v ${reel12.cashflow>=0?'sf-gain':'sf-loss'}">${reel12.cashflow>=0?'+':'−'}${sfEur(Math.abs(reel12.cashflow))}</span><span></span></div>`
+                    <div class="sff-line sff-line--tot"><span class="sff-line__l">${sfLex('cashflow-reel')}${sfNoteCredit(reel12.hors_credit && 'hors crédit')}</span><span class="sff-line__v ${reel12.cashflow>=0?'sf-gain':'sf-loss'}">${reel12.cashflow>=0?'+':'−'}${sfEur(Math.abs(reel12.cashflow))}</span><span></span></div>`
                   : `
                     <div class="sff-line"><span class="sff-line__l">Loyer encaissé</span><span class="sff-line__v">${sfEur(loyerAttendu)}</span><span></span></div>
-                    <div class="sff-line"><span class="sff-line__l">Charges et mensualité de crédit</span><span class="sff-line__v">${sfEur(mensu + chargesFixes)}</span><span></span></div>
-                    <div class="sff-line sff-line--tot"><span class="sff-line__l">Solde mensuel</span><span class="sff-line__v ${cf>=0?'sf-gain':'sf-loss'}">${cf>=0?'+':'−'}${sfEur(Math.abs(cf))}</span><span></span></div>`}
+                    <div class="sff-line"><span class="sff-line__l">Charges${mensu ? ' et mensualité de crédit' : ''}</span><span class="sff-line__v">${sfEur(mensu + chargesFixes)}</span><span></span></div>
+                    <div class="sff-line sff-line--tot"><span class="sff-line__l">Solde mensuel${noteCredit}</span><span class="sff-line__v ${cf>=0?'sf-gain':'sf-loss'}">${cf>=0?'+':'−'}${sfEur(Math.abs(cf))}</span><span></span></div>`}
                 </div>
               </div>
             </div>
@@ -8995,6 +9030,7 @@ function bkdocBuildPages(d){
   // « Maison située à… », seul type au féminin (v=114).
   const accord = b.type_bien === 'Maison' ? 'e' : '';
   const rendement = prix > 0 ? (loyer * 12 / prix) * 100 : 0;
+  const cfLab2 = sfHorsCredit(b) ? 'Cashflow mensuel hors crédit' : 'Cashflow mensuel';
   const cfCls2 = cashflow > 0 ? 'pos' : (cashflow < 0 ? 'neg' : '');
   const cfTxt = (cashflow > 0 ? '+' : '') + fmt(cashflow) + ' €';
 
@@ -9002,7 +9038,7 @@ function bkdocBuildPages(d){
   // figurent en page 2 (un cashflow négatif ou un loyer absent n'est pas un "indicateur clé" ;
   // la synthèse financière page 4 expose de toute façon la réalité complète des chiffres).
   const inds = [];
-  if(cashflow > 0) inds.push({ v: '+' + fmt(cashflow) + ' €/mois', l: 'Cashflow mensuel positif' });
+  if(cashflow > 0) inds.push({ v: '+' + fmt(cashflow) + ' €/mois', l: sfHorsCredit(b) ? cfLab2 : 'Cashflow mensuel positif' });
   if(rendement > 0) inds.push({ v: rendement.toFixed(2).replace('.', ',') + ' %', l: 'Rendement brut' });
   if(loyer > 0) inds.push({ v: bkdocEUR(loyer), l: 'Loyer mensuel attendu' });
   if(prix > 0 && num(b.surface_m2) > 0) inds.push({ v: fmt(prix / num(b.surface_m2)) + ' €/m²', l: 'Prix au m²' });
@@ -9091,7 +9127,7 @@ function bkdocBuildPages(d){
         </div>
       </div>
       <div class="kpi-row">
-        <div class="kpi-big ${cfCls2}"><div class="kpi-l">Cashflow mensuel</div><div class="kpi-v">${cfTxt}</div></div>
+        <div class="kpi-big ${cfCls2}"><div class="kpi-l">${cfLab2}</div><div class="kpi-v">${cfTxt}</div></div>
         <div class="kpi-big"><div class="kpi-l">Rendement brut</div><div class="kpi-v accent-txt">${rendement > 0 ? rendement.toFixed(2).replace('.', ',') + ' %' : '—'}</div></div>
       </div>
     </div>${foot}
@@ -10450,12 +10486,13 @@ function mfConsolide(annee) {
   const biens = mfBiensExercice(annee);
   const nb = mfMoisEcoules(annee);
   let encaisse = 0, du = 0, charges = 0, mensualites = 0, prev = 0;
-  let loues = 0, vacants = 0, mensuVacants = 0;
+  let loues = 0, vacants = 0, mensuVacants = 0, hors = 0;
   for (const b of biens) {
     const r = mfReelExercice(b, annee);
     encaisse += r.loyer_encaisse; du += r.loyer_du;
     charges += r.charges_payees; mensualites += r.mensualites_credit;
     prev += computeCF(b) * nb;
+    if (r.hors_credit) hors++;
     if (mfLoueSurExercice(b, annee)) loues++;
     else { vacants++; mensuVacants += r.mensualites_credit; }
   }
@@ -10463,7 +10500,7 @@ function mfConsolide(annee) {
   return {
     biens, nb, encaisse, du, charges, mensualites, cashflow,
     previsionnel: prev, ecart: cashflow - prev,
-    loues, vacants, mensuVacants,
+    loues, vacants, mensuVacants, mentionCredit: sfMentionCredit(hors, biens.length),
     occupation: biens.length ? (loues / biens.length) * 100 : null,
     rendementNet: mfRendementNet(biens, annee),
   };
@@ -10570,7 +10607,7 @@ function mfRenderShell() {
       <div class="mfx-kpi mfx-kpi--hi">
         <span class="mfx-kpi__l">Cashflow réel${sfAide(`Les loyers encaissés moins les charges et les crédits, sur les ${k.nb} mois écoulé${k.nb > 1 ? 's' : ''} de l’exercice.`, 'Cashflow réel')}</span>
         <span class="mfx-kpi__v ${k.cashflow >= 0 ? 'mfx-kpi__v--gain' : 'mfx-kpi__v--loss'}">${sfEur(k.cashflow)}</span>
-        <span class="mfx-kpi__s">sur l’exercice · soit ${sfEur(k.nb ? k.cashflow / k.nb : 0)} par mois</span>
+        <span class="mfx-kpi__s">sur l’exercice · soit ${sfEur(k.nb ? k.cashflow / k.nb : 0)} par mois${k.mentionCredit && `, ${k.mentionCredit}`}</span>
       </div>
       <div class="mfx-kpi">
         <span class="mfx-kpi__l">Rendement net${sfAide(rn === null
@@ -10734,12 +10771,14 @@ function renderMfPerformance(c) {
   const cMin = Math.min(...bornes), cMax = Math.max(...bornes);
 
   // ── Totaux du périmètre ──
-  let encaisse = 0, charges = 0, mensualites = 0, interetsExclus = 0;
+  let encaisse = 0, charges = 0, mensualites = 0, interetsExclus = 0, hors = 0;
   for (const b of perim) {
     const r = mfReelExercice(b, annee);
     encaisse += r.loyer_encaisse; charges += r.charges_payees; mensualites += r.mensualites_credit;
     interetsExclus += r.interets_dans_mensualite;
+    if (r.hors_credit) hors++;
   }
+  const noteCredit = sfNoteCredit(sfMentionCredit(hors, perim.length));
   const cashflow = encaisse - charges - mensualites;
   const previsionnel = prevMois * nb;
   const nonSoldes = mfLoyersNonSoldes(annee, mfPerfBienId);
@@ -10762,7 +10801,7 @@ function renderMfPerformance(c) {
     <div class="sff-grid2">
       <div class="sff-block">
         <div class="sff-block__h">
-          <p class="sff-block__t">Cashflow consolidé par mois</p>
+          <p class="sff-block__t">Cashflow consolidé par mois${noteCredit}</p>
           <span class="sff-block__n">exercice ${annee}</span>
         </div>
         <div class="sff-block__b">
@@ -10851,7 +10890,7 @@ function renderMfPerformance(c) {
               <span class="mfx-imp__v sf-loss">${sfEur(-x.reste)}</span>
             </button>`).join('')
           : `<p class="sff-line__l">Aucun loyer échu ne reste à encaisser sur ${annee}.</p>`}
-          <p class="sff-sep">Composition du cashflow réel</p>
+          <p class="sff-sep">Composition du cashflow réel${noteCredit}</p>
           <div class="sff-lines">
             <div class="sff-line"><span class="sff-line__l">Loyers encaissés</span><span class="sff-line__v">${sfEur(encaisse)}</span></div>
             <div class="sff-line"><span class="sff-line__l">${mfLibelleChargesPayees(interetsExclus)}</span><span class="sff-line__v">${sfEur(charges)}</span></div>
@@ -11451,7 +11490,7 @@ function mfCarteBien(b, annee) {
       <div class="mfx-stat">
         <div class="mfx-stat__l">Cashflow réel</div>
         <div class="mfx-stat__v ${r.cashflow >= 0 ? 'sf-gain' : 'sf-loss'}">${sfEur(r.cashflow)}</div>
-        <div class="mfx-stat__s">prévisionnel ${prev >= 0 ? '+' : ''}${sfEur(prev)}</div>
+        <div class="mfx-stat__s">${r.hors_credit ? 'hors crédit · ' : ''}${sfRappelPrevisionnel(prev, sfHorsCredit(b), r.hors_credit)}</div>
       </div>
       <div class="mfx-stat">
         <div class="mfx-stat__l">Rendement net</div>
@@ -11582,11 +11621,12 @@ function renderMfSuivi(c) {
   // premières lignes coïncidaient, ce qui rendait la bascule de périmètre
   // invisible. L'en-tête nomme désormais le périmètre.
   const nb = mfMoisEcoules(annee);
-  let encaisse = 0, chargesPayees = 0, mensualites = 0, interetsExclus = 0;
+  let encaisse = 0, chargesPayees = 0, mensualites = 0, interetsExclus = 0, hors = 0;
   for (const b of liste) {
     const r = mfReelExercice(b, annee);
     encaisse += r.loyer_encaisse; chargesPayees += r.charges_payees;
     mensualites += r.mensualites_credit; interetsExclus += r.interets_dans_mensualite;
+    if (r.hors_credit) hors++;
   }
   const cashflow = encaisse - chargesPayees - mensualites;
 
@@ -11684,7 +11724,7 @@ function renderMfSuivi(c) {
           <div class="sff-line"><span class="sff-line__l">Loyers encaissés</span><span class="sff-line__v sf-gain">${sfEur(encaisse)}</span></div>
           <div class="sff-line"><span class="sff-line__l">${mfLibelleChargesPayees(interetsExclus)}</span><span class="sff-line__v">${sfEur(chargesPayees)}</span></div>
           <div class="sff-line"><span class="sff-line__l">Mensualités de crédit <small>· ${nb} mois écoulé${nb > 1 ? 's' : ''}</small></span><span class="sff-line__v">${sfEur(mensualites)}</span></div>
-          <div class="sff-line sff-line--tot"><span class="sff-line__l">Cashflow réel</span><span class="sff-line__v ${cashflow >= 0 ? 'sf-gain' : 'sf-loss'}">${sfEur(cashflow)}</span></div>
+          <div class="sff-line sff-line--tot"><span class="sff-line__l">Cashflow réel${sfNoteCredit(sfMentionCredit(hors, liste.length))}</span><span class="sff-line__v ${cashflow >= 0 ? 'sf-gain' : 'sf-loss'}">${sfEur(cashflow)}</span></div>
         </div>
         ${(echusNb || avenirNb) ? `
         <p class="sff-sep">Reste à encaisser</p>
@@ -16372,11 +16412,11 @@ function mfLibelleChargesPayees(dansMensualite) {
 // Calcul cashflow réel sur 12 derniers mois pour un bien
 function mfCashflowReel12M(bien) {
   const months = mf12LastMonths();
-  let loyer = 0, charges = 0, dansMensualite = 0;
+  let loyer = 0, charges = 0, interets = 0, dansMensualite = 0;
   for(const m of months) {
     loyer  += mfLoyerEncaisseMois(bien.id, m.mois, m.annee);
     const ch = mfChargesDuMois(bien, m.mois, m.annee);
-    charges += ch.payees; dansMensualite += ch.dansMensualite;
+    charges += ch.payees; interets += ch.interets; dansMensualite += ch.dansMensualite;
   }
   const mensualites = (parseFloat(bien.mensualite_credit)||0) * 12;
   return {
@@ -16384,6 +16424,7 @@ function mfCashflowReel12M(bien) {
     charges_payees: charges,
     interets_dans_mensualite: dansMensualite,
     mensualites_credit: mensualites,
+    hors_credit: sfHorsCredit(bien, interets),
     cashflow: loyer - charges - mensualites,
   };
 }
@@ -16455,6 +16496,7 @@ function mfReelExercice(bien, annee) {
     charges_hors_credit: charges - interets,   // rendement net seulement
     interets_dans_mensualite: dansMensualite,
     mensualites_credit: mensualites,
+    hors_credit: sfHorsCredit(bien, interets),
     cashflow: loyer - charges - mensualites,
   };
 }
@@ -17573,8 +17615,9 @@ function renderAdmSCI(c) {
         // RÈGLE : toute agrégation passe par `cfDisplayData()`, jamais
         // `computeCF()` seul. Les fiches non chiffrables sont écartées, pas
         // comptées pour zéro — leur nombre est dit à côté.
-        const cfSCI    = biensSCI.map(b => cfDisplayData(b).value).filter(v => v != null);
-        const cashflow = cfSCI.reduce((sum, v) => sum + v, 0);
+        const cfSCI    = biensSCI.map(cfDisplayData).filter(d => d.value != null);
+        const cashflow = cfSCI.reduce((sum, d) => sum + d.value, 0);
+        const mention  = sfMentionCredit(cfSCI.filter(d => d.horsCredit).length, cfSCI.length);
         const ecartes  = biensSCI.length - cfSCI.length;
         const cfColor = cashflow >= 0 ? 'var(--positive)' : 'var(--negative)';
         return `
@@ -17591,7 +17634,7 @@ function renderAdmSCI(c) {
             <div class="sci-stat"><div class="sci-stat-val">${s.capital_social ? fmt(s.capital_social)+' €' : '—'}</div><div class="sci-stat-lab">Capital</div></div>
             <div class="sci-stat"><div class="sci-stat-val">${nbAssoc}</div><div class="sci-stat-lab">Associé${nbAssoc>1?'s':''}</div></div>
             <div class="sci-stat"><div class="sci-stat-val">${biensSCI.length}</div><div class="sci-stat-lab">Bien${biensSCI.length>1?'s':''}</div></div>
-            <div class="sci-stat"><div class="sci-stat-val" style="color:${cfSCI.length?cfColor:'var(--c-dim)'}">${cfSCI.length ? (cashflow>=0?'+':'−')+sfEur(Math.abs(cashflow)) : '—'}</div><div class="sci-stat-lab">Cashflow/mois${ecartes ? ` · ${ecartes} à compléter` : ''}</div></div>
+            <div class="sci-stat"><div class="sci-stat-val" style="color:${cfSCI.length?cfColor:'var(--c-dim)'}">${cfSCI.length ? (cashflow>=0?'+':'−')+sfEur(Math.abs(cashflow)) : '—'}</div><div class="sci-stat-lab">Cashflow/mois${mention && ` · ${mention}`}${ecartes ? ` · ${ecartes} à compléter` : ''}</div></div>
           </div>
           ${(s.associes||[]).length ? `
           <div class="sci-card-assocs">
@@ -19006,7 +19049,7 @@ function renderMarcheResults(el, commune, dept, codeInsee, cp, m, ademe, news) {
           <div class="marche-pont-bien" onclick="openDetail('${x.id}')">
             <span class="t">${esc(x.titre || 'Sans titre')}</span>
             <span class="st">${esc(x.statut || '—')}</span>
-            <span class="cf ${d.value==null?'':d.value>=0?'pos':'neg'}">${d.value!=null?(d.value>0?'+':'')+fmt(d.value)+' €/m':'—'}</span>
+            <span class="cf ${d.value==null?'':d.value>=0?'pos':'neg'}">${d.value!=null?(d.value>0?'+':'')+fmt(d.value)+' €/m':'—'}${d.horsCredit ? '<span class="sf-sans-credit">hors crédit</span>' : ''}</span>
           </div>`;
         }).join('')}
       </div>` : `

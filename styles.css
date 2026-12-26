@@ -3887,6 +3887,11 @@ table.sfb-t{ width:100%; border-collapse:collapse; font-size:clamp(13px, 0.85vw,
 
 .sfb-src--manque{ background:var(--sf-alert-wash); color:var(--sf-alert); }
 
+/* « hors crédit », sous un cashflow : du texte, jamais la teinte ni la police du montant (THO-195). */
+.sf-sans-credit{ display:block; margin-top:2px; font-family:var(--sf-font-ui); font-size:var(--sf-font-caption);
+  font-weight:var(--sf-weight-regular); letter-spacing:normal; word-spacing:normal; text-transform:none;
+  white-space:normal; color:var(--sf-text-2); }
+
 .sfb-part{ display:block; font-size:var(--sf-font-caption); color:var(--sf-text-3); margin-top:2px; }
 
 
