@@ -18,7 +18,7 @@
   par GitHub Actions : tests, puis version minifiée (voir Publication).
   `app.js` est un script unique (~19 000 lignes) ; CSS en couches :
   `tokens.css` → `components.css` → `styles.css` → `financier.css` → `tactile.css`.
-- **Dépôt rangé** (v=103) : le site à la racine, `logos/` (v=116) compris ; `docs/` (audits, cadrages,
+- **Dépôt rangé** (v=103) : le site à la racine, `logos/` (v=116) et `loyers/` (v=129) compris ; `docs/` (audits, cadrages,
   `textes-officiels/`,
   notes) ; `supabase/sql/` (scripts joués à la main) ; `supabase/functions/` ;
   `maquettes/` (HTML de référence, non chargés par le site) ; `scripts/`.
@@ -404,6 +404,16 @@ transcription.
   sur son nombre de pièces. Les deux arrivent par le même script
   (`MIGRATION-MAISON-ET-FRAIS.sql`, joué le 24/12) : sans lui, rien ne se propose ni
   ne s'envoie (`sfBiensV114()`). Garde : `frais-acquisition.test.js`.
+- **Loyer de marché** (v=129, THO-10, arbitrages du 26/12) : une fiche sans loyer en PROPOSE un, d'après la
+  Carte des loyers de l'ANIL (`loyers/`, un fichier par département), avec sa fourchette, sa période et la
+  mention obligatoire de la source. Ces loyers sont CHARGES COMPRISES et pour un logement loué VIDE : les
+  charges se demandent à côté, puis les deux cases se remplissent ; le meublé n'a pas de chiffre, et l'écran
+  le dit. ⚠️ **Le prix au m² d'un logement type ne se multiplie pas par une autre surface** (19 % de trop à
+  52 m²) : la courbe passe par les chiffres publiés, et un immeuble se compte logement par logement. Sous
+  30 annonces, ou si la source se dit peu précise : « à prendre avec prudence ». Les communes à loyers
+  plafonnés vivent dans `SF_PLAFOND` (neuf décrets, jusqu'au 24/11/2028 ; une commune peut en sortir avant).
+  L'édition suivante paraît en décembre : la méthode, ses preuves et la marche à suivre sont dans
+  `loyers/LISEZMOI.md`. Garde : `loyer-marche.test.js`, et à l'écran `banc/loyer.mjs`.
 - **Portails immobiliers** (v=116, THO-173, demande du 24/12) : `SF_PORTAILS`, une
   carte par plateforme avec son LOGO, servi par le site (`logos/`, provenance dans
   son LISEZMOI) — jamais une image demandée à un tiers. Le favori est une carte de la
@@ -716,6 +726,8 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 | Texte sans accents, majuscules et signes gardés · date française → ISO · ISO → « 1er janvier 2028 » | `sfSansAccents()` · `sfDateFrancaise()` · `sfJourLong()` |
 | Coût d'un bien, frais compris · frais d'agence qui s'ajoutent au prix | `mfMontantAcquisition()`, seule addition · `sfFraisAgenceEnPlus()` |
 | Frais de notaire estimés · sont-ils une estimation ? | `sfNotaireCalcule()` · `sfNotaireAuto()` |
+| Loyer de marché : au m² pour une surface · d'un ou de plusieurs logements · ce qui invite à la prudence · dans le formulaire | `sfMarcheM2()` · `sfMarcheCalcul()` · `sfMarchePrudence()` (`SF_MARCHE`) · `sfnMarcheMaj()` |
+| Commune d'une fiche et son code Insee, arrondissements compris · ses loyers sont-ils plafonnés ? | `sfCommuneFiche(cp, ville)` · `sfPlafond(code)` (`SF_PLAFOND`) |
 | Source d'une annonce d'après son lien | `sfSourceDepuisLien()` (`SF_SOURCES_DOMAINES` ⊂ `TI_BIENS.SOURCES`) |
 | Montant saisi à l'année, compté par mois | `sfnChampAnnuel()`, appliqué dans `getFormData()` |
 | Calcul d'un crédit (mensualité assurance comprise, coût, endettement) | `sfSimCalcul()` · depuis une ligne en base : `sfSimDepuisLigne()` · jugement : `sfSimEndettement()` |
@@ -1002,7 +1014,8 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
   ensemble (une dizaine de minutes), pas d'un trait. ⚠️ **Lire aussi la date de FIN d'un article** :
   « en vigueur » aujourd'hui, toute la procédure d'impayés de la Caf (R824-1 et suivants) est
   remplacée au 01/01/2027. La Caf (`caf.fr`) est fermée au réseau des sessions. Sont aussi ouverts service-public, l'Insee,
-  l'ANIL, le ministère de l'Écologie et les questions de l'Assemblée (25/12). Une réponse
+  l'ANIL, le ministère de l'Écologie, les questions de l'Assemblée (25/12), data.gouv.fr et les observatoires
+  des loyers (26/12) ; pas le service des communes (`geo.api.gouv.fr`), que le banc remplace. Une réponse
   ministérielle récente peut changer la règle : la chercher AVANT d'écrire le code (v=123).
 - **Dans un motif, `\s` traverse les lignes** : « Lagny-sur-Marne 77400 » suivi, à
   la ligne, de « Frais de notaire » donnait la ville « Frais » (v=113). Sur le
@@ -1062,7 +1075,8 @@ prêt tapée au clavier, de la déclaration à la fiche et retour) et `node banc
 révision dans la fiche du locataire) et `node banc/reviser.mjs` (réviser, annuler, finir après une
 coupure, puis la lettre et son PDF, relu) et `node banc/quittance.mjs` (de la carte au document signé,
 son PDF relu, sur une base qui garde ce qu'on écrit : `vivante` dans le faux Supabase) et `node banc/dates-locataire.mjs` (les quatre
-dates d'un départ, tapées) et `node banc/dpe.mjs` (de la fiche vide au DPE vérifié). Une page ajoutée à
+dates d'un départ, tapées) et `node banc/dpe.mjs` (de la fiche vide au DPE vérifié) et `node banc/loyer.mjs`
+(d'une annonce sans loyer à son rendement). Une page ajoutée à
 `navigate()` s'ajoute au banc, un banc nouveau au workflow (garde `verification.test.js`). Le banc
 général se lance en trois commandes à la fois : `--vues=bureau`, `ipad`, `iphone`. Un portail qui
 trompe la lecture devient un cas de `annonces.mjs` AVANT d'être corrigé. Le

@@ -4002,6 +4002,7 @@ let sfnJeton = 0;                 // numéro du rendu courant
 let sfnModifie = false;           // une saisie est en cours : on confirme avant de la perdre
 let sfnEnvoi = false;             // un enregistrement est en cours : un second appui n'en lance pas un autre
 let sfnVersSection = null;        // la section à ouvrir, posée par qui mène au formulaire (sfAllerDpe)
+let sfnVersLoyer = false;         // arriver sur le loyer, et sur celui du marché (sfAllerLoyerMarche)
 
 /* La mise en page : quelles colonnes, dans quel ordre, sous quel titre. Ni
    libellé ni type ici — ils viennent de TI_BIENS.CHAMPS, comme sur la fiche et
@@ -5003,7 +5004,12 @@ const sfGeoCache = new Map();
 async function sfGeoCommunes(params) {
   const q = Object.entries({ ...params, fields: 'nom,code,codesPostaux', format: 'json' })
     .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
-  if (sfGeoCache.has(q)) return sfGeoCache.get(q);
+  // Deux lecteurs demandent souvent le même code postal au même moment : un seul appel.
+  if (!sfGeoCache.has(q)) sfGeoCache.set(q, sfGeoDemander(q).then(r => { if (!r) sfGeoCache.delete(q); return r; }));
+  return sfGeoCache.get(q);
+}
+// La réponse vérifiée ; null quand le service se tait, et la question se reposera.
+async function sfGeoDemander(q) {
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
   const minuterie = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
   try {
@@ -5013,9 +5019,8 @@ async function sfGeoCommunes(params) {
     // Ce qui vient d'un tiers se vérifie : un nom texte, des codes à 5 chiffres.
     const communes = (Array.isArray(brut) ? brut : [])
       .filter(c => c && typeof c.nom === 'string' && c.nom.trim())
-      .map(c => ({ nom: c.nom.trim(), codesPostaux: (Array.isArray(c.codesPostaux) ? c.codesPostaux : [])
-        .filter(cp => /^\d{5}$/.test(cp)) }));
-    sfGeoCache.set(q, communes);
+      .map(c => ({ nom: c.nom.trim(), code: /^(?:\d{2}|2[AB])\d{3}$/.test(c.code) ? c.code : null,
+        codesPostaux: (Array.isArray(c.codesPostaux) ? c.codesPostaux : []).filter(cp => /^\d{5}$/.test(cp)) }));
     return communes;
   } catch (e) {
     return null;
@@ -5420,6 +5425,7 @@ function sfnRemplirDepuisAnnonce(recu) {
     ${remplis.length ? `<ul class="sfn-annonce__l">${remplis.map(([l, v]) =>
       `<li><span>${esc(l)}</span><b>${esc(v)}</b></li>`).join('')}</ul>` : ''}
     <div class="sfn-annonce__photos" id="sfn-annonce-photos"></div>
+    <div class="sfn-annonce__photos" id="sfn-annonce-loyer"></div>
     ${gardes.length ? `<p class="sf-hint">Déjà renseignés, laissés tels quels : ${esc(gardes.join(', '))}.</p>` : ''}
     ${aDire ? `<p class="sf-hint">Frais d'agence annoncés : ${esc(sfEur(aDire))}, déjà compris dans le prix.</p>` : ''}
     ${dpe ? `<p class="sf-hint">${esc(dpe)}</p>` : ''}
@@ -5686,7 +5692,8 @@ function sfnChamp(c, bien) {
       <p class="sf-hint sf-hint--error" id="${errId}" hidden></p>
       ${c.k === 'code_postal' ? '<div class="sfn-geo" id="f-cp-geo" aria-live="polite"></div>' : ''}
       ${c.k === 'mensualite_credit' ? '<div class="sfn-estim" id="f-mensualite-estim" aria-live="polite" hidden></div>' : ''}
-    </div>${c.k === 'ges_classe' ? '<div class="sfn-f--large" id="f-dpe-loi" aria-live="polite"></div>' : ''}`;
+    </div>${c.k === 'ges_classe' ? '<div class="sfn-f--large" id="f-dpe-loi" aria-live="polite"></div>' : ''}${
+      c.k === 'loyer_en_etat' ? '<div class="sfn-marche sfn-f--large" id="f-marche" role="group" aria-label="Loyer de marché" tabindex="-1" hidden></div>' : ''}`;
 }
 
 /* LE DPE DU FORMULAIRE (v=120, THO-11) → ses colonnes, composées à un seul endroit.
@@ -5756,6 +5763,292 @@ function sfnDpeMaj(d) {
   document.querySelectorAll('.sfn-sec[data-sec="logement"] .sfn-f').forEach(f => { if (!['adresse', 'etage', 'dpe_classe'].includes(f.dataset.k)) f.hidden = nonSoumis; });
   const loi = document.getElementById('f-dpe-loi'), html = sfDpeLoiHtml(d.dpe_classe, d.code_postal);
   if (loi && loi.dataset.classe !== d.dpe_classe + '|' + d.code_postal) { loi.innerHTML = html; loi.dataset.classe = d.dpe_classe + '|' + d.code_postal; }
+}
+
+/* LE LOYER DE MARCHÉ (v=129, THO-10) — une annonce de vente ne donne presque jamais
+   le loyer, et sans lui une fiche n'a ni rendement ni cashflow. Tant que le loyer est
+   vide, le formulaire en PROPOSE un, d'après la Carte des loyers (ministère du Logement
+   et ANIL). Il ne le pose jamais seul.
+
+   ⚠️ CES LOYERS SONT CHARGES COMPRISES, pour un logement loué VIDE ; la fiche garde un
+   loyer hors charges. Les charges se DEMANDENT, elles ne s'estiment pas, et le meublé
+   n'a pas de chiffre : l'écran le dit (arbitrages de Thomas, 26/12/2026).
+
+   ⚠️ UN PRIX AU M² NE SE MULTIPLIE PAS PAR N'IMPORTE QUELLE SURFACE : la carte publie des
+   logements types, et un T2 de 52 m² au prix du T1-T2 (37 m²) sort 19 % au-dessus de ce
+   qu'elle publie elle-même pour 52 m². Un immeuble se compte donc logement par logement.
+   La méthode, ses preuves et la source : loyers/LISEZMOI.md.
+
+   Garde : test/loyer-marche.test.js, et à l'écran banc/loyer.mjs. */
+const SF_MARCHE = {
+  edition: 2025, periode: '3e trimestre 2025',
+  // Mot pour mot : c'est la condition d'usage de la source.
+  mention: 'Estimations ANIL, à partir des données du Groupe SeLoger et de leboncoin',
+  url: 'https://www.data.gouv.fr/datasets/carte-des-loyers-indicateurs-de-loyers-dannonce-par-commune-en-2025',
+  // Les logements types, dans l'ordre des fichiers : trois appartements, puis la maison.
+  surfaces: [37, 52, 72, 92],
+  // De combien le loyer au m² baisse avec la surface, hors des chiffres publiés
+  // (observatoires des loyers 2025, scripts/loyers-surface.mjs).
+  pentes: { petit: -0.45, grand: -0.33, maison: -0.23 }, paris: { petit: -0.26, grand: -0.06 },
+  limites: { appartement: [10, 300], maison: [20, 300] },
+  // En dessous, la source demande de la prudence.
+  annonces: 30, r2: 50,
+};
+
+/* LES LOYERS PLAFONNÉS. Dans ces communes, le loyer hors charges d'un bail d'habitation
+   ne dépasse pas le « loyer de référence majoré » que le préfet fixe chaque année, sauf
+   complément justifié (loi du 23 novembre 2018, art. 140). Le loyer de marché peut être
+   au-dessus. Relevé dans les neuf décrets de périmètre (base LEGI au 25/12/2026) et chez
+   service-public (F1314, vérifiée le 24/11/2026) : les mêmes communes ; Hellemmes et Lomme
+   sont dans Lille, Pierrefitte dans Saint-Denis. ⚠️ Une commune peut en sortir avant le
+   terme (loi du 21 novembre 2026) : à relire avec les autres règles (THO-184). */
+const SF_PLAFOND = {
+  verifie: '2026-12-26', fin: '2028-11-24',
+  source: { lab: 'loi du 23 novembre 2018, article 140', url: 'https://www.legifrance.gouv.fr/loda/id/JORFTEXT000037639478/' },
+  // `fiche` : la page de service-public qui mène au plafond. `partie` : certains quartiers seulement.
+  territoires: [
+    { fiche: 'F34407', communes: Array.from({ length: 20 }, (_, i) => String(75101 + i)) },                           // Paris
+    { fiche: 'F36219', communes: '93006 93008 93010 93045 93048 93053 93055 93061 93063'.split(' ') },                // Est Ensemble
+    { fiche: 'F35761', communes: '93001 93027 93031 93039 93066 93070 93072 93079'.split(' ') },                      // Plaine Commune
+    { fiche: 'F36487', communes: ['33063'] },                                                                         // Bordeaux
+    { fiche: 'F39137', communes: '38057 38111 38150 38158 38170 38179 38229 38271 38309 38486 38516 38524 38533'.split(' ') }, // Grenoble-Alpes
+    { fiche: 'F39137', communes: '38151 38169 38185 38317 38382 38421 38474 38485'.split(' '), partie: true },
+    { fiche: 'F34408', communes: ['59350'] },                                                                         // Lille
+    { fiche: 'F36218', communes: [...Array.from({ length: 9 }, (_, i) => String(69381 + i)), '69266'] },              // Lyon, Villeurbanne
+    { fiche: 'F36437', communes: ['34172'] },                                                                         // Montpellier
+    { fiche: 'F38659', communes: ('64009 64024 64035 64038 64065 64100 64102 64122 64125 64130 64140 64189 '
+      + '64249 64260 64282 64304 64317 64407 64483 64496 64540 64545 64547 64558').split(' ') },                      // Pays basque
+  ],
+};
+const sfPlafond = code => SF_PLAFOND.territoires.find(t => t.communes.includes(code)) || null;
+function sfPlafondHtml(code) {
+  const t = sfPlafond(code), src = SF_PLAFOND.source;
+  if (!t) return '';
+  const ici = t.partie ? 'une partie de cette commune' : 'cette commune';
+  const lien = `<a href="https://www.service-public.gouv.fr/particuliers/vosdroits/${t.fiche}" target="_blank" rel="noopener noreferrer">Vérifier le plafond</a>`;
+  return `<div class="sf-dpe-loi sf-dpe-loi--date">${sfAccIcon('alerte', 17)}
+      <p>${sfAujourdhuiIso() <= SF_PLAFOND.fin
+        ? `<b>Loyers plafonnés dans ${ici}.</b> Le préfet fixe chaque année un plafond au loyer hors charges : il peut être plus bas que ce loyer de marché. ${lien}`
+        : `<b>Les loyers de ${ici} étaient plafonnés jusqu’au ${sfJourLong(SF_PLAFOND.fin)}.</b> Vérifiez si la règle a été prolongée. ${lien}`}</p>
+      <em class="sf-source">Source : <a href="${esc(safeUrl(src.url))}" target="_blank" rel="noopener noreferrer">${esc(src.lab)}</a>, vérifiée le ${sfJourLong(SF_PLAFOND.verifie)}.</em>
+    </div>`;
+}
+
+// Ce que la carte sait loger : un appartement, une maison, un immeuble de plusieurs logements.
+const sfMarcheGenre = type => type === 'Immeuble' ? 'immeuble' : type === 'Maison' ? 'maison' : /^(?:Studio|T\d\+?)$/.test(type || '') ? 'appartement' : null;
+
+/* La commune d'une fiche, avec son code Insee. Paris, Lyon et Marseille se comptent par
+   arrondissement, que le service des communes ne connaît pas. Rend { code, nom } ;
+   { arrondissement } pour « 75000 » ; { choix } quand le code postal couvre plusieurs
+   communes et que la ville n'en désigne aucune ; { inconnu } ; null si le service se tait. */
+async function sfCommuneFiche(cp, ville) {
+  const villes = Object.keys(SF_ARRONDISSEMENTS), entiere = villes.find(v => cp === SF_ARRONDISSEMENTS[v][0].slice(0, 2) + '000');
+  if (entiere) return { arrondissement: entiere };
+  const grande = cp === '75116' ? 'Paris' : sfVilleArrondissement(cp);
+  if (grande) {
+    const n = Number(cp.slice(-2));
+    return { code: { Paris: '751', Lyon: '6938', Marseille: '132' }[grande] + (grande === 'Lyon' ? n : cp.slice(-2)), nom: `${grande} ${n}${n === 1 ? 'er' : 'e'}` };
+  }
+  const communes = (await sfGeoCommunes({ codePostal: cp }))?.filter(c => c.code);
+  if (!communes) return null;
+  if (communes.length < 2) return communes[0] || { inconnu: true };
+  const cle = v => ` ${sfVilleCle(v)} `.replace(/ st(e?) /g, ' saint$1 ');
+  return communes.find(c => cle(c.nom) === cle(ville)) || { choix: communes.map(c => c.nom) };
+}
+
+/* Les loyers d'un département, lus une fois. { communes: {} } pour un territoire que la
+   carte ne couvre pas ; null quand le fichier n'a pas pu être lu : il se redemandera. */
+const sfMarcheFichiers = new Map();
+function sfMarcheDepartement(code) {
+  const dep = code.slice(0, code.startsWith('97') ? 3 : 2);
+  if (!sfMarcheFichiers.has(dep)) sfMarcheFichiers.set(dep, (async () => {
+    try {
+      const r = await fetch(`loyers/${SF_MARCHE.edition}/${dep}.json`);
+      if (r.status === 404) return { communes: {} };
+      const lu = r.ok ? await r.json() : null;
+      if (lu?.edition === SF_MARCHE.edition && lu.communes) return lu;
+    } catch (e) { /* réseau coupé, fichier abîmé */ }
+    sfMarcheFichiers.delete(dep);
+    return null;
+  })());
+  return sfMarcheFichiers.get(dep);
+}
+
+// Une ligne du fichier → les quatre logements types ; null si elle n'est pas ce qu'on attend.
+function sfMarcheTypes(ligne) {
+  if (!Array.isArray(ligne) || ligne.length !== SF_MARCHE.surfaces.length * 5 || !ligne.every(Number.isInteger)) return null;
+  const types = SF_MARCHE.surfaces.map((surface, i) => {
+    const [loyer, bas, haut, annonces, r2] = ligne.slice(i * 5, i * 5 + 5);
+    return { surface, loyer: loyer / 100, bas: bas / 100, haut: haut / 100, annonces, r2 };
+  });
+  return types.every(t => t.bas > 2 && t.bas < t.loyer && t.loyer < t.haut && t.haut < 90) ? types : null;
+}
+
+/* Le loyer au m² d'un logement de cette surface : le chiffre publié à 37, 52 et 72 m²
+   (92 pour une maison), la ligne qui les relie entre deux, la pente constatée au-delà.
+   null hors de ce que la source couvre. */
+function sfMarcheM2(types, surface, { maison = false, paris = false } = {}) {
+  const [min, max] = SF_MARCHE.limites[maison ? 'maison' : 'appartement'];
+  if (!(surface >= min && surface <= max)) return null;
+  const points = maison ? types.slice(3) : types.slice(0, 3), i = points.findIndex(t => surface <= t.surface);
+  const b = points[i] || points[points.length - 1], a = points[i - 1] || b;
+  const pentes = paris ? SF_MARCHE.paris : SF_MARCHE.pentes, pente = maison ? SF_MARCHE.pentes.maison : i === 0 ? pentes.petit : pentes.grand;
+  const part = a === b ? 0 : Math.log(surface / a.surface) / Math.log(b.surface / a.surface);
+  const val = k => a === b ? b[k] * (surface / b.surface) ** pente : a[k] ** (1 - part) * b[k] ** part;
+  return { loyer: val('loyer'), bas: val('bas'), haut: val('haut'), annonces: Math.min(a.annonces, b.annonces), r2: Math.min(a.r2, b.r2) };
+}
+
+/* Le loyer mensuel, charges comprises, d'un ou de plusieurs logements : { loyer, bas, haut },
+   à la dizaine d'euros (c'est une estimation), et ce qui invite à la prudence. */
+function sfMarcheCalcul(types, surfaces, options) {
+  const m2 = surfaces.map(s => sfMarcheM2(types, s, options));
+  if (!m2.length || m2.includes(null)) return null;
+  const somme = k => Math.round(m2.reduce((t, x, i) => t + x[k] * surfaces[i], 0) / 10) * 10;
+  return { loyer: somme('loyer'), bas: somme('bas'), haut: somme('haut'), annonces: Math.min(...m2.map(x => x.annonces)), r2: Math.min(...m2.map(x => x.r2)) };
+}
+function sfMarchePrudence(m) {
+  const voisines = 'dans cette commune, le chiffre s’appuie sur des communes voisines';
+  const cause = m.annonces === 0 ? 'aucune annonce comparable ' + voisines
+    : m.annonces < SF_MARCHE.annonces ? `moins de ${SF_MARCHE.annonces} annonces comparables ${voisines}`
+    : m.r2 < SF_MARCHE.r2 ? 'l’estimation de l’ANIL est peu précise dans ce secteur' : '';
+  return cause && `À prendre avec prudence : ${cause}.`;
+}
+
+/* ─── La proposition, dans le formulaire ───────────────────────────────────────
+   `lieu` : ce qu'on sait de la commune (sfnMarcheChercher) ; `lots` : les surfaces d'un
+   immeuble, telles qu'elles sont tapées ; `repris` : le loyer accepté, pour le dire. */
+const sfnMarcheNeuf = () => ({ cle: '', lieu: null, recherche: null, lots: ['', ''], repris: null });
+let sfnMarche = sfnMarcheNeuf();
+
+async function sfnMarcheChercher(cle, cp, ville) {
+  const jeton = sfnJeton;
+  const c = await sfCommuneFiche(cp, ville), dep = c?.code ? await sfMarcheDepartement(c.code) : null;
+  // Entre-temps, la commune a pu changer, ou la fiche être quittée.
+  if (jeton !== sfnJeton || currentPage !== 'nouveau' || sfnMarche.cle !== cle) return;
+  sfnMarche.lieu = c && (!c.code || dep) ? { ...c, types: c.code ? sfMarcheTypes(dep.communes[c.code]) : null } : { muet: true };
+  sfnMarcheMaj(getFormData());
+}
+// Le bouton touché disparaît avec la question : le focus va à la réponse, sans remonter à la ville.
+async function sfnMarcheChoisir(btn) {
+  sfnPoser('f-ville', btn.dataset.v);
+  await sfnMarche.recherche;
+  document.getElementById('f-marche')?.focus({ preventScroll: true });
+}
+function sfnMarcheReessayer() { sfnMarche.cle = ''; sfnMarcheMaj(getFormData()); }
+
+// Ce qui empêche de proposer un loyer, dit simplement ; '' quand rien ne manque.
+function sfnMarcheObstacle(d, genre) {
+  const l = sfnMarche.lieu;
+  const manque = [genre !== 'immeuble' && !d.surface_m2 && 'la surface', !SF_CP_VALIDE.test(d.code_postal || '') && 'le code postal',
+    !d.ville && l?.choix && 'la ville'].filter(Boolean);
+  if (manque.length) return `<p>Pour vous proposer un loyer de marché, il manque ${manque.join(' et ')}.</p>`;
+  if (!l || l.types) return '';
+  if (l.muet) return `<p>Loyer de marché non disponible pour le moment.</p><button type="button" class="sf-btn sf-btn--secondary sf-btn--sm" onclick="sfnMarcheReessayer()">Réessayer</button>`;
+  if (l.arrondissement) return `<p>Pour vous proposer un loyer de marché, écrivez le code postal de l’arrondissement : à ${l.arrondissement}, le loyer en dépend.</p>`;
+  if (l.choix) return `<p id="f-marche-choix">Plusieurs communes ont ce code postal. Laquelle ?</p>
+    <div class="sf-choix" role="group" aria-labelledby="f-marche-choix">${l.choix.map(v =>
+      `<button type="button" class="sf-choix__o" aria-pressed="false" data-v="${esc(v)}" onclick="sfnMarcheChoisir(this)">${esc(v)}</button>`).join('')}</div>`;
+  return `<p>Loyer de marché non disponible${l.nom ? ` pour ${esc(l.nom)}` : ' : vérifiez le code postal'}.</p>`;
+}
+
+// Le cadre ne se redessine qu'en changeant de genre : ses champs gardent le focus.
+function sfnMarcheCadre(genre) {
+  return `<div class="sfn-marche__tete"><span class="sf-tete"><b class="sfn-marche__t">Loyer de marché<span id="f-marche-lieu"></span></b>${sfAide(
+      `Le loyer estimé d’après les annonces de location, dans cette commune et pour cette surface, au ${SF_MARCHE.periode}. Un loyer signé peut être un peu plus bas. On attend 95 logements comparables sur 100 dans la fourchette. L’état, l’étage et la classe énergie ne sont pas pris en compte, et les locations meublées ne sont pas couvertes. Un logement déjà loué garde le loyer de son bail ; dans les grandes agglomérations où l’on manque de logements (« zone tendue »), le bail suivant en dépend aussi.`, 'le loyer de marché')}</span></div>
+    ${genre === 'immeuble' ? `<div class="sf-field">
+      <span class="sf-tete"><span class="sf-label" id="f-marche-lots-lab">Surface de chaque logement</span>${sfAide('Un petit logement se loue plus cher au m² qu’un grand : il faut la surface de chacun, pas seulement le total de l’immeuble.', 'la surface de chaque logement')}</span>
+      <div class="sfn-marche__lots" role="group" aria-labelledby="f-marche-lots-lab" id="f-marche-lots"></div></div>` : ''}
+    <div class="sfn-marche__res" id="f-marche-res" aria-live="polite"></div>
+    <div class="sfn-marche__acte" id="f-marche-acte" hidden>
+      <span class="sf-tete"><label class="sf-label" for="f-marche-charges">Charges payées par ${genre === 'immeuble' ? 'les locataires' : 'le locataire'}<span class="sf-sr-only"> en euros par mois</span></label>${sfAide(
+          'Ce qu’un locataire rembourse chaque mois avec son loyer : par exemple l’eau, l’entretien des parties communes et les ordures ménagères. Seule une partie des charges de copropriété en fait partie. Écrivez 0 s’il n’y en a pas.', 'les charges payées par le locataire', 'f-marche-charges-aide')}</span>
+      <div class="sfn-marche__ligne">
+        <div class="sfn-saisie sfn-saisie--euro_mois"><input class="sf-input sf-montant" id="f-marche-charges" type="text" inputmode="decimal" autocomplete="off" aria-describedby="f-marche-charges-aide f-marche-charges-err">
+          <span class="sfn-unite" aria-hidden="true">€/mois</span></div>
+        <p class="sfn-marche__net" id="f-marche-net" aria-live="polite"></p>
+        <button type="button" class="sf-btn sf-btn--secondary sf-btn--sm" onclick="sfnMarcheUtiliser()">Utiliser ce loyer</button>
+      </div>
+      <p class="sf-hint sf-hint--error" id="f-marche-charges-err" hidden></p>
+    </div>
+    <div class="sfn-marche__notes" id="f-marche-notes"></div>`;
+}
+function sfnMarcheLots(focus = -1) {
+  const z = document.getElementById('f-marche-lots');
+  if (!z) return;
+  z.innerHTML = sfnMarche.lots.map((v, i) => `<div class="sfn-saisie"><input class="sf-input sf-montant" id="f-marche-lot-${i}" type="text" inputmode="decimal" autocomplete="off"
+      aria-label="Surface du logement ${i + 1}, en mètres carrés" value="${esc(v)}"><span class="sfn-unite" aria-hidden="true">m²</span></div>`).join('')
+    + `<button type="button" class="sf-btn sf-btn--secondary sf-btn--sm" onclick="sfnMarcheAjouterLot()">${sfAccIcon('plus', 15)} Ajouter un logement</button>`;
+  document.getElementById('f-marche-lot-' + focus)?.focus();
+}
+function sfnMarcheAjouterLot() { sfnMarche.lots.push(''); sfnMarcheLots(sfnMarche.lots.length - 1); }
+
+/* Ce que la fiche peut proposer, d'après sa saisie : { surfaces } lues, { faux } une surface
+   illisible, et { m } le loyer trouvé. */
+function sfnMarcheLire(d, genre) {
+  const lus = genre === 'immeuble' ? sfnMarche.lots.map(v => sfLireNombre(v)) : [d.surface_m2], faux = lus.findIndex(Number.isNaN);
+  const surfaces = lus.filter(s => s > 0), l = sfnMarche.lieu;
+  const m = l?.types && faux < 0 && surfaces.length ? sfMarcheCalcul(l.types, surfaces, { maison: genre === 'maison', paris: l.code.startsWith('75') }) : null;
+  return { surfaces, faux: faux < 0 ? '' : sfnMarche.lots[faux].trim(), m };
+}
+
+/* À chaque saisie. ⚠️ Ne redessine QUE ce qui se calcule, et seulement s'il a changé : un
+   champ remplacé sous le doigt perd sa saisie (v=108), un bouton perd le clic (v=119). */
+function sfnMarcheMaj(d) {
+  const $ = id => document.getElementById(id), bloc = $('f-marche'), genre = sfMarcheGenre(d.type_bien), r = sfnMarche.repris;
+  if (!bloc) return;
+  const ecrire = (el, html) => { if (el && el.sfHtml !== html) { el.innerHTML = html; el.sfHtml = html; } };
+  const finir = (html, rappel = '') => { bloc.hidden = !html; bloc.dataset.genre = ''; ecrire(bloc, html); ecrire($('sfn-annonce-loyer'), rappel); };
+  // Un loyer accepté dit d'où il vient tant qu'on n'y touche pas ; un loyer écrit ne reçoit aucune proposition.
+  if (r && d.loyer_en_etat === r.loyer) return finir(`<p id="f-marche-repris" tabindex="-1">Loyer de marché repris : ${esc(sfEur(r.brut))} charges comprises pour ${esc(r.pour)}, ${r.charges ? `moins ${esc(sfEur(r.charges))} de charges` : 'sans charges'}.</p>`);
+  if (!genre || !sfnChampVide($('f-loyer'))) return finir('');
+  const cp = d.code_postal || '', cle = `${cp}|${sfVilleCle(d.ville || '')}`;
+  if (SF_CP_VALIDE.test(cp) && sfnMarche.cle !== cle) { Object.assign(sfnMarche, { cle, lieu: null }); sfnMarche.recherche = sfnMarcheChercher(cle, cp, d.ville || ''); }
+  const obstacle = sfnMarcheObstacle(d, genre);
+  if (obstacle) return finir(obstacle);
+  if (!sfnMarche.lieu) return finir('');
+
+  if (bloc.dataset.genre !== genre) { ecrire(bloc, sfnMarcheCadre(genre)); sfnMarcheLots(); bloc.dataset.genre = genre; }
+  if (genre === 'immeuble') sfnMarche.lots = sfnMarche.lots.map((v, i) => $('f-marche-lot-' + i)?.value ?? v);
+  // Les charges déjà dites plus bas dans la fiche se reprennent, tant qu'on n'écrit pas ici.
+  const ici = $('f-marche-charges'), la = sfnFormaterNombre(d.charges_locataire_etat);
+  if (ici && document.activeElement !== ici && la && ici.dataset.de !== la) { ici.value = la; ici.dataset.de = la; }
+
+  const { surfaces, faux, m } = sfnMarcheLire(d, genre), total = sfnFormaterNombre(surfaces.reduce((t, s) => t + s, 0));
+  const [min, max] = SF_MARCHE.limites[genre === 'maison' ? 'maison' : 'appartement'];
+  $('f-marche-lieu').textContent = ` · ${sfnMarche.lieu.nom}`;
+  ecrire($('f-marche-res'), m ? `<p class="sfn-marche__v">Environ <b>${esc(sfEur(m.loyer))}</b> par mois, charges comprises, pour ${surfaces.length > 1 ? `${surfaces.length} logements loués vides` : 'un logement loué vide'}${genre === 'immeuble' ? ` (${total} m² en tout)` : ''}</p>
+      <p>Fourchette : de ${esc(sfEur(m.bas))} à ${esc(sfEur(m.haut))}</p>`
+    : faux ? `<p>« ${esc(faux)} » n’est pas une surface.</p>`
+    : surfaces.length ? `<p>La Carte des loyers couvre des ${genre === 'maison' ? 'maisons' : 'appartements'} de ${min} à ${max} m² : vérifiez la surface.</p>` : '');
+  $('f-marche-acte').hidden = !m;
+  const charges = sfLireNombre(ici?.value), loi = sfDpeLocationTexte(d.dpe_classe, cp);
+  ecrire($('f-marche-net'), !m ? '' : charges === null ? 'Indiquez-les : la fiche garde le loyer hors charges.'
+    : charges < m.loyer ? `Soit <b>${esc(sfEur(m.loyer - charges))}</b> hors charges` : '');
+  ecrire($('f-marche-notes'), !m ? '' : `${loi?.interdite ? `<p><b>Classe ${d.dpe_classe} : ${loi.fait.charAt(0).toLowerCase() + loi.fait.slice(1)}.</b></p>` : ''}${
+    sfMarchePrudence(m) ? `<p>${sfMarchePrudence(m)}</p>` : ''}${sfPlafondHtml(sfnMarche.lieu.code)}
+    <em class="sf-source"><a href="${esc(safeUrl(SF_MARCHE.url))}" target="_blank" rel="noopener noreferrer">${esc(SF_MARCHE.mention)}</a>, ${esc(SF_MARCHE.periode)} ; adaptées à la surface par Stonefolio.</em>`);
+  const voir = `<button type="button" class="sf-btn sf-btn--secondary sf-btn--sm" onclick="sfnVoirLoyer()">Voir</button>`;
+  bloc.hidden = false;
+  ecrire($('sfn-annonce-loyer'), m ? `<span>Loyer de marché proposé : environ ${esc(sfEur(m.loyer))} par mois</span>${voir}` : genre === 'immeuble' ? `<span>Loyer de marché : il faut la surface de chaque logement</span>${voir}` : '');
+}
+function sfnVoirLoyer(behavior = 'smooth') { document.getElementById('f-loyer')?.closest('.sfn-f')?.scrollIntoView({ block: 'start', behavior }); }
+
+function sfnMarcheUtiliser() {
+  const d = getFormData(), genre = sfMarcheGenre(d.type_bien), { surfaces, m } = sfnMarcheLire(d, genre);
+  const texte = document.getElementById('f-marche-charges')?.value, charges = sfLireNombre(texte);
+  if (!m) return;
+  const erreur = charges === null ? 'Indiquez les charges payées avec le loyer, ou 0 s’il n’y en a pas.'
+    : Number.isNaN(charges) ? `« ${texte.trim()} » n'est pas un nombre.`
+    : charges >= m.loyer ? 'Ces charges dépassent le loyer : vérifiez leur montant par mois.' : '';
+  if (erreur) { sfnErreur('f-marche-charges', erreur); document.getElementById('f-marche-charges').focus(); return; }
+  const loyer = Math.round((m.loyer - charges) * 100) / 100;
+  sfnMarche.repris = { loyer, brut: m.loyer, charges, pour: surfaces.length > 1 ? `${surfaces.length} logements` : `${sfnFormaterNombre(surfaces[0])} m²` };
+  sfnPoser('f-charges-loc', sfnFormaterNombre(charges));
+  sfnPoser('f-loyer', sfnFormaterNombre(loyer));
+  sfnModifie = true;
+  sfnMaj();
+  // Le bouton touché disparaît : le focus va à ce qui vient d'être fait, sans ouvrir de clavier.
+  document.getElementById('f-marche-repris')?.focus();
 }
 
 /* LA MENSUALITÉ ESTIMÉE (v=99) — la saisie assistée, appliquée au crédit.
@@ -5843,6 +6136,7 @@ function sfnSectionHtml(sec, bien) {
 async function renderNouveau(el, bien, precedente) {
   const jeton = ++sfnJeton;
   sfnVientDuFavori = false;
+  sfnMarche = sfnMarcheNeuf();
   // Charger les SCI si pas encore fait (pour la liste « Détention »)
   if (!allSCI.length && currentUser) await loadSCIList();
   await Promise.all(['frais_agence_inclus', 'dpe_classe'].map(sfVerifierBiensColonne));
@@ -5951,6 +6245,8 @@ async function renderNouveau(el, bien, precedente) {
   page.addEventListener('change', sfnSaisie);
   sfnMaj();
   if (versSection) { versSection.open = true; versSection.scrollIntoView({ block: 'start' }); }
+  if (sfnVersLoyer) sfnVoirLoyer('instant');
+  sfnVersLoyer = false;
   // Le taux proposé arrive après le rendu (réseau) : l'estimation suit.
   sfnTauxEstim = null;
   const jetonTaux = sfnJeton;
@@ -6019,6 +6315,7 @@ function sfnMaj() {
   if ($('f-notaire-mois')) $('f-notaire-mois').textContent = s.data.prix_affiche && s.data.frais_notaire
     ? `Soit ${sfPctNum(s.data.frais_notaire / s.data.prix_affiche * 100, 1)} du prix affiché.` : '';
   sfnEstimationMaj(s.data);
+  sfnMarcheMaj(s.data);
   sfnDpeMaj(s.data);
   // Un montant saisi à l'année dit ce qu'il pèse par mois, comme la fiche le compte.
   SFN_SECTIONS.forEach(sec => sec.champs.filter(c => c.annuel).forEach(c => {
@@ -7049,6 +7346,12 @@ function sfAllerDpe(bienId) {
   editBien(bienId);
 }
 
+// Une fiche sans loyer mène à celui du marché : le même formulaire, sur ce champ.
+function sfAllerLoyerMarche(bienId) {
+  sfnVersLoyer = true;
+  editBien(bienId);
+}
+
 async function renderBienDetail(el) {
   const b = allBiens.find(x => x.id === currentBienId);
   if(!b) { navigate('biens'); return; }
@@ -7438,6 +7741,7 @@ async function renderBienDetail(el) {
                   ${lignePlate('Loyer hors charges','loyer_en_etat')}
                   ${lignePlate('Charges refacturées au locataire','charges_locataire_etat')}
                 </div>
+                ${!loyerHC && sfMarcheGenre(b.type_bien) ? `<div class="sff-cta"><button type="button" class="sf-btn sf-btn--secondary sf-btn--sm" onclick="sfAllerLoyerMarche(${escJs(b.id)})">Proposer un loyer de marché</button></div>` : ''}
 
                 <p class="sff-sep">Composition des charges</p>
                 <div class="sff-lines sff-lines--plain">
