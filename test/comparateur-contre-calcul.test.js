@@ -1,4 +1,4 @@
-/* LE COMPARATEUR FISCAL, RECALCULÉ À PART (v=128, THO-192) — « Aucune erreur ne peut
+/* LE COMPARATEUR FISCAL, RECALCULÉ À PART (v=130, THO-192) — « Aucune erreur ne peut
    être tolérée sur quelque chose d'aussi important » (Thomas, 26/12/2026).
 
    Les quatre régimes sont réécrits ici d'après les TEXTES, sans rien lire

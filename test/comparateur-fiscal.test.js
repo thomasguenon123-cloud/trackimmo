@@ -1,4 +1,4 @@
-/* LE COMPARATEUR FISCAL (v=108, règles de 2027 depuis la v=128) — un même bien,
+/* LE COMPARATEUR FISCAL (v=108, règles de 2027 depuis la v=130) — un même bien,
    loué nu ou meublé, déclaré au micro ou au réel, détenu en propre (THO-6,
    demande de Thomas du 17/11/2026 ; THO-192, 26/12/2026).
 

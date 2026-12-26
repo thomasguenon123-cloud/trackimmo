@@ -521,7 +521,7 @@ transcription.
   sinon la mensualité de la fiche au taux proposé (`sfTauxParDefaut`), sinon
   « Intérêts non disponibles » — jamais un intérêt inventé. Un déficit foncier
   hors intérêts s'impute (10 700 €), le reste se reporte et ne se compte pas.
-  **Meublé au réel, règles de 2027** (v=128, THO-192 ; CGI 39 C, loi de finances
+  **Meublé au réel, règles de 2027** (v=130, THO-192 ; CGI 39 C, loi de finances
   pour 2027, art. 17) : l'amortissement ne dépasse ni 2,5 % par an de la valeur
   hors terrain (20 % du prix et des frais ; les travaux comptent en entier), ni
   10 000 € par an pour tout le foyer, ni ce qui reste des loyers. Ce qui dépasse
@@ -1084,7 +1084,7 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 - **Une phrase vraie dans le cas courant peut mentir dans un autre** (v=126) : avant d'ouvrir un écran
   juridique, relire CHAQUE phrase visible en se demandant quand elle serait fausse, et rejouer l'écran sur la
   forme des vraies données (lecture seule, sans nom). Quatre faux trouvés ainsi après 800 tests verts.
-- **Un test qui pose lui-même sa donnée ne voit pas un nom de champ faux** (v=128) : `b.type` au lieu de
+- **Un test qui pose lui-même sa donnée ne voit pas un nom de champ faux** (v=130) : `b.type` au lieu de
   `b.type_bien` passait tous les tests, et la ligne ne se serait jamais affichée. Vérifier chaque champ lu
   contre `TI_BIENS.CHAMPS`, puis les noms dans la vraie base.
 - `node --check` ne voit pas une variable hors portée.
