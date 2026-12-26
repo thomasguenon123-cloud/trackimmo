@@ -50,7 +50,7 @@ révision dans la fiche du locataire) et `node banc/reviser.mjs` (réviser, annu
 coupure, puis la lettre et son PDF, relu) et `node banc/quittance.mjs` (de la carte au document signé,
 son PDF relu, sur une base qui garde ce qu'on écrit : `vivante` dans le faux Supabase) et `node banc/dates-locataire.mjs` (les quatre
 dates d'un départ, tapées) et `node banc/dpe.mjs` (de la fiche vide au DPE vérifié) et `node banc/loyer.mjs`
-(d'une annonce sans loyer à son rendement). Une page ajoutée à
+(d'une annonce sans loyer à son rendement) et `node banc/suite.mjs` (une donnée saisie se retrouve là où on l'attend). Une page ajoutée à
 `navigate()` s'ajoute au banc, un banc nouveau au workflow (garde `verification.test.js`). Le banc
 général se lance en trois commandes à la fois : `--vues=bureau`, `ipad`, `iphone`. Un portail qui
 trompe la lecture devient un cas de `annonces.mjs` AVANT d'être corrigé. Le

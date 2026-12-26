@@ -45,7 +45,7 @@ const tous = (lecteur, cles) => Object.fromEntries(cles.split(' ').map(k => [k, 
 const PENSE_BETE = ['notes', 'adresse'];
 // Saisie sans usage, connue et attendue dans THO-197. Cette liste ne fait que RACCOURCIR.
 const DETTE = 'dette';
-const DETTES_MAX = 11;
+const DETTES_MAX = 9;
 
 const CARTE = {
   getFormData: { duree_credit_ans: 'sfsPreremplir', source: DETTE, ...tous('renderBienDetail', 'titre ville code_postal type_bien surface_m2 prix_affiche lien_annonce statut balise '
@@ -62,8 +62,8 @@ const CARTE = {
   saveSim: { ...tous('sfsRenderLecture', 'nom_simulation bien_id date_document revenus_mensuels loyer_exige_banque notes'),
     ...tous('sfSimDepuisLigne', 'montant_emprunte taux_interet duree_ans'), ...tous('bkdocBuildPages', 'mensualite_calculee taux_endettement') },
   saveSCI: { ...tous('renderAdmSCI', 'nom_sci siret capital_social associes'), adresse: 'sfBailleur', notes: 'openSCIModal' },
-  saveContact: { ...tous('renderAdmAnnuaire', 'nom prenom role societe telephone email'), adresse: 'openContactModal', notes: 'openContactModal', role_detail: DETTE },
-  saveEcheance: { ...tous('renderAdmEcheances', 'titre date_echeance type_echeance sci_id recurrence est_faite'), notes: 'openEcheanceModal', rappel_j_avant: DETTE },
+  saveContact: { ...tous('renderAdmAnnuaire', 'nom prenom role societe telephone email'), adresse: 'openContactModal', notes: 'openContactModal', role_detail: 'renderAdmAnnuaire' },
+  saveEcheance: { ...tous('renderAdmEcheances', 'titre date_echeance type_echeance sci_id recurrence'), notes: 'openEcheanceModal', rappel_j_avant: 'sfEcheanceARappeler' },
 };
 
 test('chaque champ enregistré par un formulaire est sur la carte', () => {

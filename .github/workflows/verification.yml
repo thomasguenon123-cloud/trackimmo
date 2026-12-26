@@ -79,3 +79,5 @@ jobs:
         run: node banc/quittance.mjs
       - name: Le loyer de marché, de l'annonce sans loyer au rendement
         run: node banc/loyer.mjs
+      - name: Une donnée saisie se retrouve là où on l'attend
+        run: node banc/suite.mjs
