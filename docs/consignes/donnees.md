@@ -1,0 +1,51 @@
+# Les données, de la saisie à l'écran
+
+> À lire avant de toucher à : un champ qu'on ajoute ou qu'on retire, un formulaire qui s'ouvre depuis une fiche, une donnée affichée à deux endroits, la fin d'un parcours.
+> Dans le code : `getFormData*`, `getLocataire*`, `saveLocataire*`, `openLocataire*`, `saveContact*`, `openContact*`, `saveEcheance*`, `openEcheance*`, `toggleEcheance*`, `saveSCI*`, `openSCI*`, `saveVisite*`, `saveSim*`, `mfSaveCharge*`, `mfOpenCharge*`, `test/carte-donnees.test.js`.
+> Voir aussi : la fiche du sujet, `interface.md`, `pages.md`. Règles communes : `CLAUDE.md`. ⚠️ Ce fichier est public.
+
+## Règles
+
+Consigne de Thomas (26/12, THO-197) : que la donnée « soit pertinente et navigue intelligemment […] où elle est attendue », et
+que les erreurs trouvées par le crible ne se refassent pas. Chaque règle vient d'un défaut constaté à l'écran ce jour-là.
+
+- **Une donnée demandée a un lecteur.** Avant d'ajouter un champ, nommer l'écran, le calcul ou le document qui s'en sert. Sinon, ne
+  pas le demander. Trouvé : sept champs du locataire (garant, employeur…) que rien ne relit. Garde : `carte-donnees.test.js`, où
+  chaque champ enregistré nomme son lecteur ; sa liste de dettes ne fait que raccourcir.
+- **Un choix proposé agit.** Un réglage qui ne change rien ment, et peut fausser un chiffre. Trouvé : une charge « Mensuelle »
+  comptée une seule fois, un « Rappel » jamais lu, une échéance « Annuelle » sans suivante.
+- **Un formulaire part de ce qu'on sait déjà.** Ouvert depuis un bien, un locataire ou une SCI, il en reprend les valeurs, dit d'où
+  elles viennent, et les laisse modifiables. Il ne remplace jamais une saisie. Trouvé : le loyer et les charges de la fiche
+  redemandés pour le locataire ; l'adresse, le DPE et les travaux redemandés pour une visite.
+- **Une donnée relevée ailleurs remonte.** Ce qui s'apprend sur place se PROPOSE à la fiche (le modèle : la classe énergie d'une
+  visite), sans rien remplacer d'un geste.
+- **Le réel prend la place de l'estimé dès qu'il existe**, et une seule fonction le dit. Trouvé : un loyer de bail connu, et le
+  comparateur qui garde le loyer estimé ; un prix négocié que l'achat ne demande pas.
+- **Un écart signalé vient avec le bouton qui le corrige.** Trouvé : deux mensualités comparées à l'achat, sans rien à toucher.
+- **Un parcours commencé ne se perd pas.** S'il manque quelque chose (une SCI, une adresse), on va le créer et on revient où l'on en
+  était, saisies comprises (le modèle : `sfAllerLocataire()`). Trouvé : « En créer une » abandonnait l'achat.
+- **Un geste qui change la situation propose la suite.** « Abandonner » dans une visite, « Offre envoyée » dans un échange : le
+  statut du bien se propose, il ne se devine pas et ne se ressaisit pas.
+- **Deux écrans qui se suivent disent la même chose.** Si l'un annonce que la date et le loyer suffisent, le choix par défaut du
+  suivant ne peut pas l'empêcher. Trouvé : un locataire laissé « Candidat », et aucun loyer créé, sans un mot.
+- **Une donnée se saisit partout dans la même unité.** Trouvé : la copropriété par an dans le formulaire, par mois sur la fiche.
+- **Une date technique n'est pas un fait.** `created_at` dit quand une ligne est née dans Stonefolio, rien d'autre. Trouvé : le
+  dossier banque l'écrivait comme date de création de la société.
+- **Une modification n'emporte que ce qu'on a changé.** Trouvé : ajouter une note à une échéance faite la remettait « à faire »,
+  parce que l'ajout et la modification partageaient le même lot de valeurs.
+
+## Avant de livrer un écran
+
+Le jouer sur une base qui garde ce qu'on écrit (`vivante`, au banc), et répondre à cinq questions :
+
+1. Chaque champ : qui le lit ? Et si je le laisse vide, qu'est-ce qui manque, et où ?
+2. Chaque champ vide : une autre fiche connaît-elle déjà la réponse ?
+3. Chaque choix : que se passe-t-il de différent, option par option ?
+4. Après l'enregistrement : que dit l'écran, et quelle est la suite ?
+5. Chaque chiffre affiché ailleurs à partir de cette donnée : a-t-il changé ?
+
+## Pièges
+
+- **Un nom de champ ne dit pas qui le lit** : `employeur` est lu dans le dossier banque, mais c'est celui d'un associé. Suivre la
+  donnée jusqu'à l'écran, pas seulement chercher le mot.
+- **« Personne ne lit ce champ » se vérifie aussi** : le loyer après travaux semblait inutile, il sert au cashflow après travaux.
