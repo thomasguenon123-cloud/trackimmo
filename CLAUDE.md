@@ -103,6 +103,7 @@ sujets : ce fichier se recharge en entier à chaque fois qu'il change (garde `co
 | un cashflow, un loyer dû ou reçu, un retard, une charge, un total | `suivi.md` |
 | la révision du loyer, sa lettre, l'indice, une quittance ou un reçu | `loyers.md` |
 | un courrier, un document archivé, le bail, l'état des lieux, un logement, un immeuble, le départ d'un locataire | `bail.md` |
+| un champ qu'on ajoute ou qu'on retire, un formulaire qui s'ouvre depuis une fiche, une donnée affichée à deux endroits, la fin d'un parcours | `donnees.md` |
 | un écran, une fenêtre, un champ, une aide « ? », une feuille CSS | `interface.md` |
 | l'accueil, le menu, Mes biens, Administration, Paramètres, l'export, le démarrage | `pages.md` |
 | une table, une règle d'accès, un fichier stocké, une fonction serveur, un compte, un mot de passe | `serveur.md` |
@@ -156,7 +157,7 @@ transcription.
 - **Rien d'inutile à faire** (Thomas, 26/12 : « intuitive », sans « manips ou d'actions inutiles », « que les data
   flow correctement sans perdre le end user ») : une donnée se saisit une fois, là où elle vit, et suit partout ;
   ce que Stonefolio sait ne se redemande pas ; une question ne se pose que si sa réponse change quelque chose ;
-  après un geste, l'écran dit où l'on en est et quelle est la suite.
+  après un geste, l'écran dit où l'on en est et quelle est la suite. Les règles et la carte des données : `donnees.md`.
 - **Un indicateur dit CE QU'IL EST, jamais comment il est calculé.** Pas de
   glose de méthode (« réel quand il existe, estimé sinon »), pas de `≥`, phrase
   courte en français plein. Pas d'alerte permanente anxiogène.
