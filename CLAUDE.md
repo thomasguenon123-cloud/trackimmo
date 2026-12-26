@@ -426,14 +426,14 @@ transcription.
   52 m²) : la courbe passe par les chiffres publiés, et un immeuble se compte logement par logement. Sous
   30 annonces, ou si la source se dit peu précise : « à prendre avec prudence ». Les communes à loyers
   plafonnés vivent dans `SF_PLAFOND` (neuf décrets, jusqu'au 24/11/2028 ; une commune peut en sortir avant).
-  **Résidence gérée** (THO-196 : services, étudiante, tourisme, EHPAD) : le loyer y est en général celui du bail
+  **Résidence gérée** (v=130, THO-196 : services, étudiante, tourisme, EHPAD) : le loyer y est en général celui du bail
   commercial de l'exploitant. La fiche prévient SANS cacher la proposition. Le titre suffit ; dans le texte, il faut une
   tournure qui désigne le bien (« en résidence étudiante »), jamais « résidence calme » ni « proche d'un EHPAD ». L'annonce ne
   se garde pas : ce qu'elle en dit va dans des Notes vides, où la fiche rouverte le relit.
   Garde : `residence-geree.test.js`.
   L'édition suivante paraît en décembre : la méthode, ses preuves et la marche à suivre sont dans
   `loyers/LISEZMOI.md`. Garde : `loyer-marche.test.js`, et à l'écran `banc/loyer.mjs`.
-- **« Hors crédit »** (THO-195, choix de Thomas, 26/12) : un cashflow sans mensualité garde son chiffre et dit
+- **« Hors crédit »** (v=130, THO-195, choix de Thomas, 26/12) : un cashflow sans mensualité garde son chiffre et dit
   « hors crédit » à côté, partout (fiche, formulaire, Mes biens, accueil, Suivi financier, SCI, Marché, dossier
   banque) ; un total dit « dont 2 biens hors crédit ». Vrai aussi pour un achat au comptant : rien de plus à saisir.
   ⚠️ Un RÉEL qui retranche des intérêts saisis en charge ne l'est pas. Garde : `hors-credit.test.js`, un test par écran.
@@ -530,7 +530,7 @@ transcription.
   sinon la mensualité de la fiche au taux proposé (`sfTauxParDefaut`), sinon
   « Intérêts non disponibles » — jamais un intérêt inventé. Un déficit foncier
   hors intérêts s'impute (10 700 €), le reste se reporte et ne se compte pas.
-  **Meublé au réel, règles de 2027** (v=130, THO-192 ; CGI 39 C, loi de finances
+  **Meublé au réel, règles de 2027** (v=131, THO-192 ; CGI 39 C, loi de finances
   pour 2027, art. 17) : l'amortissement ne dépasse ni 2,5 % par an de la valeur
   hors terrain (20 % du prix et des frais ; les travaux comptent en entier), ni
   10 000 € par an pour tout le foyer, ni ce qui reste des loyers. Ce qui dépasse
@@ -1097,7 +1097,7 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 - **Une phrase vraie dans le cas courant peut mentir dans un autre** (v=126) : avant d'ouvrir un écran
   juridique, relire CHAQUE phrase visible en se demandant quand elle serait fausse, et rejouer l'écran sur la
   forme des vraies données (lecture seule, sans nom). Quatre faux trouvés ainsi après 800 tests verts.
-- **Un test qui pose lui-même sa donnée ne voit pas un nom de champ faux** (v=130) : `b.type` au lieu de
+- **Un test qui pose lui-même sa donnée ne voit pas un nom de champ faux** (v=131) : `b.type` au lieu de
   `b.type_bien` passait tous les tests, et la ligne ne se serait jamais affichée. Vérifier chaque champ lu
   contre `TI_BIENS.CHAMPS`, puis les noms dans la vraie base.
 - **Un regard en arrière dans un motif (`(?<!`, `(?<=`) empêche TOUT app.js de démarrer** sur un Safari d'avant

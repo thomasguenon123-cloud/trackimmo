@@ -22119,7 +22119,7 @@ async function sfsCreditRetenu(bienId) {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   LE COMPARATEUR FISCAL (v=108 ; règles de 2027 depuis la v=130) — un même
+   LE COMPARATEUR FISCAL (v=108 ; règles de 2027 depuis la v=131) — un même
    bien, loué nu ou meublé, déclaré au micro ou au réel, détenu EN PROPRE.
 
    Demande de Thomas du 17/11/2026 (THO-6) : avant d'acheter, savoir ce qu'un
