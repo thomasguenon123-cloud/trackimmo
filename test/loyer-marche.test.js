@@ -81,7 +81,7 @@ function ecran(ctx, valeurs = {}) {
 }
 
 const COMMUNES = {
-  86100: [['Châtellerault', '86066']], 86000: [['Poitiers', '86194']], 38000: [['Grenoble', '38185']], 26790: [['Tulette', '26357'], ['Rochegude', '26275']],
+  86100: [['Antran', '86007'], ['Châtellerault', '86066'], ['Senillé-Saint-Sauveur', '86245']], 86000: [['Poitiers', '86194']], 38000: [['Grenoble', '38185']], 26790: [['Tulette', '26357'], ['Rochegude', '26275']],
   86310: [['Antigny', '86006'], ['Saint-Germain', '86223'], ['Saint-Savin', '86246']], 97600: [['Mamoudzou', '97611']], 42000: [['Saint-Étienne', '42218']],
   59260: [['Lezennes', '59346'], ['Lille', '59350']], 54000: [['Nancy', '54395']], 99999: [],
 };
@@ -244,7 +244,8 @@ test('la commune : arrondissements, accents, abréviations, codes postaux partag
   assert.deepEqual(await lieu('13016', 'Marseille'), { code: '13216', nom: 'Marseille 16e' });
   assert.equal(ctx.appels.length, 0, 'un arrondissement se lit sans demander à personne');
   for (const [cp, v] of [['75000', 'Paris'], ['69000', 'Lyon'], ['13000', 'Marseille']]) assert.deepEqual(await lieu(cp, v), { arrondissement: v });
-  assert.equal((await lieu('86100', 'Chätellerault')).code, '86066', 'un seul nom pour ce code : la faute de frappe ne gêne pas');
+  assert.equal((await lieu('86100', 'Chätellerault')).code, '86066', 'un accent de travers, vu dans la vraie base, ne gêne pas');
+  assert.equal((await lieu('54000', 'Nancy centre')).code, '54395', 'une seule commune pour ce code postal : c’est elle');
   assert.equal((await lieu('26790', 'TULETTE')).code, '26357');
   assert.equal((await lieu('86310', 'St Savin')).code, '86246');
   assert.deepEqual(await lieu('59260', 'Hellemmes'), { choix: ['Lezennes', 'Lille'] });
@@ -272,7 +273,7 @@ test('deux lecteurs du même code postal ne font qu’un appel, et une réponse 
   const ctx = app({ communes: { 86100: [['Châtellerault', '86066'], ['Piège', '<b>'], ['Autre', null]] } });
   await Promise.all([ctx.sfCommuneFiche('86100', ''), ctx.sfCommuneFiche('86100', ''), ctx.sfGeoCommunes({ codePostal: '86100' })]);
   assert.equal(ctx.appels.length, 1);
-  assert.equal((await ctx.sfCommuneFiche('86100', '')).code, '86066', 'un code illisible n’est pas une commune');
+  assert.equal((await ctx.sfCommuneFiche('86100', '')).code, '86066', 'un code illisible n’est pas une commune : il n’en reste qu’une');
 });
 
 // ─── Le formulaire ─────────────────────────────────────────────────────────

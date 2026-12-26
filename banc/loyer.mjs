@@ -14,7 +14,7 @@ import { jeu } from './donnees.mjs';
 
 const captures = (process.argv.find(a => a.startsWith('--captures=')) || '').slice(11);
 const { chromium } = createRequire(import.meta.url)('playwright');
-const COMMUNES = { 86100: [['Châtellerault', '86066']], 38000: [['Grenoble', '38185']], 26790: [['Rochegude', '26275'], ['Tulette', '26357']] };
+const COMMUNES = { 86100: [['Antran', '86007'], ['Châtellerault', '86066'], ['Senillé-Saint-Sauveur', '86245']], 38000: [['Grenoble', '38185']], 26790: [['Rochegude', '26275'], ['Tulette', '26357']] };
 const ANNONCE = `Appartement 2 pièces 46 m²
 Châtellerault (86100)
 99 000 €

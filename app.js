@@ -5693,7 +5693,7 @@ function sfnChamp(c, bien) {
       ${c.k === 'code_postal' ? '<div class="sfn-geo" id="f-cp-geo" aria-live="polite"></div>' : ''}
       ${c.k === 'mensualite_credit' ? '<div class="sfn-estim" id="f-mensualite-estim" aria-live="polite" hidden></div>' : ''}
     </div>${c.k === 'ges_classe' ? '<div class="sfn-f--large" id="f-dpe-loi" aria-live="polite"></div>' : ''}${
-      c.k === 'loyer_en_etat' ? '<div class="sfn-marche sfn-f--large" id="f-marche" tabindex="-1" hidden></div>' : ''}`;
+      c.k === 'loyer_en_etat' ? '<div class="sfn-marche sfn-f--large" id="f-marche" role="group" aria-label="Loyer de marché" tabindex="-1" hidden></div>' : ''}`;
 }
 
 /* LE DPE DU FORMULAIRE (v=120, THO-11) → ses colonnes, composées à un seul endroit.
@@ -5954,7 +5954,7 @@ function sfnMarcheObstacle(d, genre) {
 // Le cadre ne se redessine qu'en changeant de genre : ses champs gardent le focus.
 function sfnMarcheCadre(genre) {
   return `<div class="sfn-marche__tete"><span class="sf-tete"><b class="sfn-marche__t">Loyer de marché<span id="f-marche-lieu"></span></b>${sfAide(
-      `Le loyer estimé d’après les annonces de location, dans cette commune et pour cette surface, au ${SF_MARCHE.periode}. Un loyer signé peut être un peu plus bas. On attend 95 logements comparables sur 100 dans la fourchette. L’état, l’étage et la classe énergie ne sont pas pris en compte, et les locations meublées ne sont pas couvertes. Un logement déjà loué garde le loyer de son bail ; en zone tendue, le bail suivant en dépend aussi.`, 'le loyer de marché')}</span></div>
+      `Le loyer estimé d’après les annonces de location, dans cette commune et pour cette surface, au ${SF_MARCHE.periode}. Un loyer signé peut être un peu plus bas. On attend 95 logements comparables sur 100 dans la fourchette. L’état, l’étage et la classe énergie ne sont pas pris en compte, et les locations meublées ne sont pas couvertes. Un logement déjà loué garde le loyer de son bail ; dans les grandes agglomérations où l’on manque de logements (« zone tendue »), le bail suivant en dépend aussi.`, 'le loyer de marché')}</span></div>
     ${genre === 'immeuble' ? `<div class="sf-field">
       <span class="sf-tete"><span class="sf-label" id="f-marche-lots-lab">Surface de chaque logement</span>${sfAide('Un petit logement se loue plus cher au m² qu’un grand : il faut la surface de chacun, pas seulement le total de l’immeuble.', 'la surface de chaque logement')}</span>
       <div class="sfn-marche__lots" role="group" aria-labelledby="f-marche-lots-lab" id="f-marche-lots"></div></div>` : ''}
