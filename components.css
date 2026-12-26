@@ -822,6 +822,8 @@ textarea.sf-input{ height:auto; min-height:88px; padding:var(--sf-space-4) var(-
   position:absolute; opacity:0; pointer-events:none;
   width:100%; height:100%; left:0; top:0; margin:0; border:0; padding:0;
 }
+/* Grisée, elle reprenait l'opacité de `.sf-input:disabled` et se lisait en double derrière son bouton (v=134). */
+.sf-pick__natif:disabled{ opacity:0; }
 .sf-pick__btn{
   display:inline-flex; align-items:center; gap:var(--sf-space-4);
   height:var(--sf-control-h); padding:0 var(--sf-space-5);
@@ -896,6 +898,7 @@ textarea.sf-input{ height:auto; min-height:88px; padding:var(--sf-space-4) var(-
     border:var(--sf-border-width) solid var(--sf-border); border-radius:var(--sf-radius-sm);
     font-family:var(--sf-font-ui); font-size:var(--sf-font-body-sm);
   }
+  .sf-pick__natif:disabled{ opacity:.5; }
 }
 
 /* ── Le parcours de démarrage (accueil) ──────────────────────────────────────

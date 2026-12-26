@@ -174,6 +174,33 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
     await p.click('#charge-ok');
     await p.waitForFunction(() => !document.querySelector('.sf-alert')?.closest('section')?.innerText.includes('à confirmer pour'));
     attendre((await lignes('charges_reelles')).filter(c => c.categorie === 'Taxe foncière').map(c => c.montant).join() === '1240,1268', 'la taxe confirmée remplace l’ancienne');
+
+    // 8. Une date d'achat donnée après coup : les loyers du vendeur sortent des chiffres, et reviennent si on l'efface (v=134).
+    const loyersDuBien = () => p.evaluate(() => allLoyers.filter(l => l.bien_id === 'bien-immeuble').length);
+    await p.evaluate(() => sfOuvrirFiche('bien-immeuble', 'finances'));
+    await p.locator('[data-field="date_achat"]').click();
+    attendre(await loyersDuBien() === 12, 'témoin : douze loyers avant la date');
+    await p.locator('[data-field="date_achat"] input').fill('2026-10-10');
+    await p.keyboard.press('Enter');
+    await p.locator('[data-field="date_achat"]', { hasText: '10 oct. 2026' }).waitFor();
+    attendre(await loyersDuBien() === 3, 'les loyers d’avant l’achat comptent encore : ' + await loyersDuBien());
+    await p.evaluate(() => { mfTab = 'suivi'; mfSuiviBienFilter = 'bien-immeuble'; navigate('module-financier'); });
+    await p.locator('.mfx-grille').waitFor();
+    attendre(await p.locator('td[title*="avant votre achat"]').count() === 9, 'la grille ne dit pas « avant votre achat »');
+    await photo('17-avant-achat'); await deborde('le suivi d’un bien récent');
+    await p.evaluate(() => editBien('bien-immeuble'));
+    await p.locator('#f-date-achat').waitFor();
+    attendre(await p.inputValue('#f-date-achat') === '2026-10-10', 'le formulaire ne reprend pas la date');
+    // Le statut d'un bien acheté est grisé : la liste d'origine se lisait en double derrière son bouton.
+    if (!doigt) await p.locator('.sf-pick:has(#f-statut-affiche) .sf-pick__btn').waitFor();
+    const statuts = await p.evaluate(() => { const s = document.getElementById('f-statut-affiche'), b = s.closest('.sf-pick')?.querySelector('.sf-pick__btn');
+      return [s, b].filter(e => e && e.checkVisibility() && getComputedStyle(e).opacity !== '0').length; });
+    attendre(statuts === 1, `le statut grisé se lit ${statuts} fois`);
+    await p.locator('#f-date-achat').scrollIntoViewIfNeeded(); await photo('18-formulaire'); await deborde('le formulaire');
+    await p.fill('#f-date-achat', '');
+    await p.click('#btn-save');
+    await p.waitForFunction(() => currentPage === 'bien-detail' && allLoyers.filter(l => l.bien_id === 'bien-immeuble').length === 12);
+    attendre((await lignes('loyers_mensuels')).filter(l => l.bien_id === 'bien-immeuble').length === 12, 'un loyer a été effacé en base');
   } catch (e) { defauts.push('interrompu : ' + String(e.message).split('\n').slice(0, 3).join(' ')); await photo('echec'); }
   console.log(`${width} px : ${defauts.length ? 'ROUGE\n  - ' + defauts.join('\n  - ') : 'vert'}`);
   rouges += defauts.length; await c.close();

@@ -19,6 +19,8 @@
   moyenne divisée par douze. Date connue : rien ne compte avant le mois de l'achat (mensualités, part lissée, loyers dus ou à
   générer d'un locataire déjà en place), les moyennes se divisent par les mois détenus, et la mensualité commence à la première
   échéance si on la connaît. **Sans date, tout compte comme avant.** Une charge payée avant l'achat (un diagnostic) compte.
+  **Un loyer d'avant l'achat était celui du vendeur** (v=134) : sa ligne s'écarte au chargement (`sfLoyersAVous()`), donc du
+  cashflow, de la déclaration, des exports et des quittances ; rien n'est effacé. Un geste qui change la date relit les loyers.
 - **Une charge mensuelle ou trimestrielle revient seule**, jusqu'à sa `date_fin` (v=133). Une **annuelle ne se répète jamais en
   silence** : à sa date, l'accueil propose le montant de l'an dernier, à confirmer ou à corriger, ou « Elle ne revient plus ».
   Les intérêts d'emprunt ne se répètent pas. Un montant qui change demande depuis quand : à partir d'une date, l'ancienne ligne
