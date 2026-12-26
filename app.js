@@ -21778,7 +21778,8 @@ const SF_FISCAL = {
      locaux » : à la lettre, le mobilier s'amortit en plus. L'étude d'impact et
      l'exemple chiffré du rapport parlent, eux, d'un plafond global. Tant que
      l'administration n'a rien écrit, on retient la lecture PRUDENTE : rien de
-     plus pour le mobilier. `mobilierEnPlus: true` prend l'autre. */
+     plus pour le mobilier (choix de Thomas, 26/12/2026). `mobilierEnPlus: true`
+     prend l'autre. */
   amortissement: { taux: 0.025, plafond: 10000, partTerrain: 0.20, mobilierEnPlus: false, dureeMobilier: 7 },
   // « Relance logement » dans l'ancien (CGI art. 31, I, 1°, j) : location NUE de
   // neuf ans, loyer et ressources du locataire plafonnés, immeuble collectif,

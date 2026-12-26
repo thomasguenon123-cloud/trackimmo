@@ -516,7 +516,7 @@ transcription.
   hors terrain (20 % du prix et des frais ; les travaux comptent en entier), ni
   10 000 € par an pour tout le foyer, ni ce qui reste des loyers. Ce qui dépasse
   est PERDU, il ne se reporte plus. ⚠️ Le mobilier n'est pas tranché par le texte
-  (« ces locaux ») : lecture prudente, rien en plus (`mobilierEnPlus`).
+  (« ces locaux ») : lecture prudente, rien en plus (`mobilierEnPlus` ; Thomas, 26/12).
   ⚠️ `SF_FISCAL.loi.publiee` vaut `null` tant que la loi n'est pas au Journal
   officiel, et l'écran le dit : relire les articles 2, 17 et 23 publiés avant de
   la dater. Un « ? » par régime ; ce que le tableau ne compte pas (loueur
@@ -1027,7 +1027,7 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
   ensemble (une dizaine de minutes), pas d'un trait ; le code des impôts seul : `*LEGITEXT000006069577/article/*`. Pour un budget : textes adoptés, amendements, rapports et étude d'impact sur `questions.assemblee-nationale.fr`, dont les exemples chiffrés servent de contre-épreuve. ⚠️ **Lire aussi la date de FIN d'un article** :
   « en vigueur » aujourd'hui, toute la procédure d'impayés de la Caf (R824-1 et suivants) est
   remplacée au 01/01/2027. La Caf (`caf.fr`) est fermée au réseau des sessions. Sont aussi ouverts service-public, l'Insee,
-  l'ANIL, le ministère de l'Écologie et les questions de l'Assemblée (25/12). Une réponse
+  l'ANIL, le ministère de l'Écologie, les questions de l'Assemblée (25/12) et data.gouv.fr (26/12). Une réponse
   ministérielle récente peut changer la règle : la chercher AVANT d'écrire le code (v=123).
 - **Dans un motif, `\s` traverse les lignes** : « Lagny-sur-Marne 77400 » suivi, à
   la ligne, de « Frais de notaire » donnait la ville « Frais » (v=113). Sur le
