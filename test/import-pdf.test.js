@@ -303,22 +303,23 @@ test('le plan : un champ vide ou une valeur proposée se remplit, une saisie se 
 /* Un faux écran de saisie : les champs, leurs aides, le récapitulatif. */
 function ecranSaisie(ctx, valeurs, proposes = []) {
   const els = {};
-  const aide = { retire: 0, remove() { this.retire++; } };
   for (const [id, value] of Object.entries(valeurs)) {
-    els[id] = { id, value, dataset: proposes.includes(id) ? { propose: '1' } : {}, textContent: '', innerHTML: '', className: '', hidden: false };
+    els[id] = { id, value, dataset: proposes.includes(id) ? { propose: '1' } : {}, textContent: '', innerHTML: '', className: '', hidden: false,
+      classList: { toggle() {} }, setAttribute() {} };
   }
   els['s-taux-aide'] = { innerHTML: '<em class="sf-source">Taux moyen des nouveaux crédits immobiliers</em> · <a>Voir les taux</a>' };
-  els['s-montant-aide'] = { closest: sel => (sel === '.sf-aide' ? aide : null) };
   els['sfs-lecture'] = { innerHTML: '', hidden: true };
   ctx.document.getElementById = id => els[id] || null;
-  return { els, aide };
+  return { els };
 }
 
 test('appliquer la lecture : champs remplis et marqués, mentions qui ne valent plus retirées, récapitulatif', () => {
   const ctx = app();
   const lu = nu(ctx.sfsLireOffre(TABLEAU.join('\n')));
-  const { els, aide } = ecranSaisie(ctx, { 's-nom': 'Crédit — T2 Rennes', 's-date-doc': '', 's-montant': '170 000', 's-taux': '3,32',
-    's-duree': '20', 's-assurance': '', 's-revenus': '', 's-loyer-banque': '900', 's-notes': '' }, ['s-nom', 's-montant', 's-taux', 's-duree', 's-loyer-banque']);
+  injecter(ctx, { allBiens: [{ id: 'b1', prix_affiche: 200000 }] });
+  const { els } = ecranSaisie(ctx, { 's-nom': 'Crédit — T2 Rennes', 's-date-doc': '', 's-montant': '170 000', 's-taux': '3,32',
+    's-duree': '20', 's-assurance': '', 's-revenus': '', 's-loyer-banque': '900', 's-notes': '', 's-bien': 'b1', 's-apport': '30 000', 'sfs-apport': '', 'sfs-cout': '',
+    's-loyer-banque-dit': '' }, ['s-nom', 's-montant', 's-taux', 's-duree', 's-loyer-banque', 's-apport']);
   ctx.sfsAppliquerLecture(lu);
   assert.equal(els['s-montant'].value, '182 500', 'le coût du bien proposé est remplacé par le montant de l’offre');
   assert.equal(els['s-taux'].value, '3,25');
@@ -332,7 +333,8 @@ test('appliquer la lecture : champs remplis et marqués, mentions qui ne valent 
   assert.equal(els['s-nom'].value, 'Crédit Mutuel · 182 500 € · 25 ans', 'le nom proposé devient celui de l’offre');
   assert.match(els['s-notes'].value, /^TAEG indiqué par la banque : 3,61 %\.\nMensualité indiquée par la banque : 922,15 €, assurance comprise\.$/);
   assert.doesNotMatch(els['s-taux-aide'].innerHTML, /sf-source/, 'Le taux de l’offre garde la mention du taux moyen officiel.');
-  assert.equal(aide.retire, 1, 'L’aide « coût de l’opération, ôtez votre apport » reste sur le montant de l’offre.');
+  assert.equal(els['s-apport'].value, '17 500', 'L’apport est ce qui reste du coût, 200 000 €, une fois le montant de l’offre connu.');
+  assert.equal(els['s-loyer-banque-dit'].hidden, true, 'Le loyer de l’offre garde la mention « d’après la fiche ».');
   const recap = els['sfs-lecture'];
   assert.equal(recap.hidden, false);
   assert.match(recap.innerHTML, /Repris : montant, taux, durée, assurance, revenus, loyer, date\. Vérifiez-les avant d’enregistrer\./);

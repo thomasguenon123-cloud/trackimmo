@@ -29,6 +29,7 @@ const TEST = { id: 'b-test', titre: 'T3 Test', ville: 'Lyon', is_test: true };
 function app({ admin = false, inclure = false, biens = [REEL, TEST] } = {}) {
   const ctx = charger({ maintenant: new Date(2026, 9, 14, 12) });
   ctx.showNotif = () => {};
+  ctx.sfConfirmer = async () => false;   // ce que la visite propose à la fiche : deja-su.test.js
   ctx.pages = [];
   ctx.navigate = (p) => { ctx.pages.push(p); };
   injecter(ctx, {

@@ -5577,6 +5577,28 @@ function sfnFormater(input) {
   if (Number.isFinite(n)) input.value = sfnFormaterNombre(n);
 }
 
+/* CE QUE STONEFOLIO SAIT DÉJÀ SE REPREND, ET SE DIT (THO-197, lot 2, v=135) — source unique.
+   Un champ vide, ou qui porte encore une valeur reprise (`data-propose`), reçoit celle qu'une autre
+   fiche connaît ; son origine se lit dessous, dans `#<id>-dit`. Une frappe la fait sienne : la
+   mention s'en va, et plus rien ne la remplace. Rend vrai si une valeur a été reprise. */
+function sfReprendre(id, valeur, origine) {
+  const el = document.getElementById(id), dit = document.getElementById(id + '-dit');
+  if (!el || (el.value.trim() !== '' && el.dataset.propose !== '1')) return false;
+  const texte = typeof valeur === 'number' ? sfnFormaterNombre(valeur) : String(valeur || '').trim();
+  el.value = texte;
+  if (texte) el.dataset.propose = '1'; else delete el.dataset.propose;
+  if (dit) { dit.hidden = !texte; dit.textContent = texte ? origine : ''; }
+  return !!texte;
+}
+function sfFaireSienne(el) {
+  if (!el?.dataset?.propose) return;
+  delete el.dataset.propose;
+  const dit = document.getElementById(el.id + '-dit');
+  if (dit) dit.hidden = true;
+}
+// Avant les écouteurs des pages, qui lisent le champ : d'où la capture.
+document.addEventListener('input', e => sfFaireSienne(e.target), true);
+
 /* ─── ARRIVÉE DEPUIS LE FAVORI « ENVOYER À STONEFOLIO » (THO-7, v=110) ─────
    Le lecteur du portail (envoyer-a-stonefolio.js, SOURCE UNIQUE, servi par le
    site) copie le texte de l'annonce dans le presse-papier et ouvre
@@ -5740,6 +5762,9 @@ function sfnChamp(c, bien) {
     saisie = `<input class="sf-input" id="${c.id}" type="date" min="2006-01-01" max="${sfAujourdhuiIso()}" value="${esc(val || '')}" onblur="sfnDpeDateQuitter(this)" ${decrit}>`;
   } else if (def.type === 'etage') {
     saisie = `<input class="sf-input" id="${c.id}" type="text" autocomplete="off" placeholder="ex. 2, ou RDC" value="${val === 0 ? 'RDC' : esc(val ?? '')}" ${decrit}>`;
+  } else if (c.k === 'intermediaire') {
+    saisie = `<input class="sf-input" id="${c.id}" type="text" autocomplete="off" placeholder="${esc(SFN_TEXTE.intermediaire.ph)}" value="${esc(val || '')}"
+      onfocus="sfInterProposer(this)" oninput="sfnInterChoisi(this)" ${decrit}>`;
   } else if (def.type === 'notes') {
     saisie = `<textarea class="sf-input" id="${c.id}" rows="5" ${decrit}
       placeholder="Points d'attention, observations, négociation prévue…">${esc(val || '')}</textarea>`;
@@ -5785,6 +5810,7 @@ function sfnChamp(c, bien) {
       <span class="sf-tete"><label class="sf-label" for="${c.id}">${lab}${requis ? '<span class="sf-label__req" aria-hidden="true">*</span>' : ''}${lu}</label>${sfAide(aide, def.lab || c.k, c.id + '-aide')}</span>
       ${saisie}
       ${c.annuel || c.k === 'frais_notaire' ? `<p class="sf-hint sfn-mois" id="${c.id}-mois"></p>` : ''}
+      ${c.k === 'telephone' || c.k === 'mail' ? `<em class="sf-source" id="${c.id}-dit" hidden></em>` : ''}
       <p class="sf-hint sf-hint--error" id="${errId}" hidden></p>
       ${c.k === 'code_postal' ? '<div class="sfn-geo" id="f-cp-geo" aria-live="polite"></div>' : ''}
       ${c.k === 'mensualite_credit' ? '<div class="sfn-estim" id="f-mensualite-estim" aria-live="polite" hidden></div>' : ''}
@@ -7275,6 +7301,10 @@ async function inlineSaveBienField(span, newValue) {
   if(['prix_affiche', 'prix_achat'].includes(field) && sfPrix({ ...avant, ...patch }) && sfNotaireAuto(avant)) {
     patch.frais_notaire = sfNotaireCalcule(sfPrix({ ...avant, ...patch }));
   }
+  // Un intermédiaire connu apporte le téléphone et le mail que la fiche n'a pas (v=135).
+  const connu = field === 'intermediaire' ? sfInterConnus.get(newValue) : null;
+  if(connu?.telephone && !avant.telephone) patch.telephone = connu.telephone;
+  if(connu?.email && !avant.mail) patch.mail = connu.email;
 
   try {
     const { error } = await db.from('biens').update(patch).eq('id', id).eq('user_id', currentUser.id);
@@ -7290,7 +7320,7 @@ async function inlineSaveBienField(span, newValue) {
     // Un montant change : les chiffres clés, les totaux et les parts de la fiche suivent.
     if(['prix_affiche','prix_achat','date_achat','frais_notaire','travaux','frais_agence','creation_sci','mensualite_credit','loyer_en_etat','charges_locataire_etat','charge_copro','assurance_logement','taxe_fonciere',
         // … et ce qui se dit autrement qu'il ne se saisit, ou décide de la règle de location (v=120).
-        'etage','code_postal','type_bien'].includes(field)) {
+        'etage','code_postal','type_bien'].includes(field) || (connu && ('telephone' in patch || 'mail' in patch))) {
       bdRefresh();
     }
     /* Le statut s'edite desormais aussi depuis la vue Tableau. Or la liste, ses
@@ -7345,6 +7375,7 @@ function inlineEditField(span) {
     inputEl.className = 'inline-edit-input';
     inputEl.type = (type === 'number' || type === 'date') ? type : (type === 'tel') ? 'tel' : (type === 'email') ? 'email' : 'text';
     inputEl.value = currentValue;
+    if(span.dataset.field === 'intermediaire') { inputEl.autocomplete = 'off'; inputEl.onfocus = () => sfInterProposer(inputEl); }
   }
 
   span.innerHTML = '';
@@ -9208,9 +9239,10 @@ async function openDossierModal(bienId){
       </div>
       <div class="sci-form-group">
         <label class="sci-form-label">SCI emprunteuse</label>
-        <select class="sci-form-input" id="bkdoc-sci">${sciOpts}</select>
+        <select class="sci-form-input" id="bkdoc-sci" onchange="bkdocMajEmprunteur()">${sciOpts}</select>
         ${bkdocCtx.scis.length === 0 ? '<div style="font-size:11px;color:var(--c-muted);margin-top:3px">Aucune SCI enregistrée — le dossier sera établi à votre nom.</div>' : ''}
       </div>
+      ${sfEmprunteurDispo() ? bkdocEmprunteurHtml(sfEmprunteur(bkdocCtx.scis)) : ''}
       <div class="sci-form-group">
         <label class="sci-form-label">Simulation de crédit à joindre</label>
         <select class="sci-form-input" id="bkdoc-sim">${simOpts}</select>
@@ -9222,6 +9254,7 @@ async function openDossierModal(bienId){
       </div>
       <div class="bkdoc-progress" id="bkdoc-progress"></div>`;
 
+    bkdocMajEmprunteur();
     // Miniatures : résolution asynchrone des URLs signées (sans bloquer l'ouverture)
     // v=103 : toutes les miniatures en une requête.
     const bkImgs = [...document.querySelectorAll('#bkdoc-photo-grid img[data-bkpath]')];
@@ -9401,12 +9434,15 @@ function bkdocBuildPages(d){
     const teCls = te <= SF_ENDETTEMENT_MAX ? 'ok' : 'bad';
     const teNote = te <= SF_ENDETTEMENT_MAX ? `Dans la limite de ${SF_ENDETTEMENT_MAX} % retenue par les banques` : `Au-dessus de la limite de ${SF_ENDETTEMENT_MAX} %`;
     const mensDoc = c.calculable ? c.mens : num(s.mensualite_calculee);
+    const partage = sfSimApport(s.montant_emprunte, b);   // le plan s'équilibre : coût = apport + emprunt
     pages.push(`<div class="page" style="${vars}">${hdr}
       <div class="ibody">
         <div class="sec-kicker">FINANCEMENT</div>
         <h2 class="sec-title">Plan de financement</h2>
         <p class="blead">Simulation : ${esc(s.nom_simulation || '—')}${s.date_document ? ' — ' + bkdocDateFR(s.date_document) : ''}</p>
         <div class="fin-grid">
+          ${partage?.apport > 0 ? `<div class="fin-card"><div class="fin-l">Coût de l’opération</div><div class="fin-v">${bkdocEUR(partage.cout)}</div></div>
+          <div class="fin-card"><div class="fin-l">Apport · ${sfPctNum(partage.apport / partage.cout * 100, 0)} du coût</div><div class="fin-v">${bkdocEUR(partage.apport)}</div></div>` : ''}
           <div class="fin-card"><div class="fin-l">Montant emprunté</div><div class="fin-v">${bkdocEUR(num(s.montant_emprunte))}</div></div>
           <div class="fin-card"><div class="fin-l">Taux d'intérêt</div><div class="fin-v">${num(s.taux_interet).toFixed(2).replace('.', ',')} %</div></div>
           <div class="fin-card"><div class="fin-l">Durée</div><div class="fin-v">${fmt(num(s.duree_ans))} ans</div></div>
@@ -9422,27 +9458,8 @@ function bkdocBuildPages(d){
   if(d.sci){
     const s = d.sci;
     const assocs = Array.isArray(s.associes) ? s.associes : [];
-    const cards = assocs.map(a => {
-      const facts = [
-        a.profession ? `<div class="af"><span class="af-l">Profession</span><span class="af-v">${esc(a.profession)}</span></div>` : '',
-        a.employeur ? `<div class="af"><span class="af-l">Employeur / Entreprise</span><span class="af-v">${esc(a.employeur)}</span></div>` : '',
-        a.type_contrat ? `<div class="af"><span class="af-l">Type de contrat</span><span class="af-v">${esc(a.type_contrat)}</span></div>` : '',
-        (a.revenus_mensuels != null && a.revenus_mensuels !== '') ? `<div class="af"><span class="af-l">Revenus mensuels nets</span><span class="af-v">${bkdocEUR(num(a.revenus_mensuels))}</span></div>` : ''
-      ].filter(Boolean).join('');
-      const contact = [
-        a.telephone ? `<span class="lbl">Tél.</span>${esc(a.telephone)}` : '',
-        a.email ? `<span class="lbl" style="margin-left:14px">Email</span>${esc(a.email)}` : ''
-      ].filter(Boolean).join('');
-      return `<div class="bassoc">
-        <div class="bassoc-avatar">${bkdocInitials(a.prenom, a.nom)}</div>
-        <div class="bassoc-body">
-          <div class="bassoc-name">${esc(((a.prenom || '') + ' ' + (a.nom || '')).trim() || 'Associé')}</div>
-          <div class="bassoc-role">Associé${a.parts_pct ? ' · ' + a.parts_pct + ' % des parts' : ''}</div>
-          ${contact ? `<div class="bassoc-contact">${contact}</div>` : ''}
-          ${facts ? `<div class="assoc-facts">${facts}</div>` : ''}
-        </div>
-      </div>`;
-    }).join('');
+    const cards = assocs.map(a => bkdocPersonne(a, 'Associé' + (a.parts_pct ? ` · ${a.parts_pct} % des parts` : ''), 'Associé',
+      a.revenus_mensuels != null && a.revenus_mensuels !== '' ? ['Revenus mensuels nets', bkdocEUR(num(a.revenus_mensuels))] : null)).join('');
     pages.push(`<div class="page" style="${vars}">${hdr}
       <div class="ibody">
         <div class="sec-kicker">L'EMPRUNTEUR</div>
@@ -9459,7 +9476,91 @@ function bkdocBuildPages(d){
     </div>`);
   }
 
+  /* ── Page 6 en nom propre : l'emprunteur (THO-197, v=135). Le dossier d'une SCI présentait ses associés,
+     celui d'un particulier ne disait rien de lui. Ce qui n'est pas dit n'y figure pas, et sans rien à dire
+     la page n'existe pas. Les revenus sont ceux de la simulation, tous emprunteurs confondus. */
+  if(!d.sci){
+    const revenus = num(d.sim?.revenus_mensuels), e = d.emprunteur || {};
+    if(revenus > 0 || e.profession || e.employeur || e.type_contrat){
+      const p = sfProfilNom(d.profil);
+      pages.push(`<div class="page" style="${vars}">${hdr}
+      <div class="ibody">
+        <div class="sec-kicker">L'EMPRUNTEUR</div>
+        <h2 class="sec-title">Présentation de l’emprunteur</h2>
+        <p class="blead">Le présent dossier est porté en nom propre par l’emprunteur désigné ci-dessous.</p>
+        ${bkdocPersonne({ ...e, prenom: p.prenom, nom: p.nom || (p.prenom ? '' : propName), telephone: propTel, email: propMail }, 'Emprunteur en nom propre', propName,
+          revenus > 0 ? ['Revenus mensuels pris en compte', bkdocEUR(revenus)] : null)}
+      </div>${foot}
+    </div>`);
+    }
+  }
+
   return pages.join('');
+}
+
+// Une personne du dossier, associé d'une SCI ou emprunteur en nom propre : la même carte.
+function bkdocPersonne(p, role, sansNom, revenus){
+  const facts = [['Profession', p.profession], ['Employeur / Entreprise', p.employeur], ['Type de contrat', p.type_contrat]]
+    .filter(([, v]) => v).map(([l, v]) => [l, esc(v)]).concat(revenus ? [revenus] : [])
+    .map(([l, v]) => `<div class="af"><span class="af-l">${l}</span><span class="af-v">${v}</span></div>`).join('');
+  const contact = [
+    p.telephone ? `<span class="lbl">Tél.</span>${esc(p.telephone)}` : '',
+    p.email ? `<span class="lbl" style="margin-left:14px">Email</span>${esc(p.email)}` : ''
+  ].filter(Boolean).join('');
+  return `<div class="bassoc">
+        <div class="bassoc-avatar">${esc(bkdocInitials(p.prenom, p.nom))}</div>
+        <div class="bassoc-body">
+          <div class="bassoc-name">${esc(((p.prenom || '') + ' ' + (p.nom || '')).trim() || sansNom)}</div>
+          <div class="bassoc-role">${esc(role)}</div>
+          ${contact ? `<div class="bassoc-contact">${contact}</div>` : ''}
+          ${facts ? `<div class="assoc-facts">${facts}</div>` : ''}
+        </div>
+      </div>`;
+}
+
+/* LA SITUATION DE L'EMPRUNTEUR EN NOM PROPRE (THO-197, v=135) : profession, employeur, contrat, les mêmes
+   que pour un associé. Elle se demande là où elle sert, dans la fenêtre du dossier, et se garde dans les
+   préférences du compte, que lui seul peut lire (MIGRATION-EMPRUNTEUR.sql). Sans la colonne, rien ne se
+   demande : la page présente ce qu'on sait déjà. */
+const SF_CONTRATS = ['CDI', 'CDD', 'Indépendant / Libéral', 'Fonctionnaire', "Chef d'entreprise", 'Retraité', 'Autre'];
+const SF_SITUATION = ['profession', 'employeur', 'type_contrat'];
+const sfEmprunteurDispo = () => !!userPrefs && 'emprunteur' in userPrefs;
+// Celle qu'on a gardée ; sinon celle qu'une SCI connaît déjà de la même personne.
+function sfEmprunteur(scis = allSCI) {
+  if (userPrefs?.emprunteur) return userPrefs.emprunteur;
+  const p = sfProfilNom(), mail = String(currentProfile?.email || currentUser?.email || '').toLowerCase();
+  const moi = scis.flatMap(s => Array.isArray(s.associes) ? s.associes : []).find(a => (mail && String(a.email || '').toLowerCase() === mail)
+    || (p.nom && tiNormTexte(`${a.prenom || ''} ${a.nom || ''}`) === tiNormTexte(p.complet)));
+  return moi ? Object.fromEntries(SF_SITUATION.map(k => [k, moi[k] || ''])) : {};
+}
+function bkdocEmprunteurHtml(e) {
+  const champ = (id, lab, saisie) => `<div><label class="sci-form-label" for="${id}">${lab}</label>${saisie}</div>`;
+  return `<div class="sci-form-group" id="bkdoc-emprunteur" hidden>
+        <p class="assoc-sub">Votre situation${sfAide('Elle remplit la page qui vous présente à la banque. Facultative : ce qui reste vide n’y figure pas. Elle est gardée pour vos prochains dossiers.', 'votre situation')}</p>
+        <div class="assoc-grid">
+          ${champ('bkdoc-profession', 'Profession', `<input class="sci-form-input" id="bkdoc-profession" maxlength="120" value="${esc(e.profession || '')}" placeholder="Ex : Ingénieur logiciel">`)}
+          ${champ('bkdoc-employeur', 'Employeur / Entreprise', `<input class="sci-form-input" id="bkdoc-employeur" maxlength="120" value="${esc(e.employeur || '')}" placeholder="Ex : TechCorp SAS">`)}
+          ${champ('bkdoc-type_contrat', 'Type de contrat', `<select class="sci-form-input" id="bkdoc-type_contrat"><option value="">—</option>${SF_CONTRATS.map(t => `<option value="${esc(t)}"${e.type_contrat === t ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`)}
+        </div>
+      </div>`;
+}
+// Une SCI emprunte : ce sont ses associés qu'on présente, pas vous.
+function bkdocMajEmprunteur() {
+  const bloc = document.getElementById('bkdoc-emprunteur');
+  if (bloc) bloc.hidden = !!document.getElementById('bkdoc-sci').value;
+}
+function bkdocLireEmprunteur() {
+  const bloc = document.getElementById('bkdoc-emprunteur');
+  if (!bloc || bloc.hidden) return null;
+  return Object.fromEntries(SF_SITUATION.map(k => [k, document.getElementById('bkdoc-' + k).value.trim()]));
+}
+// Gardée si elle a changé. Un échec ne retient pas le dossier, il se dit.
+async function sfEmprunteurGarder(e) {
+  const avant = userPrefs?.emprunteur || {};
+  if (!e || !sfEmprunteurDispo() || SF_SITUATION.every(k => (avant[k] || '') === e[k])) return;
+  const { data, error } = await db.from('user_preferences').update({ emprunteur: e }).eq('user_id', currentUser.id).select('user_id');
+  if (error || !data?.length) { showNotif('Votre situation n’a pas pu être gardée pour la prochaine fois.', true); return; }
+  userPrefs.emprunteur = e;
 }
 
 // Attend le chargement de toutes les images d'un conteneur (résolu même en cas d'erreur individuelle)
@@ -9489,6 +9590,8 @@ async function bkdocGenerate(){
     const sci = sciId ? bkdocCtx.scis.find(s => s.id === sciId) : null;
     const simId = document.getElementById('bkdoc-sim').value;
     const sim = simId ? bkdocCtx.sims.find(s => s.id === simId) : null;
+    const emprunteur = bkdocLireEmprunteur();
+    await sfEmprunteurGarder(emprunteur);
 
     bkdocProgress('Préparation des photos…');
     const chosen = bkdocCtx.photoPaths.length > 5
@@ -9504,7 +9607,7 @@ async function bkdocGenerate(){
     root = document.createElement('div');
     root.id = 'bkdoc-root';
     root.innerHTML = bkdocBuildPages({
-      bien: b, profil: currentProfile, sci, preset, sim,
+      bien: b, profil: currentProfile, sci, preset, sim, emprunteur,
       photoUrls,
       extraPhotos: bkdocCtx.photoPaths.length > 5,
       coverData,
@@ -10356,6 +10459,21 @@ function sfLoyerDuBail(b) {
   const loyer = l && l.type_bail !== 'Saisonnier' ? sfLoyerBail(l) : 0;
   if (!(loyer > 0)) return null;
   return { loyer, charges: parseFloat(l.charges_bail) || 0, meuble: ['Meublé', 'Bail mobilité'].includes(l.type_bail) };
+}
+/* CE QU'UN NOUVEAU BAIL REPREND (THO-197, v=135) : le dernier bail de ce logement, sinon le loyer
+   estimé de la fiche, ou celui du meublé quand le bail l'est et qu'on l'a chiffré (« Après impôt »).
+   Son origine se dit. null pour un immeuble (sa fiche porte tous ses logements) et quand on ne sait
+   rien. `sauf` : le locataire dont on remplit la fiche. */
+function sfLoyerAttendu(b, sauf = null, typeBail = '') {
+  if (!b || b.type_bien === 'Immeuble') return null;
+  const baux = allLocataires.filter(l => l.bien_id === b.id && l.id !== sauf && l.type_bail !== 'Saisonnier'
+    && l.statut !== 'Candidat' && sfLoyerBail(l) > 0);
+  const fin = l => sfEstOccupant(l) ? '9999' : String(l.date_sortie || l.date_entree || '');
+  const l = baux.sort((x, y) => fin(x) < fin(y) ? 1 : -1)[0];
+  if (l) return { loyer: sfLoyerBail(l), charges: parseFloat(l.charges_bail) || 0, origine: sfEstOccupant(l) ? 'Comme le bail en cours' : 'Comme le bail précédent' };
+  const meuble = typeBail === 'Meublé' || typeBail === 'Bail mobilité' ? parseFloat(b.fiscalite?.loyer_meuble) || 0 : 0;
+  const loyer = meuble || parseFloat(b.loyer_en_etat) || 0;
+  return loyer > 0 ? { loyer, charges: parseFloat(b.charges_locataire_etat) || 0, origine: meuble ? 'Le loyer meublé de la fiche du bien' : 'D’après la fiche du bien' } : null;
 }
 // Le DERNIER loyer convenu, même s'il ne vaut que le mois prochain : pour l'écrire, jamais
 // pour dire ce qu'un mois doit.
@@ -12661,7 +12779,7 @@ async function mfOpenChargeModal(preset) {
       <div class="mfs-charge-modal-grid">
         <div class="form-group" style="grid-column:1/-1">
           <label class="form-label">Bien associé *</label>
-          <select class="form-select" id="charge-bien" required>
+          <select class="form-select" id="charge-bien" required onchange="mfChargeMaj()">
             <option value="">— Sélectionnez —</option>
             ${biens.map(b => `<option value="${b.id}" ${(initial.bien_id===b.id)?'selected':''}>${esc(b.titre||'')} — ${esc(b.ville||'')}</option>`).join('')}
           </select>
@@ -12687,18 +12805,19 @@ async function mfOpenChargeModal(preset) {
 
         <div class="form-group">
           <label class="form-label">Montant (€) *</label>
-          <input type="text" inputmode="decimal" autocomplete="off" class="form-input sf-montant" id="charge-montant" value="${esc(sfValeurChamp(initial.montant || ''))}" required oninput="mfChargeMaj()">
+          <input type="text" inputmode="decimal" autocomplete="off" class="form-input sf-montant" id="charge-montant" value="${esc(sfValeurChamp(initial.montant || ''))}" required oninput="mfChargeMaj()" aria-describedby="charge-fiche">
         </div>
 
         <div class="form-group" id="charge-bloc-frequence">
           <label class="form-label" for="charge-frequence">Fréquence</label>
-          <select class="form-select" id="charge-frequence" onchange="mfChargeMaj()">
+          <select class="form-select" id="charge-frequence" onchange="mfChargeEdition.rythmeChoisi=true;mfChargeMaj()">
             <option value="Ponctuelle"    ${(initial.frequence==='Ponctuelle'||!initial.frequence)?'selected':''}>Ponctuelle</option>
             <option value="Mensuelle"     ${initial.frequence==='Mensuelle'?'selected':''}>Mensuelle</option>
             <option value="Trimestrielle" ${initial.frequence==='Trimestrielle'?'selected':''}>Trimestrielle</option>
             <option value="Annuelle"      ${initial.frequence==='Annuelle'?'selected':''}>Annuelle</option>
           </select>
         </div>
+        <div class="sfn-estim" id="charge-fiche" hidden></div>
 
         ${fin ? `
         <div class="form-group mfs-rythme" id="charge-bloc-rythme" hidden>
@@ -12765,6 +12884,46 @@ async function mfOpenChargeModal(preset) {
   setTimeout(() => mfUpdateCerfaInfo(), 50);
 }
 
+/* CE QUE LA FICHE DU BIEN SAIT DÉJÀ D'UNE CHARGE (THO-197, v=135). Copropriété, taxe foncière et
+   assurance y sont, comptées par mois ; elles se redemandaient ici. Le montant se PROPOSE, à la
+   fréquence d'usage ou à celle qu'on a choisie : il ne se pose jamais seul, une charge réelle entre
+   dans la déclaration. Pour une charge neuve, tant que son montant est vide. */
+const MF_CHARGE_FICHE = { 'Copropriété': ['charge_copro', 'Trimestrielle'], 'Taxe foncière': ['taxe_fonciere', 'Annuelle'], 'Assurance PNO': ['assurance_logement', 'Mensuelle'] };
+const MF_FREQUENCES = { Mensuelle: { mois: 1, par: 'mois' }, Trimestrielle: { mois: 3, par: 'trimestre' }, Annuelle: { mois: 12, par: 'an' } };
+function sfChargeDeLaFiche(bien, categorie, frequence = null) {
+  const [champ, usage] = MF_CHARGE_FICHE[categorie] || [], parMois = parseFloat(bien?.[champ]) || 0;
+  // Elle revient déjà toute seule sur ce bien : la proposer encore la compterait deux fois.
+  if (!(parMois > 0) || allChargesSaisies.some(c => c.bien_id === bien.id && c.categorie === categorie && sfChargePas(c) && !c.date_fin)) return null;
+  const rythme = MF_FREQUENCES[frequence] ? frequence : usage;
+  return { montant: Math.round(parMois * MF_FREQUENCES[rythme].mois * 100) / 100, frequence: rythme, par: MF_FREQUENCES[rythme].par };
+}
+function mfChargeProposee() {
+  const v = id => document.getElementById(id)?.value || '';
+  if (!mfChargeEdition || mfChargeEdition.ligne || mfChargeEdition.renouvelle || v('charge-montant').trim()) return null;
+  return sfChargeDeLaFiche(allBiens.find(b => b.id === v('charge-bien')), v('charge-categorie'), mfChargeEdition.rythmeChoisi ? v('charge-frequence') : null);
+}
+function mfChargeFiche() {
+  const bloc = document.getElementById('charge-fiche'), p = mfChargeProposee();
+  if (!bloc) return;
+  bloc.hidden = !p;
+  bloc.innerHTML = p ? `<span class="sfn-estim__t">La fiche du bien compte <b>${esc(sfEurJuste(p.montant))}</b> par ${p.par}.</span>
+    <button type="button" class="sf-btn sf-btn--secondary sf-btn--sm" onclick="mfChargeReprendre()">Reprendre ce montant</button>` : '';
+}
+// Le montant et sa fréquence vont ensemble : 2 016 € « ponctuels » ne reviendraient pas l'an prochain.
+function mfChargeReprendre() {
+  const p = mfChargeProposee(), el = id => document.getElementById(id);
+  if (!p) return;
+  if (!mfChargeEdition.rythmeChoisi) {
+    el('charge-frequence').value = p.frequence;
+    el('charge-frequence').dispatchEvent(new Event('change'));   // la liste habillée relit son libellé
+    mfChargeEdition.rythmeChoisi = false;
+    if (p.frequence === 'Annuelle') el('charge-lissable').checked = true;
+  }
+  el('charge-montant').value = sfnFormaterNombre(p.montant);
+  mfChargeMaj();
+  el('charge-montant').focus();
+}
+
 // Le prochain paiement d'une charge qui se répète, après aujourd'hui.
 function sfChargeProchain(c) {
   const pas = sfChargePas(c), debut = pas ? sfPretLitDate(String(c.date_charge).slice(0, 10)) : null;
@@ -12776,6 +12935,7 @@ function sfChargeProchain(c) {
 // Ce que la fenêtre montre suit la saisie, sans jamais redessiner un champ.
 function mfChargeMaj() {
   const el = id => document.getElementById(id);
+  mfChargeFiche();
   if (!el('charge-bloc-rythme')) return;   // la base ne sait pas arrêter une charge : comme avant
   const freq = el('charge-frequence').value, interets = mfChargeInterets({ categorie: el('charge-categorie').value });
   const revient = !interets && ['Mensuelle', 'Trimestrielle'].includes(freq), annuelle = !interets && freq === 'Annuelle';
@@ -17277,6 +17437,68 @@ function locRevisionLire() {
    aucun loyer créé, sans un mot, alors que l'achat venait d'annoncer que cela suffit.
    Il devient « Actif » à l'écran, et l'écran le dit. Un statut choisi ne bouge plus ;
    un bien déjà occupé non plus : ce peut être le prochain locataire. */
+/* LE DÉPÔT DE GARANTIE, PLAFONNÉ PAR LA LOI, en mois de loyer hors charges (THO-197, v=135). Relu le
+   26/12/2026 dans la loi du 6 juillet 1989 (base LEGI : art. 22, 25-6, et 25-17, « Aucun dépôt de garantie
+   ne peut être exigé par le bailleur »), puis chez service-public (F31269, F34759) et à l'ANIL. Un
+   saisonnier n'a pas de plafond : rien n'est dit. */
+const SF_DEPOT = { 'Vide': { mois: 1, dit: 'un mois', article: '22' }, 'Meublé': { mois: 2, dit: 'deux mois', article: '25-6' },
+  'Bail mobilité': { mois: 0, article: '25-17' } };
+// null : pas de règle, ou pas encore de loyer pour la chiffrer.
+function sfDepotMax(typeBail, loyer) {
+  const r = SF_DEPOT[typeBail];
+  return !r || (r.mois && !(loyer > 0)) ? null : { ...r, montant: Math.round(r.mois * (loyer || 0) * 100) / 100 };
+}
+
+/* LE BAIL REPREND CE QU'ON SAIT DU LOGEMENT (THO-197, v=135) : le loyer et les charges, et ce que la
+   loi permet en dépôt. À l'ouverture pour un nouveau locataire, et dès qu'on choisit le bien.
+   ⚠️ Jamais à l'ouverture d'une fiche existante : l'enregistrer pour corriger un téléphone y
+   écrirait un loyer que personne n'a dit. */
+function locReprendre() {
+  const v = id => document.getElementById(id).value;
+  const r = sfLoyerAttendu(allBiens.find(b => b.id === v('loc-bien')), editingLocataireId, v('loc-type-bail'));
+  sfReprendre('loc-loyer', r?.loyer || 0, r?.origine);
+  sfReprendre('loc-charges', r?.charges || 0, r?.origine);
+  locDepotMaj();
+}
+// Ce que la loi permet en dépôt : proposé tant que le champ est vide, rappelé quand on le dépasse
+// sur un nouveau bail. (Un bail en cours garde le sien, même si le loyer a baissé depuis.)
+function locDepotMaj() {
+  const v = id => document.getElementById(id)?.value || '', bloc = document.getElementById('loc-depot-max');
+  if (!bloc) return;
+  const max = sfDepotMax(v('loc-type-bail'), sfLireNombre(v('loc-loyer'))), depot = sfLireNombre(v('loc-depot'));
+  const trop = !!max && depot > max.montant && !editingLocataireId;
+  bloc.hidden = !max || (depot !== null && !trop);
+  if (bloc.hidden) return;
+  bloc.innerHTML = `<span class="sfn-estim__t">${trop ? sfAccIcon('alerte', 14) + ' ' : ''}${!max.mois ? 'Un bail mobilité interdit tout dépôt de garantie.'
+      : trop ? `La loi permet au plus ${max.dit} de loyer hors charges : <b>${esc(sfEurJuste(max.montant))}</b>.`
+      : `Au plus ${max.dit} de loyer hors charges : <b>${esc(sfEurJuste(max.montant))}</b>.`}</span>
+    ${max.mois ? '<button type="button" class="sf-btn sf-btn--secondary sf-btn--sm" onclick="locDepotPrendre()">Mettre ce montant</button>' : ''}
+    ${sfReviserSource({ lab: `loi du 6 juillet 1989, article ${max.article}`, url: SF_DPE.sources.location.url },
+      { lab: 'service-public.gouv.fr', url: `https://www.service-public.gouv.fr/particuliers/vosdroits/${max.mois ? 'F31269' : 'F34759'}` })}`;
+}
+function locDepotPrendre() {
+  const v = id => document.getElementById(id).value, max = sfDepotMax(v('loc-type-bail'), sfLireNombre(v('loc-loyer')));
+  if (max?.mois) sfnPoser('loc-depot', sfnFormaterNombre(max.montant));
+  document.getElementById('loc-depot').focus();
+}
+
+/* LE DOSSIER DU CANDIDAT (THO-197, v=135 ; Thomas : « facultatives et repliées »). Sept informations
+   qu'aucun calcul ne lit : elles attendent derrière une ligne, qui dit ce qu'elle garde. */
+const LOC_DOSSIER = ['loc-naissance', 'loc-profession', 'loc-employeur', 'loc-revenus', 'loc-garant-nom', 'loc-garant-lien', 'loc-garant-revenus'];
+function locDossierResume() {
+  const v = id => document.getElementById(id)?.value.trim() || '', dit = document.getElementById('loc-dossier-dit');
+  if (!dit) return;
+  const revenus = sfLireNombre(v('loc-revenus'));
+  dit.textContent = [v('loc-profession'), revenus > 0 ? sfEur(revenus) + ' par mois' : '', v('loc-garant-nom') || v('loc-garant-lien') ? 'garant : ' + (v('loc-garant-nom') || v('loc-garant-lien')) : '']
+    .filter(Boolean).join(' · ') || (LOC_DOSSIER.some(v) ? 'Renseigné en partie' : 'Facultatif');
+}
+// Un champ refusé dans une section fermée ne se voit pas : on l'ouvre, puis on y va.
+function locMontrer(id) {
+  const el = document.getElementById(id);
+  el?.closest?.('details')?.setAttribute('open', '');
+  el?.focus();
+}
+
 let locStatutChoisi = false;
 function locStatutSuivre() {
   if (locStatutChoisi) return;
@@ -17325,44 +17547,17 @@ function openLocataireModal(id, presetBienId) {
       <div class="sf-field"><label class="sf-label">Téléphone</label>
         <input class="sf-input" id="loc-tel" value="${esc(l?.telephone||'')}" placeholder="06 xx xx xx xx"></div>
     </div>
-    <div class="sf-field"><label class="sf-label">Date de naissance</label>
-      <input class="sf-input" id="loc-naissance" type="date" value="${esc(l?.date_naissance||'')}"></div>
-
-    <!-- Profession & revenus -->
-    <div class="locf-sect">${sfAccIcon('mallette',15)} Profession & revenus</div>
-    <div class="locf-grid">
-      <div class="sf-field"><label class="sf-label">Profession</label>
-        <input class="sf-input" id="loc-profession" value="${esc(l?.profession||'')}" placeholder="Ingénieur"></div>
-      <div class="sf-field"><label class="sf-label">Employeur</label>
-        <input class="sf-input" id="loc-employeur" value="${esc(l?.employeur||'')}" placeholder="Entreprise XYZ"></div>
-    </div>
-    <div class="sf-field"><label class="sf-label">Revenus nets mensuels (€)</label>
-      <input class="sf-input sf-montant" id="loc-revenus" type="text" inputmode="decimal" autocomplete="off" value="${esc(sfValeurChamp(l?.revenus_mensuels||''))}" placeholder="2 500"></div>
-
-    <!-- Garant -->
-    <div class="locf-sect">${sfAccIcon('balance',15)} Garant / Caution</div>
-    <div class="locf-grid">
-      <div class="sf-field"><label class="sf-label">Nom du garant</label>
-        <input class="sf-input" id="loc-garant-nom" value="${esc(l?.garant_nom||'')}" placeholder="Marie Dupont"></div>
-      <div class="sf-field"><label class="sf-label">Lien</label>
-        <select class="sf-input" id="loc-garant-lien">
-          <option value="">— Préciser —</option>
-          ${['Parent','Conjoint','Employeur','Garantie Visale','Caution bancaire','Autre'].map(x=>`<option value="${x}" ${l?.garant_lien===x?'selected':''}>${x}</option>`).join('')}
-        </select></div>
-    </div>
-    <div class="sf-field"><label class="sf-label">Revenus du garant (€/mois)</label>
-      <input class="sf-input sf-montant" id="loc-garant-revenus" type="text" inputmode="decimal" autocomplete="off" value="${esc(sfValeurChamp(l?.garant_revenus||''))}" placeholder="3 000"></div>
 
     <!-- Bail -->
     <div class="locf-sect">${sfAccIcon('maison',15)} Bail</div>
     <div class="sf-field"><label class="sf-label">Bien rattaché ${biensAchetes.length===0?'<span style="font-size:11px;color:var(--c-muted)">(aucun bien acheté pour l\'instant)</span>':''}</label>
-      <select class="sf-input" id="loc-bien" onchange="locStatutSuivre()">
+      <select class="sf-input" id="loc-bien" onchange="locStatutSuivre();locReprendre()">
         <option value="">— Aucun bien rattaché —</option>
         ${biensAchetes.map(b => `<option value="${b.id}" ${(l?.bien_id||presetBienId)===b.id?'selected':''}>${esc(b.titre)} — ${esc(b.ville||'')}</option>`).join('')}
       </select></div>
     <div class="locf-grid">
       <div class="sf-field"><label class="sf-label">Type de bail</label>
-        <select class="sf-input" id="loc-type-bail" onchange="locRevisionMontrer()">
+        <select class="sf-input" id="loc-type-bail" onchange="locRevisionMontrer();${id ? 'locDepotMaj()' : 'locReprendre()'}">
           <option value="">— Préciser —</option>
           ${TYPES_BAIL.map(t=>`<option value="${t}" ${l?.type_bail===t?'selected':''}>${t}</option>`).join('')}
         </select></div>
@@ -17384,13 +17579,16 @@ function openLocataireModal(id, presetBienId) {
         <input class="sf-input" id="loc-date-sortie" type="date" value="${esc(l?.date_sortie||'')}"></div>
     </div>
     <div class="locf-grid">
-      <div class="sf-field"><label class="sf-label">Loyer HC (€/mois)</label>
-        <input class="sf-input sf-montant" id="loc-loyer" type="text" inputmode="decimal" autocomplete="off" value="${esc(sfValeurChamp(l?.loyer_bail_hc||''))}" placeholder="850">${locLoyerDit(l)}</div>
-      <div class="sf-field"><label class="sf-label">Charges (€/mois)</label>
-        <input class="sf-input sf-montant" id="loc-charges" type="text" inputmode="decimal" autocomplete="off" value="${esc(sfValeurChamp(l?.charges_bail||''))}" placeholder="50"></div>
+      <div class="sf-field"><label class="sf-label" for="loc-loyer">Loyer HC (€/mois)</label>
+        <input class="sf-input sf-montant" id="loc-loyer" type="text" inputmode="decimal" autocomplete="off" aria-describedby="loc-loyer-dit" oninput="locDepotMaj()" value="${esc(sfValeurChamp(l?.loyer_bail_hc||''))}" placeholder="850">${locLoyerDit(l)}
+        <em class="sf-source" id="loc-loyer-dit" hidden></em></div>
+      <div class="sf-field"><label class="sf-label" for="loc-charges">Charges (€/mois)</label>
+        <input class="sf-input sf-montant" id="loc-charges" type="text" inputmode="decimal" autocomplete="off" aria-describedby="loc-charges-dit" value="${esc(sfValeurChamp(l?.charges_bail||''))}" placeholder="50">
+        <em class="sf-source" id="loc-charges-dit" hidden></em></div>
     </div>
-    <div class="sf-field"><label class="sf-label">Dépôt de garantie (€)</label>
-      <input class="sf-input sf-montant" id="loc-depot" type="text" inputmode="decimal" autocomplete="off" value="${esc(sfValeurChamp(l?.depot_garantie||''))}" placeholder="850"></div>
+    <div class="sf-field"><label class="sf-label" for="loc-depot">Dépôt de garantie (€)</label>
+      <input class="sf-input sf-montant" id="loc-depot" type="text" inputmode="decimal" autocomplete="off" aria-describedby="loc-depot-max" oninput="locDepotMaj()" value="${esc(sfValeurChamp(l?.depot_garantie||''))}" placeholder="850">
+      <div class="sfn-estim" id="loc-depot-max" hidden></div></div>
     ${locRevisionHtml(l)}
 
     <!-- Statut -->
@@ -17420,6 +17618,37 @@ function openLocataireModal(id, presetBienId) {
     </div>
     <p class="sf-hint" id="loc-statut-dit" role="status" hidden>« Actif » : le bien et la date d’entrée sont connus. Un candidat n’a pas de loyers.</p>
 
+    <!-- Dossier du candidat : facultatif, replié -->
+    <details class="locf-plus" id="loc-dossier" ontoggle="locDossierResume()">
+      ${/* Le flex est sur un <span> intérieur : Safari l'a longtemps ignoré sur <summary>. */''}
+      <summary class="locf-plus__s"><span class="locf-sect">${sfAccIcon('mallette',15)} <span class="locf-plus__t">Dossier du candidat</span>
+        <span class="locf-plus__dit" id="loc-dossier-dit"></span>
+        <span class="locf-plus__chev" aria-hidden="true">${sfAccIcon('chevron-bas',16)}</span></span></summary>
+      <div class="locf-grid">
+        <div class="sf-field"><label class="sf-label" for="loc-profession">Profession</label>
+          <input class="sf-input" id="loc-profession" value="${esc(l?.profession||'')}" placeholder="Ingénieur"></div>
+        <div class="sf-field"><label class="sf-label" for="loc-employeur">Employeur</label>
+          <input class="sf-input" id="loc-employeur" value="${esc(l?.employeur||'')}" placeholder="Entreprise XYZ"></div>
+      </div>
+      <div class="locf-grid">
+        <div class="sf-field"><label class="sf-label" for="loc-revenus">Revenus nets mensuels (€)</label>
+          <input class="sf-input sf-montant" id="loc-revenus" type="text" inputmode="decimal" autocomplete="off" value="${esc(sfValeurChamp(l?.revenus_mensuels||''))}" placeholder="2 500"></div>
+        <div class="sf-field"><label class="sf-label" for="loc-naissance">Date de naissance</label>
+          <input class="sf-input" id="loc-naissance" type="date" value="${esc(l?.date_naissance||'')}"></div>
+      </div>
+      <div class="locf-grid">
+        <div class="sf-field"><label class="sf-label" for="loc-garant-nom">Nom du garant</label>
+          <input class="sf-input" id="loc-garant-nom" value="${esc(l?.garant_nom||'')}" placeholder="Marie Dupont"></div>
+        <div class="sf-field"><label class="sf-label" for="loc-garant-lien">Lien avec le garant</label>
+          <select class="sf-input" id="loc-garant-lien">
+            <option value="">— Préciser —</option>
+            ${['Parent','Conjoint','Employeur','Garantie Visale','Caution bancaire','Autre'].map(x=>`<option value="${x}" ${l?.garant_lien===x?'selected':''}>${x}</option>`).join('')}
+          </select></div>
+      </div>
+      <div class="sf-field"><label class="sf-label" for="loc-garant-revenus">Revenus du garant (€/mois)</label>
+        <input class="sf-input sf-montant" id="loc-garant-revenus" type="text" inputmode="decimal" autocomplete="off" value="${esc(sfValeurChamp(l?.garant_revenus||''))}" placeholder="3 000"></div>
+    </details>
+
     <!-- Documents -->
     <div class="locf-sect">${sfAccIcon('trombone',15)} Documents</div>
     <div class="mf-doc-upload">
@@ -17439,6 +17668,8 @@ function openLocataireModal(id, presetBienId) {
 
   refreshLocDocsView();
   locRevisionMontrer();
+  if (id) locDepotMaj(); else locReprendre();
+  locDossierResume();
   document.getElementById('adm-modal-overlay').classList.add('open');
 }
 
@@ -17526,7 +17757,7 @@ async function saveLocataire() {
       ['garant_revenus', 'loc-garant-revenus', 'Revenus du garant']]) {
     if (Number.isNaN(data[cle])) {
       showNotif(`${nom} illisible : écrivez-le en chiffres, par exemple 1 250 ou 850,50`, true);
-      document.getElementById(champ)?.focus();
+      locMontrer(champ);
       return;
     }
   }
@@ -18021,6 +18252,71 @@ function admContactsDeSci(id) {
   return allContacts.filter(ct => ids.includes(ct.id));
 }
 const admContactRole = ct => (ct.role === 'Autre' && ct.role_detail) || ct.role || 'Contact';
+
+/* L'INTERMÉDIAIRE D'UN BIEN ET L'ANNUAIRE SE CONNAISSENT (THO-197, v=135). Le nom, le téléphone et le
+   mail d'une agence vivent sur la fiche du bien ; ils se retapaient dans l'annuaire, et inversement.
+   Rien n'est recopié en base : l'annuaire MONTRE les intermédiaires de vos fiches, et la fiche propose
+   vos contacts. */
+const sfTelCle = t => String(t || '').replace(/\D/g, '').slice(-9);
+const sfContactNom = ct => [[ct.prenom, ct.nom].filter(Boolean).join(' '), ct.societe].filter(Boolean).join(', ');
+// Le même téléphone ou le même mail, c'est la même personne. Le même nom aussi, sauf si les téléphones
+// se contredisent : deux « Particulier » sont deux vendeurs.
+function sfMemeContact(ct, { nom, telephone, email }) {
+  const t1 = sfTelCle(ct.telephone), t2 = sfTelCle(telephone), norme = x => String(x || '').trim().toLowerCase();
+  if ((t1.length === 9 && t1 === t2) || (norme(email) && norme(ct.email) === norme(email))) return true;
+  const noms = [sfContactNom(ct), ct.nom, ct.societe, [ct.prenom, ct.nom].filter(Boolean).join(' ')].map(tiNormTexte).filter(Boolean);
+  return noms.includes(tiNormTexte(nom)) && !(t1 && t2 && t1 !== t2);
+}
+// Les intermédiaires joignables de vos fiches, un par personne ; `contact` : celui de l'annuaire, s'il y est.
+function sfIntermediaires() {
+  const out = [];
+  for (const b of sfBiensComptes()) {
+    const i = { nom: String(b.intermediaire || '').trim(), telephone: b.telephone || '', email: b.mail || '' };
+    if (!i.nom || !(i.telephone || i.email)) continue;
+    const contact = allContacts.find(ct => sfMemeContact(ct, i)) || null;
+    const deja = out.find(x => contact ? x.contact === contact : !x.contact && sfMemeContact(x, i));
+    if (!deja) { out.push({ ...i, contact, biens: [b] }); continue; }
+    deja.biens.push(b);
+    deja.telephone = deja.telephone || i.telephone; deja.email = deja.email || i.email;
+  }
+  return out;
+}
+const sfTitresBiens = biens => biens.map(b => b.titre || 'Bien').join(', ');
+// Un contact neuf, avec ce que la fiche en dit : il reste à enregistrer.
+function admContactDepuisFiche(bienId) {
+  const i = sfIntermediaires().find(x => !x.contact && x.biens.some(b => b.id === bienId));
+  return openContactModal(null, i && { nom: i.nom, telephone: i.telephone, email: i.email, role: 'Agent immobilier' });
+}
+
+/* Sous « Intermédiaire », vos contacts et vos autres fiches se proposent (une liste native, au clavier
+   comme au doigt). Un nom choisi remplit le téléphone et le mail encore vides. */
+let sfInterConnus = new Map();   // le nom tel qu'il se propose → { telephone, email, origine }
+async function sfInterProposer(champ) {
+  await sfAssurerContacts();
+  if (!champ?.isConnected) return;
+  sfInterConnus = new Map(allContacts.filter(ct => ['Agent immobilier', 'Notaire', 'Gestionnaire locatif', 'Autre'].includes(ct.role))
+    .map(ct => [sfContactNom(ct), { telephone: ct.telephone || '', email: ct.email || '', origine: 'D’après votre annuaire' }]));
+  for (const i of sfIntermediaires()) if (!i.contact && !sfInterConnus.has(i.nom)) sfInterConnus.set(i.nom, { telephone: i.telephone, email: i.email, origine: 'D’après une autre fiche' });
+  let liste = document.getElementById('sf-inter-liste');
+  if (!liste) { liste = document.createElement('datalist'); liste.id = 'sf-inter-liste'; document.body.appendChild(liste); }
+  liste.innerHTML = [...sfInterConnus.keys()].map(n => `<option value="${esc(n)}"></option>`).join('');
+  champ.setAttribute('list', 'sf-inter-liste');
+}
+// Un nom inconnu retire ce qui venait du précédent : ce serait le téléphone d'un autre.
+function sfnInterChoisi(champ) {
+  const c = sfInterConnus.get(champ.value.trim());
+  sfReprendre('f-tel', c?.telephone || '', c?.origine);
+  sfReprendre('f-mail', c?.email || '', c?.origine);
+}
+// L'annuaire n'est lu qu'à l'ouverture de l'Administration : la fiche d'un bien le demande une fois.
+let sfContactsLus = false;
+async function sfAssurerContacts() {
+  if (sfContactsLus || allContacts.length || !currentUser) return;
+  const { data, error } = await db.from('contacts').select('*').order('nom');
+  if (error) return;   // sans annuaire, le champ reste un champ
+  sfContactsLus = true;
+  allContacts = data || [];
+}
 let allContacts = [], allEcheances = [], allBilans = [];
 let editingContactId = null, editingEcheanceId = null, editingBilanId = null;
 
@@ -18236,19 +18532,23 @@ function renderAdmAnnuaire(c) {
     'Agent immobilier':'#F0B429','Gestionnaire locatif':'#FFA36B','Artisan':'#9BAEA4','Syndic':'#8CC0F0','Autre':'#9BAEA4'
   };
 
-  // Grouper par rôle
+  // Grouper par rôle. Les intermédiaires de vos fiches s'y montrent d'eux-mêmes (THO-197, v=135) :
+  // leur carte dit le bien, et la toucher ouvre un contact déjà rempli.
+  const inters = sfIntermediaires(), surFiches = inters.filter(i => !i.contact);
+  const biensDe = ct => ct.biens || inters.find(i => i.contact === ct)?.biens || [];
   const grouped = {};
-  allContacts.forEach(ct => {
+  [...allContacts, ...surFiches.map(i => ({ ...i, role: 'Agent immobilier' }))].forEach(ct => {
     if(!grouped[ct.role]) grouped[ct.role] = [];
     grouped[ct.role].push(ct);
   });
 
   c.innerHTML = `
     <div class="adm-toolbar">
-      <div style="font-size:13px;color:var(--c-muted)">${allContacts.length} contact${allContacts.length>1?'s':''}</div>
+      <div style="font-size:13px;color:var(--c-muted)">${[allContacts.length || !surFiches.length ? `${allContacts.length} contact${allContacts.length>1?'s':''}` : '',
+        surFiches.length ? `${surFiches.length} sur vos fiches` : ''].filter(Boolean).join(' · ')}</div>
       <button class="btn btn-primary btn-sm" onclick="openContactModal(null)">＋ Ajouter un contact</button>
     </div>
-    ${!allContacts.length ? `
+    ${!allContacts.length && !surFiches.length ? `
       <div class="adm-empty">
         <div class="adm-vide-ic">${sfAccIcon('gens',40)}</div>
         <div style="font-size:16px;font-weight:700;margin-bottom:6px">Aucun contact</div>
@@ -18263,7 +18563,7 @@ function renderAdmAnnuaire(c) {
         </div>
         <div class="contact-grid">
           ${cts.map(ct => `
-            <div class="contact-card" onclick="openContactModal('${ct.id}')">
+            <div class="contact-card" onclick="${ct.id ? `openContactModal('${ct.id}')` : `admContactDepuisFiche(${escJs(ct.biens[0].id)})`}">
               <div class="contact-avatar" style="background:${roleColors[ct.role]||'#9BAEA4'}22;color:${roleColors[ct.role]||'#9BAEA4'}">
                 ${esc((ct.prenom||ct.nom||'?').charAt(0).toUpperCase())}
               </div>
@@ -18274,6 +18574,7 @@ function renderAdmAnnuaire(c) {
                 ${admSciDuContact(ct.id).length ? `<div class="contact-sub">${sfAccIcon('colonne',13)} ${esc(admSciDuContact(ct.id).map(s => s.nom_sci).join(', '))}</div>` : ''}
                 ${ct.telephone ? `<div class="contact-sub">${sfAccIcon('tel',13)} ${esc(ct.telephone)}</div>` : ''}
                 ${ct.email ? `<div class="contact-sub">${sfAccIcon('mail',13)} ${esc(ct.email)}</div>` : ''}
+                ${biensDe(ct).length ? `<div class="contact-sub">${sfAccIcon('maison',13)} ${esc(sfTitresBiens(biensDe(ct)))}</div>` : ''}
               </div>
             </div>`).join('')}
         </div>
@@ -18457,9 +18758,10 @@ function renderAdmBilans(c) {
 // fenetre, compares a la fermeture : c'est cette liste qui dit ce qui a change.
 let ctSciInitial = [];
 
-async function openContactModal(id) {
+// `depuis` : ce qu'on sait déjà d'un contact qui n'existe pas encore (admContactDepuisFiche).
+async function openContactModal(id, depuis = null) {
   editingContactId = id;
-  const ct = id ? allContacts.find(c=>c.id===id) : null;
+  const ct = id ? allContacts.find(c=>c.id===id) : depuis;
   const roles = ['Notaire','Avocat','Expert-comptable','Banquier','Agent immobilier','Gestionnaire locatif','Artisan','Syndic','Associé','Autre'];
 
   // Les cases « SCI rattachée(s) » s'affichaient TOUJOURS decochees et n'etaient
@@ -20308,6 +20610,9 @@ async function sfcRenderLecture(el, v, grilleDispo, jeton) {
   const nomLoc = loc ? [loc.prenom, loc.nom].filter(Boolean).join(' ') || 'Locataire sans nom' : null;
   const champ = k => SF_GRILLE_CHAMPS.find(c => c.k === k);
   const valeur = k => (g && g[k] !== undefined) ? sfGrilleValeur(champ(k), g[k]) : null;
+  // Ce que la fiche dit d'autre, ou dit seule (v=135) : on ne relit pas deux écrans pour comparer.
+  const bien = v.bien_id ? allBiens.find(b => b.id === v.bien_id) : null, rue = (sfBiensV120() && bien?.adresse) || v.adresse;
+  const surFiche = (k, differe) => { const t = bien && differe ? SFC_FICHE[k](bien) : ''; return t ? `sur la fiche : ${esc(t)}` : ''; };
   // `texte` : une valeur en toutes lettres (un nom, une décision) se lit à la
   // taille du texte courant, et passe à la ligne plutôt que d'être coupée.
   const kpi = (lab, val, sous, texte, aide) => sfKpi({ lab, val, sous, aide, vide: 'Non renseigné', clsVal: texte ? ' sfc-kpi__texte' : '' });
@@ -20322,8 +20627,8 @@ async function sfcRenderLecture(el, v, grilleDispo, jeton) {
     v.conforme == null ? '' : 'à l\'état des lieux d\'entrée', true));
   if (achat && grilleDispo) {
     kpis.push(kpi('Suite à donner', valeur('suite') ? esc(valeur('suite')) : '', '', true, 'Ce que vous comptez faire après la visite.'));
-    kpis.push(kpi('DPE', g?.dpe ? esc(g.dpe) : '', '', false, 'Relevé pendant la visite.'));
-    kpis.push(kpi('Travaux à prévoir', g?.travaux ? esc(sfEur(g.travaux)) : '', '', false, 'Estimés sur place, pendant la visite.'));
+    kpis.push(kpi('DPE', g?.dpe ? esc(g.dpe) : '', surFiche('dpe', bien?.dpe_classe !== g?.dpe), false, 'Relevé pendant la visite.'));
+    kpis.push(kpi('Travaux à prévoir', g?.travaux ? esc(sfEur(g.travaux)) : '', surFiche('travaux', bien && sfcTravaux(bien) !== g?.travaux), false, 'Estimés sur place, pendant la visite.'));
   }
   const bloc = sec => `
     <section class="sff-block">
@@ -20343,9 +20648,10 @@ async function sfcRenderLecture(el, v, grilleDispo, jeton) {
       <div class="sff-titleline">
         <div class="sff-titleline__id">
           <h1 class="sff-h1">${esc(sfCrLabel(v.type_visite))}</h1>
-          <p class="sff-sub">${esc(sfcDateLongue(v.date_visite))}${v.biens?.titre ? ` · ${esc(v.biens.titre)}${v.biens.ville ? ', ' + esc(v.biens.ville) : ''}` : ''}${v.adresse ? ` · ${esc(v.adresse)}` : ''}</p>
+          <p class="sff-sub">${esc(sfcDateLongue(v.date_visite))}${v.biens?.titre ? ` · ${esc(v.biens.titre)}${v.biens.ville ? ', ' + esc(v.biens.ville) : ''}` : ''}${rue ? ` · ${esc(rue)}` : ''}</p>
         </div>
         <div class="sff-acts">
+          ${sfcEcarts(v, bien).length ? `<button class="sf-btn sf-btn--secondary sf-btn--sm" type="button" onclick="sfcReporterIci()">${sfAccIcon('echange', 15)} Mettre la fiche à jour</button>` : ''}
           ${/* Venu de la fiche de ce bien, « ← » y ramène déjà : pas de second chemin. */''}
           ${v.bien_id && allBiens.find(b => b.id === v.bien_id) && !(sfcEtat.retour.page === 'bien-detail' && sfcEtat.retour.id === v.bien_id)
             ? `<button class="sf-btn sf-btn--secondary sf-btn--sm" type="button" onclick="openDetail(${escJs(v.bien_id)})">${sfAccIcon('maison', 15)} Voir la fiche</button>` : ''}
@@ -20404,42 +20710,101 @@ function sfcChampGrilleHtml(c, g) {
   return `<div class="sf-field sfn-f${c.choix && c.choix.length > 3 || c.type === 'long' || c.type === 'texte' ? ' sfn-f--large' : ''}">
       ${etiquette}${esc(c.lab)}${c.type === 'euro' ? '<span class="sf-sr-only"> en euros</span>' : ''}${c.choix ? '</span>' : '</label>'}
       ${saisie}
-      ${c.k === 'dpe' ? '<p class="sf-hint" id="g-dpe-fiche" hidden></p>' : ''}
+      ${c.k in SFC_FICHE ? `<p class="sf-hint" id="${id}-fiche" hidden></p>` : ''}
       <p class="sf-hint sf-hint--error" id="${id}-err" hidden></p>
     </div>`;
 }
 
-/* LA CLASSE ÉNERGIE, ENTRE LA VISITE ET LA FICHE (v=120, THO-11). La fiche fait foi :
-   c'est elle qui dit si le logement peut se louer. La visite rappelle ce que la fiche
-   en dit, et lui propose ce qu'elle a relevé. */
-function sfcDpeFiche() {
-  const el = document.getElementById('g-dpe-fiche'), id = document.getElementById('v-bien')?.value, b = id && allBiens.find(x => x.id === id);
-  if (!el) return;
-  const classe = b && sfBiensV120() ? sfDpeCourt(b) : '';
-  el.hidden = !classe;
-  el.textContent = classe ? `Sur la fiche : ${classe}${b.dpe_origine === 'dpe' ? ', vérifié sur le diagnostic' : b.dpe_origine === 'annonce' ? ', d’après l’annonce' : ''}.` : '';
+/* ENTRE LA VISITE ET LA FICHE (v=120 pour la classe énergie, v=135 pour le reste, THO-197). La fiche
+   fait foi. L'adresse qu'elle connaît se reprend ; ce qu'on vient vérifier sur place (classe énergie,
+   travaux, charges) ne se remplit pas d'avance, un chiffre repris passerait pour un constat : la visite
+   rappelle ce que la fiche en dit. Au retour, ce qu'elle a relevé se PROPOSE à la fiche. */
+const SFC_FICHE = {
+  dpe: b => { const c = sfBiensV120() ? sfDpeCourt(b) : ''; return c && c + (b.dpe_origine === 'dpe' ? ', vérifié sur le diagnostic' : b.dpe_origine === 'annonce' ? ', d’après l’annonce' : ''); },
+  travaux: b => sfcTravaux(b) ? sfEur(sfcTravaux(b)) : '',
+  charges_annuelles: b => sfcCharges(b) ? sfEur(sfcCharges(b)) + ' par an' : '',
+};
+const sfcTravaux = b => Math.round(parseFloat(b.travaux) || 0);
+const sfcCharges = b => Math.round((parseFloat(b.charge_copro) || 0) * 12);   // la fiche les compte par mois
+function sfcDeLaFiche() {
+  const id = document.getElementById('v-bien')?.value, b = id && allBiens.find(x => x.id === id);
+  for (const [k, dit] of Object.entries(SFC_FICHE)) {
+    const el = document.getElementById(`g-${k}-fiche`), texte = b ? dit(b) : '';
+    if (!el) continue;
+    el.hidden = !texte;
+    el.textContent = texte ? `Sur la fiche : ${texte}.` : '';
+  }
+  sfReprendre('v-adresse', (b && sfBiensV120() && b.adresse) || '', 'D’après la fiche du bien');
 }
 
-/* Sans classe, la fiche reçoit celle de la visite, si on l'accepte. ⚠️ Une AUTRE classe
-   ne la remplace pas d'un geste : la date, le numéro et les dépenses déjà notés
-   décriraient un autre diagnostic. On mène alors à la fiche. Vérifiée sur le DPE,
-   elle ne se discute pas. */
+// « 4 rue de l'Exemple, 69004 Lyon » → « 4 rue de l'Exemple » : la fiche garde la ville à part. Il faut
+// une virgule ou le code postal devant elle : « 12 rue de Lyon », à Lyon, reste entière.
+function sfcRue(adresse, b) {
+  const t = String(adresse || '').trim(), ville = tiNormTexte(b?.ville || '').replace(/ \d+ ?(er|e|eme)?( arrondissement)?$/, '');
+  const m = /^(.+?)(?:\s*,\s*(?:\d{5}\s+)?|\s+\d{5}\s+)([^\d,]+)$/.exec(t);
+  return ville && m && tiNormTexte(m[2]) === ville ? m[1] : t;
+}
+const sfcMemeRue = (x, y) => tiNormTexte(x).replace(/[^a-z0-9]/g, '') === tiNormTexte(y).replace(/[^a-z0-9]/g, '');
+
+/* Ce que la visite dit et que la fiche ne dit pas, ligne par ligne. ⚠️ Une classe énergie déjà notée
+   n'y est jamais : sa date, son numéro et ses dépenses décriraient un autre diagnostic (sfcProposerDpe). */
+function sfcEcarts(v, b) {
+  if (!v || !b) return [];
+  const g = sfGrilleNormaliser(v.grille) || {}, out = [];
+  const rue = sfcRue(v.adresse, b);
+  if (rue && sfBiensV120() && !sfcMemeRue(rue, sfcRue(b.adresse, b))) out.push({ cle: 'adresse', lab: 'Adresse', avant: b.adresse || '', dit: rue, patch: { adresse: rue }, seule: `Noter « ${rue} » comme adresse du bien ?` });
+  if (g.dpe && sfBiensV120() && !b.dpe_classe && !b.dpe_non_soumis) out.push({ cle: 'dpe', lab: 'Classe énergie', avant: '', dit: g.dpe, patch: { dpe_classe: g.dpe }, seule: `Noter la classe ${g.dpe} sur la fiche du bien ?` });
+  if (g.travaux > 0 && g.travaux !== sfcTravaux(b)) out.push({ cle: 'travaux', lab: 'Travaux', avant: sfcTravaux(b) ? sfEur(sfcTravaux(b)) : '', dit: sfEur(g.travaux), patch: { travaux: g.travaux }, seule: `Compter ${sfEur(g.travaux)} de travaux sur la fiche du bien ?` });
+  if (g.charges_annuelles > 0 && g.charges_annuelles !== sfcCharges(b)) out.push({ cle: 'charges_annuelles', lab: 'Charges de copropriété, par an', avant: sfcCharges(b) ? sfEur(sfcCharges(b)) : '', dit: sfEur(g.charges_annuelles), patch: { charge_copro: g.charges_annuelles / 12 }, seule: `Compter ${sfEur(g.charges_annuelles)} de copropriété par an sur la fiche du bien ?` });
+  return out;
+}
+
+/* Reporter la visite sur la fiche, d'un accord. Une information seule se demande en une phrase ;
+   plusieurs se listent, chacune montre ce qu'elle remplace et se décoche. `neufs` : les seuls critères
+   que cet enregistrement vient de changer ; ce qui a déjà été proposé ne se redemande pas. Sans lui (le
+   bouton de la lecture) : tout ce qui diffère. */
+async function sfcReporter(v, neufs = null) {
+  const b = allBiens.find(x => x.id === v?.bien_id);
+  const lignes = sfcEcarts(v, b).filter(x => !neufs || neufs.includes(x.cle)), une = lignes.length === 1 ? lignes[0] : null;
+  if (!lignes.length) return false;
+  const lettre = lignes.find(x => x.cle === 'dpe')?.dit, loi = lettre ? sfDpeLocationTexte(lettre, b.code_postal)?.fait : '';
+  const attente = sfConfirmer({ titre: 'Mettre la fiche à jour', question: une ? une.seule : 'Reporter sur la fiche ce que la visite a relevé ?',
+    detail: une ? (une.avant ? `La fiche dit : ${esc(une.avant)}.` : loi ? esc(loi) + '.' : '')
+      : lignes.map(x => `<label class="sfc-report"><input type="checkbox" value="${x.cle}" checked><span>${esc(x.lab)} : ${x.avant ? `${esc(x.avant)} → ` : ''}<b>${esc(x.dit)}</b></span></label>`).join('')
+        + (loi ? `<span class="sfc-report__loi">Classe ${esc(lettre)} : ${esc(loi[0].toLowerCase() + loi.slice(1))}.</span>` : ''),
+    ok: une ? (une.avant ? 'Remplacer' : 'Noter sur la fiche') : 'Mettre la fiche à jour', annuler: 'Pas maintenant' });
+  // La fenêtre se retire avant de répondre : ses cases se relisent sur elle, détachée de la page.
+  const boite = une ? null : document.getElementById('sf-confirm');
+  if (!(await attente)) return false;
+  const choisis = une ? [une.cle] : [...boite.querySelectorAll('.sfc-report input:checked')].map(i => i.value);
+  const patch = Object.assign({}, ...lignes.filter(x => choisis.includes(x.cle)).map(x => x.patch));
+  if (!Object.keys(patch).length) return false;
+  try {
+    const { data, error } = await db.from('biens').update(patch).eq('id', b.id).eq('user_id', currentUser.id).select('id');
+    if (error || !data?.length) throw error || new Error('aucune ligne');
+    Object.assign(b, patch);
+    showNotif('Fiche mise à jour');
+    return true;
+  } catch (e) { showNotif('La fiche n’a pas pu être mise à jour. Réessayez depuis la fiche.', true); return false; }
+}
+// L'enregistrement est fini : il n'attend pas la réponse à ces fenêtres.
+async function sfcApresEnregistrement(v, neufs, etat) {
+  if (await sfcReporter(v, neufs) && currentPage === 'compte-rendu' && sfcEtat === etat) navigate('compte-rendu');
+  if (neufs.includes('dpe')) await sfcProposerDpe(v);
+}
+async function sfcReporterIci() {
+  const v = sfcVisite;
+  if (await sfcReporter(v) && currentPage === 'compte-rendu' && sfcVisite === v) navigate('compte-rendu');
+}
+
+/* ⚠️ Une AUTRE classe énergie ne remplace pas celle de la fiche d'un geste : la date, le numéro et les
+   dépenses déjà notés décriraient un autre diagnostic. On mène à la fiche. Vérifiée sur le DPE, elle ne
+   se discute pas. (Sans classe sur la fiche, elle se reporte avec le reste : sfcEcarts.) */
 async function sfcProposerDpe(v) {
   const lettre = sfGrilleNormaliser(v.grille)?.dpe, b = lettre && allBiens.find(x => x.id === v.bien_id);
-  if (!b || !sfBiensV120() || b.dpe_classe === lettre || b.dpe_origine === 'dpe') return;
-  if (b.dpe_classe || b.dpe_non_soumis) {
-    if (await sfConfirmer({ titre: 'Classe énergie', question: `Votre visite dit ${lettre}, la fiche dit ${b.dpe_classe || '« non soumis au DPE »'}.`,
-      detail: 'C’est la fiche qui compte pour la location et le loyer. Corrigez-la si vous avez vu le DPE.', ok: 'Corriger la fiche', annuler: 'Plus tard' })) sfAllerDpe(b.id);
-    return;
-  }
-  const loi = sfDpeLocationTexte(lettre, b.code_postal);
-  if (!(await sfConfirmer({ titre: 'Classe énergie', question: `Noter la classe ${lettre} sur la fiche du bien ?`, detail: loi ? esc(loi.fait) + '.' : '', ok: 'Noter la classe', annuler: 'Non' }))) return;
-  try {
-    const { error } = await db.from('biens').update({ dpe_classe: lettre }).eq('id', b.id).eq('user_id', currentUser.id);
-    if (error) throw error;
-    b.dpe_classe = lettre;
-    showNotif('Classe énergie notée sur la fiche');
-  } catch (e) { showNotif('La fiche n’a pas pu être mise à jour. Réessayez depuis la fiche.', true); }
+  if (!b || !sfBiensV120() || b.dpe_classe === lettre || b.dpe_origine === 'dpe' || !(b.dpe_classe || b.dpe_non_soumis)) return;
+  if (await sfConfirmer({ titre: 'Classe énergie', question: `Votre visite dit ${lettre}, la fiche dit ${b.dpe_classe || '« non soumis au DPE »'}.`,
+    detail: 'C’est la fiche qui compte pour la location et le loyer. Corrigez-la si vous avez vu le DPE.', ok: 'Corriger la fiche', annuler: 'Plus tard' })) sfAllerDpe(b.id);
 }
 
 // La grille telle qu'elle est saisie à l'écran, avant normalisation.
@@ -20499,7 +20864,8 @@ function sfcRenderSaisie(el, v, grilleDispo) {
           </div>
           <div class="sf-field sfn-f">
             <label class="sf-label" for="v-adresse">Adresse</label>
-            <input class="sf-input" type="text" id="v-adresse" value="${esc(v.adresse || '')}" placeholder="ex. 12 rue de la République, Lyon">
+            <input class="sf-input" type="text" id="v-adresse" value="${esc(v.adresse || '')}" placeholder="ex. 12 rue de la République, Lyon" aria-describedby="v-adresse-dit">
+            <em class="sf-source" id="v-adresse-dit" hidden></em>
           </div>
           ${/* ⚠️ `locataire_id` EXISTAIT DEPUIS L'ORIGINE et n'était ni écrit ni lu :
                 une visite locataire savait qu'elle en était une, pas DE QUI. Un
@@ -20572,7 +20938,7 @@ function sfcRenderSaisie(el, v, grilleDispo) {
   </div>`;
 
   refreshPhotosPreview();
-  sfcDpeFiche();
+  sfcDeLaFiche();
   const page = el.querySelector('.sfc');
   page.addEventListener('input', sfcSaisie);
   page.addEventListener('change', sfcSaisie);
@@ -20619,7 +20985,7 @@ function sfcSaisie(e) {
   sfcModifie = true;
   if (cible.id) sfnErreur(cible.id, '');
   if (cible.id === 'v-type') sfcMajType();
-  if (cible.id === 'v-bien') sfcDpeFiche();
+  if (cible.id === 'v-bien') sfcDeLaFiche();
 }
 
 function sfcMajType() {
@@ -20719,7 +21085,7 @@ async function saveVisite() {
   sfcEnvoi = true;
   // Le compte rendu de CET enregistrement : une navigation pendant l'envoi
   // en ouvrirait un autre, qu'on ne doit pas toucher.
-  const etat = sfcEtat, dpeAvant = etat.id ? sfGrilleNormaliser(sfcVisite?.grille)?.dpe : null;
+  const etat = sfcEtat, avant = etat.id ? sfcVisite : null;
   const btn = document.getElementById('v-enregistrer');
   try {
     document.querySelectorAll('.sfc .sf-hint--error:not([hidden])').forEach(e => sfnErreur(e.id.replace(/-err$/, ''), ''));
@@ -20772,8 +21138,10 @@ async function saveVisite() {
     etat.mode = 'lecture';
     if (currentPage !== 'compte-rendu' || sfcEtat !== etat) return;
     navigate('compte-rendu');
-    // Une classe déjà là avant cette modification ne se propose pas de nouveau.
-    if (payload.grille?.dpe && payload.grille.dpe !== dpeAvant) sfcProposerDpe(payload);
+    // Ce qui était déjà là avant cette modification, pour ce bien, ne se propose pas de nouveau.
+    const deja = avant?.bien_id === payload.bien_id ? { adresse: avant.adresse, ...sfGrilleNormaliser(avant.grille) } : {};
+    const dit = { adresse: payload.adresse, ...payload.grille }, neufs = ['adresse', ...Object.keys(SFC_FICHE)].filter(k => dit[k] && dit[k] !== deja[k]);
+    sfcApresEnregistrement(payload, neufs, etat);
   } catch (error) {
     showNotif('Erreur : ' + error.message, true);
   } finally {
@@ -20899,6 +21267,26 @@ function sfSimCalcul({ montant, taux, duree, assurance, revenus, loyer } = {}) {
 function sfSimDepuisLigne(s) {
   return sfSimCalcul({ montant: s.montant_emprunte, taux: s.taux_interet, duree: s.duree_ans,
     assurance: s.assurance_mensuelle, revenus: s.revenus_mensuels, loyer: s.loyer_exige_banque });
+}
+
+/* L'APPORT (THO-197, v=135) : ce que le coût de l'opération demande de plus que le prêt. Il ne se garde
+   nulle part, il se DÉDUIT des deux nombres qui existent déjà : le coût (la fiche du bien) et le montant
+   emprunté (la simulation). Gardé à part, il ne s'accorderait plus avec eux au premier prix négocié, et
+   le plan remis à la banque ne tomberait pas juste. null : pas de bien, pas de prix ou pas de montant.
+   Un prêt plus grand que le coût (garantie, frais de dossier) : apport nul, jamais négatif. */
+function sfSimApport(montant, bien) {
+  const cout = bien ? Math.round(mfMontantAcquisition(bien)) : 0, m = Math.round(Number(montant) || 0);
+  return cout > 0 && m > 0 ? { cout, apport: Math.max(0, cout - m) } : null;
+}
+
+// Les revenus des associés d'une SCI, ceux que sa fiche connaît (v=135). S'il en manque, on le dit.
+function sfRevenusAssocies(sci) {
+  const tous = Array.isArray(sci?.associes) ? sci.associes : [], connus = tous.map(a => parseFloat(a?.revenus_mensuels) || 0).filter(r => r > 0);
+  if (!connus.length) return null;
+  const nom = sci.nom_sci || 'la SCI';
+  return { total: connus.reduce((x, y) => x + y, 0), origine: connus.length === tous.length
+    ? `D’après ${tous.length > 1 ? `les ${tous.length} associés` : 'l’associé'} de ${nom}`
+    : `D’après ${connus.length} associé${connus.length > 1 ? 's' : ''} de ${nom} sur ${tous.length} : les autres revenus manquent` };
 }
 
 /* ─── LE PRÊT RÉEL (THO-5, tranche A) : le moteur d'amortissement ───────────
@@ -21508,14 +21896,16 @@ function sfsRetourLib(r) {
   return r.page === 'bien-detail' ? 'Fiche du bien' : (PAGE_LABELS[r.page] || 'Simulations');
 }
 
-// Une nouvelle simulation part de ce qu'on sait déjà : le bien (son coût, son
-// loyer, la durée de sa fiche), le taux proposé, les revenus de la dernière.
+// Une nouvelle simulation part de ce qu'on sait déjà : le bien (son coût, son loyer, la durée de sa
+// fiche), le taux proposé, les revenus (ceux des associés pour une SCI, sinon ceux de la dernière).
 async function sfsPreremplir(bienId) {
-  const s = { bien_id: bienId || null, nom_simulation: '', duree_ans: Number(userPrefs?.duree_credit_ans) || 20 };
+  const s = { bien_id: bienId || null, nom_simulation: '', duree_ans: Number(userPrefs?.duree_credit_ans) || 20 }, origines = {};
   const bien = bienId ? allBiens.find(b => b.id === bienId) : null;
-  const [taux, derniere] = await Promise.all([
+  const [taux, derniere, sci] = await Promise.all([
     sfTauxParDefaut(),
     db.from('simulations_credit').select('revenus_mensuels').order('created_at', { ascending: false }).limit(1),
+    // `allSCI` n'est lue qu'à l'ouverture de l'Administration ou d'un formulaire.
+    bien?.mode_detention === 'sci' && bien.sci_id ? db.from('sci').select('nom_sci, associes').eq('id', bien.sci_id).maybeSingle() : null,
   ]);
   if (bien) {
     // Une valeur, pas du HTML : elle s'échappe là où elle s'affiche.
@@ -21523,13 +21913,54 @@ async function sfsPreremplir(bienId) {
     const cout = mfMontantAcquisition(bien);
     if (cout > 0) s.montant_emprunte = Math.round(cout);
     if (Number(bien.duree_credit_ans) > 0) s.duree_ans = Number(bien.duree_credit_ans);
-    const loyer = sfLoyerDuBail(bien)?.loyer ?? Number(bien.loyer_en_etat);
-    if (loyer > 0) s.loyer_exige_banque = loyer;
+    const bail = sfLoyerDuBail(bien)?.loyer, loyer = bail ?? Number(bien.loyer_en_etat);
+    if (loyer > 0) { s.loyer_exige_banque = loyer; origines.loyer = bail ? 'D’après le bail en cours' : 'D’après la fiche du bien'; }
   }
   if (taux) s.taux_interet = taux.taux;
-  const rev = Number(derniere?.data?.[0]?.revenus_mensuels);
-  if (rev > 0) s.revenus_mensuels = rev;
-  return { s, taux };
+  const associes = sfRevenusAssocies(sci?.data), rev = Number(derniere?.data?.[0]?.revenus_mensuels);
+  if (associes) { s.revenus_mensuels = associes.total; origines.revenus = associes.origine; }
+  else if (rev > 0) { s.revenus_mensuels = rev; origines.revenus = 'Comme votre dernière simulation'; }
+  return { s, taux, origines };
+}
+
+/* Choisir le bien dans la liste vaut venir de sa fiche (v=135) : ce qu'on sait de lui remplit ce qui est
+   vide, ou encore proposé. Une simulation enregistrée garde ses chiffres ; seul l'apport se recalcule. */
+async function sfsSuivreBien() {
+  const $ = id => document.getElementById(id), id = $('s-bien').value, jeton = sfsJeton;
+  if (!sfsSimulation?.id) {
+    const { s, origines } = await sfsPreremplir(id || null);
+    if (jeton !== sfsJeton || $('s-bien')?.value !== id) return;   // un autre bien, ou une autre page
+    sfReprendre('s-nom', s.nom_simulation);
+    sfReprendre('s-montant', s.montant_emprunte || 0);
+    sfReprendre('s-duree', s.duree_ans);
+    sfReprendre('s-revenus', s.revenus_mensuels || 0, origines.revenus);
+    sfReprendre('s-loyer-banque', s.loyer_exige_banque || 0, origines.loyer);
+  }
+  const apport = $('s-apport');
+  sfsApportMaj(apport && apport.value.trim() && apport.dataset.propose !== '1' ? 's-apport' : 's-montant');
+  sfsMaj();
+}
+
+/* L'apport et le montant emprunté sont les deux parts du coût : écrire l'un change l'autre. `ecrit` : le
+   champ qu'on vient d'écrire. Sans bien, ou sans prix, il n'y a rien à partager : l'apport se cache. */
+function sfsApportMaj(ecrit = 's-montant') {
+  const $ = id => document.getElementById(id), montant = $('s-montant'), apport = $('s-apport'), bien = allBiens.find(b => b.id === $('s-bien')?.value);
+  if (!apport || !montant) return;
+  const cout = bien ? Math.round(mfMontantAcquisition(bien)) : 0;
+  $('sfs-cout').hidden = $('sfs-apport').hidden = !(cout > 0);
+  sfsErreur('s-apport', '');
+  if (!(cout > 0)) { apport.value = ''; return; }
+  $('sfs-cout').innerHTML = `Coût de l’opération : <b>${esc(sfEur(cout))}</b>, frais et travaux compris, d’après la fiche du bien.`;
+  if (ecrit === 's-apport') {
+    const a = sfLireNombre(apport.value) ?? 0;
+    if (a > cout) sfsErreur('s-apport', 'Votre apport dépasse le coût de l’opération.');
+    if (!(a <= cout)) return;
+    montant.value = sfnFormaterNombre(cout - a);
+    montant.dataset.propose = '1'; delete montant.dataset.lu;
+  } else {
+    apport.value = sfnFormaterNombre(sfSimApport(sfLireNombre(montant.value), bien)?.apport || 0);
+    apport.dataset.propose = '1';
+  }
 }
 
 async function renderSimulation(el) {
@@ -21548,14 +21979,14 @@ async function renderSimulation(el) {
     sfsAller(etat.retour);
     return;
   }
-  let s = lecture.data, taux = null;
+  let s = lecture.data, taux = null, origines = {};
   if (!s) {
-    ({ s, taux } = await sfsPreremplir(etat.bienId));
+    ({ s, taux, origines } = await sfsPreremplir(etat.bienId));
     if (jeton !== sfsJeton || currentPage !== 'simulation') return;
   }
   sfsSimulation = s;
   if (etat.mode === 'lecture') { sfsRenderLecture(el, s, dispo); return; }
-  sfsRenderSaisie(el, s, dispo, taux);
+  sfsRenderSaisie(el, s, dispo, taux, origines);
   // Arrivée depuis la fenêtre d'import : le PDF est lu, ses chiffres remplissent
   // la saisie. Une seule fois — revenir sur la page ne relit rien.
   const arrivee = etat.lecture, importer = etat.importer;
@@ -21574,7 +22005,7 @@ function sfsRenderLecture(el, s, dispo) {
   const c = sfSimDepuisLigne(s);
   const endet = sfSimEndettement(c);
   const bien = s.bien_id ? allBiens.find(b => b.id === s.bien_id) : null;
-  const detenu = bien && sfDetenu(bien);
+  const detenu = bien && sfDetenu(bien), partage = sfSimApport(s.montant_emprunte, bien);
   const mensFiche = Math.round(parseFloat(bien?.mensualite_credit) || 0);
   const mens = c.calculable ? Math.round(c.mens) : 0;
   const peutRetenir = dispo && bien && !s.retenue && c.calculable;
@@ -21632,6 +22063,7 @@ function sfsRenderLecture(el, s, dispo) {
       <section class="sff-block">
         <div class="sff-block__h"><h2 class="sff-block__t">Le prêt</h2></div>
         <div class="sff-block__b"><div class="sff-lines sff-lines--plain sfs-lines">
+          ${partage ? ligne('Coût de l’opération', esc(sfEur(partage.cout))) + ligne('Votre apport', partage.apport ? esc(sfEur(partage.apport)) : 'Aucun') : ''}
           ${ligne('Montant emprunté', s.montant_emprunte ? esc(sfEur(s.montant_emprunte)) : sfAbsent('Non renseigné'))}
           ${ligne('Taux nominal', s.taux_interet != null ? esc(sfPctNum(s.taux_interet, 2)) : sfAbsent('Non renseigné'))}
           ${ligne('Durée', esc(String(s.duree_ans || 20)) + ' ans')}
@@ -21684,24 +22116,26 @@ function sfsRenderLecture(el, s, dispo) {
 // L'unité « €/mois » est plus large que « € » : le champ lui réserve sa place
 // (« 2 501 » passait sous « €/mois », capture du 18/10).
 const SFS_UNITE_CLASSE = { '€/mois': 'euro_mois', '€/an': 'euro_an' };
-function sfsChampHtml({ id, lab, val, unite, mode = 'decimal', aide = '', note = '', requis = false, large = false, propose = false }) {
+// `origine` : d'où vient une valeur proposée (v=135), sous le champ, jusqu'à la première frappe.
+function sfsChampHtml({ id, lab, val, unite, mode = 'decimal', aide = '', note = '', requis = false, large = false, propose = false, origine = null, bloc = '' }) {
   const aideId = aide || note ? id + '-aide' : '';
   const valeur = sfnFormaterNombre(val);
   const mod = SFS_UNITE_CLASSE[unite];
-  return `<div class="sf-field sfn-f${large ? ' sfn-f--large' : ''}">
+  return `<div class="sf-field sfn-f${large ? ' sfn-f--large' : ''}"${bloc ? ` id="${bloc}"` : ''}>
       <span class="sf-tete"><label class="sf-label" for="${id}">${esc(lab)}${requis ? '<span class="sf-label__req" aria-hidden="true">*</span>' : ''}</label>${note ? '' : sfAide(aide, lab, aideId)}</span>
       <div class="sfn-saisie sfs-saisie${mod ? ' sfn-saisie--' + mod : ''}">
         <input class="sf-input sfn-nombre" id="${id}" type="text" inputmode="${mode}" autocomplete="off"
                value="${esc(valeur)}" onblur="sfnFormater(this)"${propose && valeur ? ' data-propose="1"' : ''}
-               aria-describedby="${[aideId, id + '-err'].filter(Boolean).join(' ')}"${requis ? ' aria-required="true"' : ''}>
+               aria-describedby="${[aideId, origine !== null && id + '-dit', id + '-err'].filter(Boolean).join(' ')}"${requis ? ' aria-required="true"' : ''}>
         <span class="sfn-unite" aria-hidden="true">${esc(unite)}</span>
       </div>
+      ${origine !== null ? `<em class="sf-source" id="${id}-dit"${origine ? '' : ' hidden'}>${esc(origine)}</em>` : ''}
       ${note ? `<p class="sf-hint" id="${aideId}">${note}</p>` : ''}
       <p class="sf-hint sf-hint--error" id="${id}-err" hidden></p>
     </div>`;
 }
 
-function sfsRenderSaisie(el, s, dispo, taux) {
+function sfsRenderSaisie(el, s, dispo, taux, origines = {}) {
   sfsModifie = false;
   sfsEnvoi = false;
   sfsPdf = null;
@@ -21769,8 +22203,10 @@ function sfsRenderSaisie(el, s, dispo, taux) {
         <section class="sff-block">
           <div class="sff-block__h"><h2 class="sff-block__t">Le prêt</h2></div>
           <div class="sff-block__b"><div class="sfn-grid">
-            ${sfsChampHtml({ propose: creation, id: 's-montant', lab: 'Montant emprunté', val: s.montant_emprunte, unite: '€', requis: true,
-              aide: creation && s.montant_emprunte ? 'Le coût total de l\'opération, frais et travaux compris : ôtez votre apport.' : '' })}
+            <p class="sfs-cout sfn-f--large" id="sfs-cout" hidden></p>
+            ${sfsChampHtml({ propose: true, id: 's-apport', bloc: 'sfs-apport', lab: 'Votre apport', val: null, unite: '€',
+              aide: 'Ce que vous payez sans l’emprunter. Le montant emprunté s’en déduit, et inversement.' })}
+            ${sfsChampHtml({ propose: creation, id: 's-montant', lab: 'Montant emprunté', val: s.montant_emprunte, unite: '€', requis: true })}
             ${sfsChampHtml({ propose: creation, id: 's-taux', lab: 'Taux nominal', val: s.taux_interet, unite: '%', requis: true, note: aideTaux })}
             ${sfsChampHtml({ propose: creation, id: 's-duree', lab: 'Durée', val: s.duree_ans || 20, unite: 'ans', mode: 'numeric', requis: true })}
             ${dispo ? sfsChampHtml({ id: 's-assurance', lab: 'Assurance emprunteur', val: s.assurance_mensuelle, unite: '€/mois',
@@ -21781,9 +22217,9 @@ function sfsRenderSaisie(el, s, dispo, taux) {
         <section class="sff-block">
           <div class="sff-block__h"><h2 class="sff-block__t">Votre situation</h2></div>
           <div class="sff-block__b"><div class="sfn-grid">
-            ${sfsChampHtml({ propose: creation, id: 's-revenus', lab: 'Revenus mensuels nets', val: s.revenus_mensuels, unite: '€/mois',
+            ${sfsChampHtml({ propose: creation, id: 's-revenus', lab: 'Revenus mensuels nets', val: s.revenus_mensuels, unite: '€/mois', origine: origines.revenus || '',
               aide: 'Les vôtres, ou ceux de tous les emprunteurs.' })}
-            ${sfsChampHtml({ propose: creation, id: 's-loyer-banque', lab: 'Loyer du bien', val: s.loyer_exige_banque, unite: '€/mois',
+            ${sfsChampHtml({ propose: creation, id: 's-loyer-banque', lab: 'Loyer du bien', val: s.loyer_exige_banque, unite: '€/mois', origine: origines.loyer || '',
               aide: `La banque en compte ${Math.round(SF_LOYER_RETENU * 100)} % dans vos revenus.` })}
           </div></div>
         </section>
@@ -21817,6 +22253,7 @@ function sfsRenderSaisie(el, s, dispo, taux) {
     </div>
   </div>`;
 
+  sfsApportMaj();
   sfsMaj();
   const page = el.querySelector('.sfs');
   page.addEventListener('input', sfsSaisie);
@@ -21831,6 +22268,8 @@ function sfsSaisie(e) {
   // Une frappe fait de la valeur une saisie : ni proposée, ni lue dans le PDF.
   if (e.type === 'input' && t?.dataset) { delete t.dataset.propose; delete t.dataset.lu; }
   sfsModifie = true;
+  if (e.type === 'input' && (t?.id === 's-apport' || t?.id === 's-montant')) sfsApportMaj(t.id);
+  if (e.type === 'change' && t?.id === 's-bien') sfsSuivreBien();
   sfsMaj();
 }
 
@@ -21843,6 +22282,7 @@ function sfsLireEcran() {
     bienId: $('s-bien')?.value || null,
     date: $('s-date-doc')?.value || null,
     montant: nombre('s-montant'), taux: nombre('s-taux'), duree: nombre('s-duree'),
+    apport: $('sfs-apport')?.hidden === false ? nombre('s-apport') : null,
     assurance: $('s-assurance') ? nombre('s-assurance') : null,
     revenus: nombre('s-revenus'), loyer: nombre('s-loyer-banque'),
     notes: ($('s-notes')?.value || '').trim() || null,
@@ -21879,6 +22319,8 @@ function sfsErreur(id, message) {
 function sfsValider(e) {
   const ok = [
     sfsErreur('s-nom', e.nom ? '' : 'Donnez un nom à cette simulation.'),
+    !document.getElementById('s-apport') || sfsErreur('s-apport', Number.isNaN(e.apport) ? 'Montant illisible.'
+      : e.apport > (sfSimApport(1, allBiens.find(b => b.id === e.bienId))?.cout ?? Infinity) ? 'Votre apport dépasse le coût de l’opération.' : ''),
     sfsErreur('s-montant', Number.isNaN(e.montant) ? 'Montant illisible.' : e.montant > 0 && e.montant <= 20000000 ? '' : 'Indiquez le montant emprunté.'),
     sfsErreur('s-taux', Number.isNaN(e.taux) ? 'Taux illisible.' : e.taux !== null && e.taux >= 0 && e.taux <= 20 ? '' : 'Indiquez un taux entre 0 et 20 %.'),
     sfsErreur('s-duree', Number.isNaN(e.duree) ? 'Durée illisible.' : e.duree >= 1 && e.duree <= 40 && Number.isInteger(e.duree) ? '' : 'Indiquez une durée entière, de 1 à 40 ans.'),
@@ -22404,13 +22846,13 @@ function sfsAppliquerLecture(lu, { forcer = false } = {}) {
   for (const [id, v] of Object.entries(plan.remplir)) {
     const el = $(id);
     el.value = id === 's-duree' ? String(v) : sfnFormaterNombre(v);
-    delete el.dataset.propose;
+    sfFaireSienne(el);   // elle ne vient plus de la fiche : sa mention s'en va
     el.dataset.lu = '1';
   }
   // Le taux vient du document : la mention du taux moyen officiel ne vaut plus.
   if (plan.remplir['s-taux'] != null) { const n = $('s-taux-aide'); if (n) n.innerHTML = sfsLienTauxParDuree(); }
-  // Le montant aussi : l'aide « coût de l'opération, ôtez votre apport » ne vaut plus.
-  if (plan.remplir['s-montant'] != null) $('s-montant-aide')?.closest('.sf-aide')?.remove();
+  // Le montant aussi : l'apport est ce qui reste du coût.
+  if (plan.remplir['s-montant'] != null) sfsApportMaj('s-montant');
   const date = $('s-date-doc');
   if (date && lu.date && (!date.value || forcer || date.dataset.lu === '1')) { date.value = lu.date; date.dataset.lu = '1'; plan.repris.push('date'); }
   const nom = $('s-nom');
@@ -23437,7 +23879,7 @@ function renderAssociesList() {
         <div>
           <label class="sci-form-label">Type de contrat</label>
           <select class="sci-form-input" onchange="updateAssocie(${i},'type_contrat',this.value)">
-            ${['','CDI','CDD','Indépendant / Libéral','Fonctionnaire','Chef d\'entreprise','Retraité','Autre'].map(t=>`<option value="${t}" ${(a.type_contrat||'')===t?'selected':''}>${t||'—'}</option>`).join('')}
+            ${['', ...SF_CONTRATS].map(t=>`<option value="${esc(t)}" ${(a.type_contrat||'')===t?'selected':''}>${esc(t||'—')}</option>`).join('')}
           </select>
         </div>
         <div>
@@ -23456,6 +23898,7 @@ function fillAssocieFromProfile(i) {
   sciAssocies[i].nom = p.last_name || sciAssocies[i].nom;
   sciAssocies[i].telephone = p.phone || sciAssocies[i].telephone;
   sciAssocies[i].email = p.email || currentUser?.email || sciAssocies[i].email;
+  for (const k of SF_SITUATION) sciAssocies[i][k] = sciAssocies[i][k] || userPrefs?.emprunteur?.[k] || '';
   renderAssociesList();
   showNotif('Informations reprises depuis votre profil');
 }

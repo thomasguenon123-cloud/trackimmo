@@ -815,6 +815,7 @@ html, body{ overflow-x:clip; }
 .mfs-charge-modal-grid{
   display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;
 }
+.mfs-charge-modal-grid > .sfn-estim{ grid-column:1 / -1; margin-top:0; }
 @media(max-width:600px){.mfs-charge-modal-grid{grid-template-columns:minmax(0,1fr);}}
 .mfs-cerfa-info{
   background:rgba(245,158,11,0.07);border:1px solid rgba(245,158,11,0.2);
@@ -1227,6 +1228,9 @@ html, body{ overflow-x:clip; }
 /* La source d'un taux : en italique, en clair, sous ce qu'elle justifie. */
 .sf-source{ display:block; font-style:italic; font-size:var(--sf-font-caption);
   color:var(--sf-text-2); line-height:var(--sf-lh-snug); white-space:normal; }
+.sf-source[hidden]{ display:none; }
+/* L'origine d'une valeur reprise d'une autre fiche, sous son champ (sfReprendre, v=135). */
+.sf-field > .sf-source{ margin-top:var(--sf-space-2); }
 /* Un lien dans le texte : sa zone de toucher dépasse sa ligne (44 px au doigt), sans la décaler. */
 .sfs-lien{ display:inline-block; padding-block:14px; margin-block:-14px; color:var(--sf-text); text-decoration:underline; text-underline-offset:2px; }
 .sfs-lien:hover{ color:var(--sf-brand-vivid); }
@@ -1236,6 +1240,9 @@ html, body{ overflow-x:clip; }
 .sfs-endet--alerte{ color:var(--sf-alert); }
 .sfn-r__v--alerte{ color:var(--sf-alert); }
 .sfs-lines .sff-line__v{ text-align:right; }
+.sfs-cout{ margin:0; font-size:var(--sf-font-body-sm); color:var(--sf-text-2); line-height:var(--sf-lh-normal); }
+.sfs-cout[hidden]{ display:none; }
+.sfs-cout b{ color:var(--sf-text); font-variant-numeric:tabular-nums; }
 .sfs-note, .sfs-bien__x{ margin:var(--sf-space-4) 0 0; font-size:var(--sf-font-body-sm);
   color:var(--sf-text-2); line-height:var(--sf-lh-normal); }
 .sfs-bien__x{ margin:0 0 var(--sf-space-4); }
@@ -1305,6 +1312,12 @@ html, body{ overflow-x:clip; }
 .sfs-garder{ display:flex; align-items:center; gap:var(--sf-space-4); margin-top:var(--sf-space-4); }
 .sfs-garder input{ width:20px; height:20px; flex-shrink:0; margin:0; cursor:pointer; accent-color:var(--sf-text); }
 .sfs-garder label{ padding-block:var(--sf-space-3); font-size:var(--sf-font-body-sm); color:var(--sf-text); cursor:pointer; }
+/* Ce qu'une visite propose à la fiche, ligne par ligne (v=135). Des <span> : tout vit dans le <p> de la fenêtre. */
+.sfc-report{ display:flex; align-items:center; gap:var(--sf-space-4); min-height:44px; cursor:pointer; color:var(--sf-text-2); }
+.sfc-report input{ width:20px; height:20px; flex-shrink:0; margin:0; cursor:pointer; accent-color:var(--sf-text); }
+.sfc-report span{ min-width:0; overflow-wrap:anywhere; }
+.sfc-report b{ color:var(--sf-text); font-variant-numeric:tabular-nums; }
+.sfc-report__loi{ display:block; margin-top:var(--sf-space-3); }
 /* L'estimation de mensualité sous le champ du formulaire d'un bien. */
 .sfn-estim{ display:flex; flex-wrap:wrap; align-items:center; gap:var(--sf-space-3) var(--sf-space-4);
   margin-top:var(--sf-space-3); padding:var(--sf-space-4) var(--sf-space-5);
@@ -2402,6 +2415,8 @@ details.sfn-sec[open] .sfn-sec__chev{ transform:rotate(180deg); }
 .sfn-f[hidden]{ display:none; }
 /* Sur ce fond, --sf-text-3 tombe sous le seuil AA : les étiquettes montent d'un cran. */
 .sfn .sf-label{ color:var(--sf-text-2); }
+/* Avec ou sans « ? » (16 px), deux champs voisins commencent à la même hauteur (v=135 : 2 px d'écart). */
+.sfn .sf-tete, .sfn .sf-field > .sf-label{ min-height:16px; }
 .sfn .sf-hint{ color:var(--sf-text-2); }
 .sfn .sf-hint--error{ color:var(--sf-loss); }
 .sfn .sf-pick{ display:flex; width:100%; }
