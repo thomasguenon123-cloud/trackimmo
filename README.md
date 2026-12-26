@@ -37,7 +37,8 @@ npm test          # node --test, aucune dépendance à installer
    code, vérifier que le test tombe).
 
 Les consignes détaillées (règles produit, sources uniques, pièges connus)
-sont dans [`CLAUDE.md`](CLAUDE.md).
+sont dans [`CLAUDE.md`](CLAUDE.md), et le détail par sujet dans
+[`docs/consignes/`](docs/consignes/).
 
 ## Organisation du dépôt
 

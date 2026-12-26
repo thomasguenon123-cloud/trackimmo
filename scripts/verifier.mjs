@@ -11,12 +11,13 @@
 
    Chaque étape dit ce qu'elle a vérifié et ce qui est cassé. Code de sortie :
    0 si tout passe, 1 sinon. Les règles viennent de CLAUDE.md (Méthode de
-   travail 1, 3, 4 ; Pièges : ESLint no-undef, banc). */
+   travail 1, 3, 4) et de docs/consignes/tests.md (ESLint no-undef, banc). */
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { rappel } from './consignes.mjs';
 
 const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = Object.fromEntries(process.argv.slice(2).map(a => { const [k, v] = a.replace(/^--/, '').split('='); return [k, v ?? true]; }));
@@ -64,7 +65,12 @@ etape('version ?v= d’index.html', () => {
     : [false, `${touche.join(', ')} changé depuis ${base}, mais index.html reste en v=${uniques[0]} : passer à v=${avant + 1}`];
 });
 
-// ── 3. Les variables indéfinies (CLAUDE.md, pièges : ESLint no-undef) ─────
+// ── Les fiches de consignes concernées : un rappel, jamais un refus ───────
+etape('consignes concernées (rappel)', () => {
+  try { return [true, rappel(args.base)]; } catch (e) { return [true, `rappel impossible : ${String(e.message || e).split('\n')[0]}`]; }
+});
+
+// ── 3. Les variables indéfinies (docs/consignes/tests.md : ESLint no-undef) ─
 // Toujours avec un TÉMOIN : ESLint 10 a perdu le format « unix », et un
 // format absent donnait « 0 erreur » sans rien avoir lu.
 if (!args.rapide) etape('variables indéfinies (ESLint no-undef, avec témoin)', () => {
