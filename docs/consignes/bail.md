@@ -1,0 +1,49 @@
+# Documents du bail, logement, immeuble
+
+> À lire avant de toucher à : un courrier, un document archivé, le bail, l'état des lieux, un logement, un immeuble, le départ d'un locataire.
+> Dans le code : `sfCourrier*`, `sfMentions*`, `sfBailleur*`, `sfArchiver*`, `sfDoc*`, `sfConge*`, `sfSortie*`, `sfDepot*`, `sfBail*`, `sfLoc*`, `loc*`, `sfFenetreBail*`, `docs/textes-officiels/`, `test/sql/`.
+> Voir aussi : `loyers.md`, `droit.md`, `serveur.md`. Règles communes : `CLAUDE.md`. ⚠️ Ce fichier est public.
+
+## Règles
+
+- **Archive des documents du bail** (v=126, THO-181) : table `documents_bail`, fichiers dans l'espace
+  privé `locataires-documents`, sous `<compte>/<document>/`, nom neutre. **La ligne d'abord, avec son
+  chemin choisi d'avance, puis le fichier** ; l'envoi échoue, la ligne repart. Empreinte vérifiée avant
+  de remettre un PDF. En base, seuls bougent l'exemplaire signé et sa date ; une seule quittance par
+  locataire et par période (`23505` : ouvrir celle qui existe). Le document se tire de `valeurs`, et de
+  rien d'autre.
+- **Documents du bail** (demande du 25/12, THO-180 ; cadrage dans Linear ; restent le bail et l'état
+  des lieux ; signature sur papier, puis scan) : ⚠️ **Un texte légal se COPIE, il ne s'écrit jamais** : les
+  textes exacts sont dans `docs/textes-officiels/`, verrouillés par `textes-officiels.test.js`.
+  Un bail suit la version en vigueur le jour où il est CONCLU OU RENOUVELÉ (contrat type du
+  01/10/2026, notice du 18/10/2026 ; un modèle trouvé sur Internet peut être périmé). Chaque
+  règle se vérifie deux fois, dans le texte puis chez service-public ou à l'ANIL. Ce qui manque
+  se dit ; un document définitif ne bouge plus ; tout se fabrique sur l'appareil (la brique existe :
+  `sfCourrierPdf()`). L'inventaire
+  appartient au LOGEMENT, jamais au modèle. Une SCI familiale a un bail vide de trois ans, pas
+  six : `mfEcheancesBail` se trompe encore (THO-185).
+  **Décidé par Thomas les 25 et 26/12** : le logement, le bail, l'immeuble, puis l'inventaire et l'état des
+  lieux (la loi les place à la remise des clés, art. 25-5), le tout après les outils d'achat ; **aucune mention « Projet » sur le PDF**, le rappel se dit à l'écran ;
+  la fonction reste réservée à son compte jusqu'à la relecture par une ADIL, qu'il demande lui-même.
+  ⚠️ Le contrat type décrit entre crochets la clause de solidarité et les autres motifs de résiliation, il ne
+  les rédige pas : leur texte se cherche à une source officielle.
+- **Le logement et l'immeuble** (THO-182, THO-186 ; en base depuis le 25/12, aucun écran encore) : Thomas vise
+  un immeuble de plusieurs lots. Table `logements` : un appartement en a un, un immeuble en a plusieurs. Ce qui vaut
+  pour tout l'immeuble est sur `biens` (`habitat`, `regime_juridique`, `periode_construction`, `parties_communes`,
+  `acces_tic`), dit une seule fois. **NULL : pas répondu ; texte vide : « aucun »**, et c'est une réponse. DPE : celui
+  du logement dans un immeuble, celui du bien sinon. `locataires.logement_id` suit le bien (changer de bien le
+  vide) ; `cotitulaires` : les autres signataires ; `bail` : les réponses en attendant le document.
+  ⚠️ **Un bien n'a toujours qu'un loyer par mois** (contrainte UNIQUE, et l'application s'appuie dessus) : plusieurs
+  loyers demandent un script ET une version, ensemble. Éprouvé par `bash test/sql/logements.sh`.
+
+## Sources uniques
+
+| Règle | Source unique |
+|---|---|
+| Un courrier : son contenu (révision, quittance) · en texte · à l'écran · en PDF · au nom de qui, en lignes | `sfLettreRevision()`, `sfQuittanceDocument()` · `sfCourrierTexte()` · `sfCourrierHtml()` · `sfCourrierPdf()` · `sfBailleur(bien, sci)`, `sfBailleurLignes()` |
+| Ce qu'un courrier demande aux fiches (adresses, SIREN, greffe) : ce qui manque · le formulaire · l'écrire · bailleur inconnu | `sfMentions()` · `sfMentionsHtml()` · `sfMentionsEnregistrer()` · `sfSansBailleur()` |
+| Adresse d'un logement en lignes · SIREN d'une société · nom d'un PDF remis · somme en toutes lettres · « d'avril 2026 » | `sfAdresseLogement()` · `sfSiren()` · `sfNomPdf()` · `sfSommeEnLettres()` · `sfDeMois()` |
+| Archiver un document du bail · relire son PDF, vérifié · préparer un exemplaire signé · ses fichiers avant de supprimer un locataire | `sfArchiver()` · `sfDocLirePdf()` · `sfDocSigne()` · `sfDocFichiers()`, appelée par `sfSupprimerLocataires()` |
+| La fenêtre d'un acte du bail (dessiner, fermer) · aller compléter la fiche d'un locataire, et revenir | `sfFenetreBail()`, `sfFenetreBailFermer()` · `sfAllerLocataire(locId, champ, vers)` |
+| Texte exact d'un contrat type, de la notice, d'un article du bail | `docs/textes-officiels/` — jamais de mémoire |
+| Dates d'un départ (congé, préavis, clés, dépôt) : les saisir · un jour qui existe, dans une année plausible | `sfBailSaisirDate()` · `sfDateEntre()` |
