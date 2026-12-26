@@ -426,6 +426,11 @@ transcription.
   52 m²) : la courbe passe par les chiffres publiés, et un immeuble se compte logement par logement. Sous
   30 annonces, ou si la source se dit peu précise : « à prendre avec prudence ». Les communes à loyers
   plafonnés vivent dans `SF_PLAFOND` (neuf décrets, jusqu'au 24/11/2028 ; une commune peut en sortir avant).
+  **Résidence gérée** (THO-196 : services, étudiante, tourisme, EHPAD) : le loyer y est en général celui du bail
+  commercial de l'exploitant. La fiche prévient SANS cacher la proposition. Le titre suffit ; dans le texte, il faut une
+  tournure qui désigne le bien (« en résidence étudiante »), jamais « résidence calme » ni « proche d'un EHPAD ». L'annonce ne
+  se garde pas : ce qu'elle en dit va dans des Notes vides, où la fiche rouverte le relit.
+  Garde : `residence-geree.test.js`.
   L'édition suivante paraît en décembre : la méthode, ses preuves et la marche à suivre sont dans
   `loyers/LISEZMOI.md`. Garde : `loyer-marche.test.js`, et à l'écran `banc/loyer.mjs`.
 - **« Hors crédit »** (THO-195, choix de Thomas, 26/12) : un cashflow sans mensualité garde son chiffre et dit
@@ -757,6 +762,7 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 | Coût d'un bien, frais compris · frais d'agence qui s'ajoutent au prix | `mfMontantAcquisition()`, seule addition · `sfFraisAgenceEnPlus()` |
 | Frais de notaire estimés · sont-ils une estimation ? | `sfNotaireCalcule()` · `sfNotaireAuto()` |
 | Loyer de marché : au m² pour une surface · d'un ou de plusieurs logements · ce qui invite à la prudence · dans le formulaire | `sfMarcheM2()` · `sfMarcheCalcul()` · `sfMarchePrudence()` (`SF_MARCHE`) · `sfnMarcheMaj()` |
+| Une résidence gérée ? (titre, texte) · ce qu'en dit l'écran, et ses sources | `sfResidenceGeree()` · `sfResidenceHtml()` (`SF_RESIDENCE`) |
 | Commune d'une fiche et son code Insee, arrondissements compris · ses loyers sont-ils plafonnés ? | `sfCommuneFiche(cp, ville)` · `sfPlafond(code)` (`SF_PLAFOND`) |
 | Source d'une annonce d'après son lien | `sfSourceDepuisLien()` (`SF_SOURCES_DOMAINES` ⊂ `TI_BIENS.SOURCES`) |
 | Montant saisi à l'année, compté par mois | `sfnChampAnnuel()`, appliqué dans `getFormData()` |
@@ -1094,6 +1100,10 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 - **Un test qui pose lui-même sa donnée ne voit pas un nom de champ faux** (v=130) : `b.type` au lieu de
   `b.type_bien` passait tous les tests, et la ligne ne se serait jamais affichée. Vérifier chaque champ lu
   contre `TI_BIENS.CHAMPS`, puis les noms dans la vraie base.
+- **Un regard en arrière dans un motif (`(?<!`, `(?<=`) empêche TOUT app.js de démarrer** sur un Safari d'avant
+  mars 2023 (16.4), et le banc, sous Chromium, n'en voit rien (THO-196). Garde : `tactile.test.js`.
+- **Un lien du BOFiP qui finit par une date mène à une VERSION, souvent remplacée** : prendre le permalien sans date, et
+  lire « Version en vigueur ». De même, un article cité peut être abrogé à date fixe : le 261 D du CGI l'est au 01/01/2027.
 - `node --check` ne voit pas une variable hors portée.
 - Une couleur qui « ne prend pas » : chercher qui l'écrit en JS (style en ligne).
 - Quand un affichage diffère selon l'écran : chercher un second mapping.

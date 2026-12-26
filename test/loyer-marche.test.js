@@ -518,3 +518,37 @@ test('un nouveau formulaire repart de zéro', () => {
   const debut = SRC.search(/^async function renderNouveau\(/m);
   assert.match(SRC.slice(debut, debut + 400), /sfnMarche = sfnMarcheNeuf\(\);/, 'les logements d’un immeuble passeraient d’une fiche à l’autre');
 });
+
+test('une résidence gérée prévient sans cacher la proposition, et jusqu’après l’avoir acceptée (THO-196)', async () => {
+  const f = await fiche({ ...T2, 'f-titre': 'T2 résidence services seniors' });
+  assert.match(net(f.html('f-marche-notes')), /^Résidence services : ce loyer de marché ne s’y applique sans doute pas\. En général/);
+  assert.match(f.bloc(), /Environ 480 € par mois/, 'la proposition reste');
+  f.els['f-marche-charges'].value = '60'; await f.maj();
+  f.ctx.sfnMarcheUtiliser();
+  assert.match(f.bloc(), /^Loyer de marché repris : .* Résidence services : ce loyer de marché ne s’y applique sans doute pas\./);
+  // TÉMOIN : la même fiche, dans une résidence ordinaire.
+  assert.doesNotMatch((await fiche({ ...T2, 'f-titre': 'T2 résidence calme, proche d’un EHPAD' })).bloc(), /ne s’y applique/);
+});
+
+test('ce que l’annonce lue dit de la résidence reste sur la fiche, même si son titre n’en dit rien', async () => {
+  for (const [annonce, attendu] of [['Studio 46 m²\nVendu en résidence étudiante, 72 000 €', /Résidence étudiante : ce loyer/], ['Studio 46 m²\nProche d’une résidence étudiante, 72 000 €', null]]) {
+    const f = await fiche({ ...T2, 'f-titre': 'Studio 46 m²' });
+    const notes = f.els['f-notes'] = { id: 'f-notes', value: '', dataset: {}, style: {}, setAttribute() {}, removeAttribute() {} };
+    f.els['sfn-annonce-texte'] = { value: annonce };
+    f.ctx.sfnRemplirDepuisAnnonce(); await f.maj();
+    assert.equal(notes.value, attendu ? 'En résidence étudiante, d’après l’annonce.' : '');
+    // Des notes déjà écrites se gardent, et la fiche prévient quand même.
+    notes.value = 'Rappeler lundi'; f.ctx.sfnRemplirDepuisAnnonce(); await f.maj();
+    assert.equal(notes.value, 'Rappeler lundi');
+    assert.match(f.bloc(), /Environ 480 €/, 'témoin');
+    if (attendu) assert.match(f.bloc(), attendu); else assert.doesNotMatch(f.bloc(), /ne s’y applique/);
+  }
+});
+
+test('la fiche rouverte relit dans ses Notes ce que l’annonce disait (THO-196)', async () => {
+  const f = await fiche({ ...T2, 'f-titre': 'Studio 46 m²' });
+  assert.doesNotMatch(f.bloc(), /ne s’y applique/, 'témoin');
+  f.els['f-notes'] = { id: 'f-notes', value: lire(f.ctx, 'sfResidenceNote')('EHPAD') };
+  await f.maj();
+  assert.match(f.bloc(), /EHPAD : ce loyer de marché ne s’y applique sans doute pas/);
+});
