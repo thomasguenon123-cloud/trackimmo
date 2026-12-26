@@ -136,7 +136,7 @@ test('chaque choix proposé par l’écran est accepté par la base', async () =
   let html = '';
   ctx.openEcheanceModal(null); html += els['adm-modal-body'].innerHTML;
   await ctx.openContactModal(null); html += els['adm-modal-body'].innerHTML;
-  ctx.mfOpenChargeModal({ bien_id: 'b' }); html += els['detail-content'].innerHTML;
+  await ctx.mfOpenChargeModal({ bien_id: 'b' }); html += els['detail-content'].innerHTML;
   for (const [id, admis] of Object.entries(BASE)) {
     const liste = html.match(new RegExp(`<select[^>]*id="${id}"[\\s\\S]*?</select>`))[0];
     const choix = [...liste.matchAll(/<option value="([^"]*)"/g)].map(m => m[1]).filter(Boolean);

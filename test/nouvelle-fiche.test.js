@@ -24,7 +24,7 @@ const { charger, injecter, lire } = require('./charger-app');
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
 const ESPACE_FINE = ' ';
 
-const NOMBRES = ['f-surface', 'f-prix', 'f-loyer', 'f-mensualite', 'f-duree', 'f-copro', 'f-assurance',
+const NOMBRES = ['f-surface', 'f-prix', 'f-prix-achat', 'f-loyer', 'f-mensualite', 'f-duree', 'f-copro', 'f-assurance',
   'f-taxe', 'f-notaire', 'f-travaux', 'f-agence', 'f-sci', 'f-charges-loc', 'f-loyer-travaux', 'f-charges-travaux', 'f-dpe-min', 'f-dpe-max'];
 
 /* Un DOM de formulaire : juste ce que getFormData, la validation et

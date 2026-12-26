@@ -45,18 +45,19 @@ const tous = (lecteur, cles) => Object.fromEntries(cles.split(' ').map(k => [k, 
 const PENSE_BETE = ['notes', 'adresse'];
 // Saisie sans usage, connue et attendue dans THO-197. Cette liste ne fait que RACCOURCIR.
 const DETTE = 'dette';
-const DETTES_MAX = 9;
+const DETTES_MAX = 8;
 
 const CARTE = {
   getFormData: { duree_credit_ans: 'sfsPreremplir', source: DETTE, ...tous('renderBienDetail', 'titre ville code_postal type_bien surface_m2 prix_affiche lien_annonce statut balise '
     + 'frais_notaire travaux frais_agence creation_sci mensualite_credit charge_copro assurance_logement taxe_fonciere '
     + 'loyer_en_etat charges_locataire_etat loyer_apres_travaux charges_locataire_travaux intermediaire telephone mail notes') },
+  sfnAchat: { prix_achat: 'sfPrix', date_achat: 'sfPossede' },
   getLocataireFormData: {
     ...tous('mfCarteLocataire', 'nom prenom email telephone type_bail charges_bail depot_garantie documents statut'), notes: 'openLocataireModal',
     bien_id: 'mfLocataireForBienMonth', date_entree: 'sfProrataBail', date_sortie: 'sfProrataBail', loyer_bail_hc: 'sfLoyerBail', jour_paiement: 'sfJourEcheance',
     ...tous(DETTE, 'date_naissance profession employeur revenus_mensuels garant_nom garant_lien garant_revenus'),
   },
-  mfSaveCharge: { ...tous('mfSuiviCharge', 'libelle categorie montant date_charge recuperable_locataire'), notes: 'mfOpenChargeModal', bien_id: 'mfChargesDuMois', lissable: 'mfChargesDuMois', frequence: DETTE },
+  mfSaveCharge: { ...tous('mfSuiviCharge', 'libelle categorie montant date_charge recuperable_locataire'), notes: 'mfOpenChargeModal', bien_id: 'mfChargesDuMois', lissable: 'mfChargesDuMois', frequence: 'sfChargePas' },
   sfcCompteRenduDepuisEcran: { ...tous('sfcRenderLecture', 'date_visite type_visite adresse bien_id locataire_id conforme note_sur_5 notes') },
   saveAction: tous('renderBienDetail', 'bien_id type_action date_action commentaire'),
   saveSim: { ...tous('sfsRenderLecture', 'nom_simulation bien_id date_document revenus_mensuels loyer_exige_banque notes'),

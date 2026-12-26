@@ -55,9 +55,9 @@ export function indices() {
 
 export function jeu({ admin = false, piege = false } = {}) {
   // La base d'après la migration de la v=114 (type « Maison », frais d'agence compris ou non),
-  // celle du prêt réel (v=109) et celle du DPE (v=120).
+  // celle du prêt réel (v=109), celle du DPE (v=120), celle du prix payé et de la fin d'une charge (v=133).
   const DPE = { etage: null, dpe_classe: null, ges_classe: null, dpe_date: null, dpe_numero: null, dpe_depense_min: null, dpe_depense_max: null, dpe_prix_energie: null, dpe_origine: null, dpe_non_soumis: null, adresse: null };
-  const u = { user_id: 'u1', is_test: false, frais_agence_inclus: null, date_premiere_echeance: null, ...DPE, created_at: '2026-09-01T10:00:00Z', updated_at: '2026-11-20T10:00:00Z' };
+  const u = { user_id: 'u1', is_test: false, frais_agence_inclus: null, date_premiere_echeance: null, prix_achat: null, date_achat: null, ...DPE, created_at: '2026-09-01T10:00:00Z', updated_at: '2026-11-20T10:00:00Z' };
   const biens = [
     { ...F.IMMEUBLE, ...u, surface: 120, type_bien: 'Immeuble', date_premiere_echeance: '2026-01-05' },
     { ...F.T3_LYON, ...u, surface: 68, type_bien: 'T3', etage: 2, dpe_classe: 'D', ges_classe: 'B', dpe_date: '2023-06-11', dpe_numero: '2369E0000000A', dpe_depense_min: 970, dpe_depense_max: 1380, dpe_prix_energie: '2021', dpe_origine: 'dpe' },
@@ -87,10 +87,13 @@ export function jeu({ admin = false, piege = false } = {}) {
                statut: paye ? 'Payé' : 'En attente', date_encaissement: paye ? `2026-${String(mois).padStart(2, '0')}-05` : null };
     }),
     charges_reelles: [{ id: 'charge-1', ...u, bien_id: F.IMMEUBLE.id, date_charge: '2026-04-15', categorie: 'Autre',
-                        libelle: 'Réparation chaudière', montant: 455, frequence: 'Ponctuelle', recuperable_locataire: false, lissable: false },
+                        libelle: 'Réparation chaudière', montant: 455, frequence: 'Ponctuelle', date_fin: null, recuperable_locataire: false, lissable: false },
       // Saisis en charge pour la déclaration, déjà dans la mensualité (THO-174).
       { id: 'charge-2', ...u, bien_id: F.IMMEUBLE.id, date_charge: '2026-03-31', categorie: 'Intérêts emprunt',
-        libelle: 'Relevé annuel de la banque', montant: 5700, frequence: 'Annuelle', recuperable_locataire: false, lissable: false }],
+        libelle: 'Relevé annuel de la banque', montant: 5700, frequence: 'Annuelle', date_fin: null, recuperable_locataire: false, lissable: false },
+      // Une charge qui se répète : une ligne en base, un paiement par mois (THO-197).
+      { id: 'charge-3', ...u, bien_id: F.IMMEUBLE.id, date_charge: '2026-03-15', categorie: 'Honoraires gestion',
+        libelle: 'Agence de gestion', montant: 62, frequence: 'Mensuelle', date_fin: null, recuperable_locataire: false, lissable: false }],
     // Une quittance de l'archive, signée, au nom de la SCI, avec une aide au logement (THO-13).
     documents_bail: [{ id: 'doc-1', user_id: 'u1', locataire_id: F.LOCATAIRE.id, bien_id: F.IMMEUBLE.id, type: 'quittance', date_document: '2026-11-10',
       periode_debut: '2026-11-01', periode_fin: '2026-11-30', modele: 'quittance 1', pdf_path: 'u1/doc-1/document.pdf', pdf_empreinte: '0'.repeat(64),

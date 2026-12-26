@@ -198,7 +198,7 @@ test('un compte sans aucun bien pose la question à la base, une seule fois', as
     await ctx.sfVerifierBiensColonne('frais_agence_inclus'); await ctx.sfVerifierBiensColonne('frais_agence_inclus');
     assert.deepEqual([ctx.sfBiensV114(), demandes], [attendu, 1]);
   }
-  assert.match(CODE, /async function renderNouveau[\s\S]{0,400}await Promise\.all\(\['frais_agence_inclus', 'dpe_classe'\]\.map\(sfVerifierBiensColonne\)\);/, 'demandé avant de dessiner la fiche');
+  assert.match(CODE, /async function renderNouveau[\s\S]{0,400}await Promise\.all\(\['frais_agence_inclus', 'dpe_classe', 'date_achat'\]\.map\(sfVerifierBiensColonne\)\);/, 'demandé avant de dessiner la fiche');
 });
 
 test('le script joué par Thomas : le type et la colonne ensemble, et rien d\'autre', () => {
