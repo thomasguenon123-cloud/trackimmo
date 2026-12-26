@@ -534,8 +534,9 @@ transcription.
   se cochent sur place. Les envois partent **l'un après l'autre**
   (`sfFiscalEnFile`) : une saisie faite pendant un envoi attend son tour, une
   valeur inchangée ne part pas, une saisie illisible se dit sous son champ.
-  Un bien via une SCI : état vide qui mène à l'onglet SCI. Garde :
-  `comparateur-fiscal.test.js`.
+  Un bien via une SCI : état vide qui mène à l'onglet SCI. Gardes :
+  `comparateur-fiscal.test.js`, et `comparateur-contre-calcul.test.js`, qui refait
+  les quatre régimes d'après les textes : une loi change, on change les DEUX.
 - **Prêt réel et intérêts déclarés** (v=109, refait en v=117, THO-168) : le prêt
   réel d'un bien EST sa simulation retenue, située dans le temps par la date de sa
   première échéance (`biens.date_premiere_echeance`), son seul champ propre. La
