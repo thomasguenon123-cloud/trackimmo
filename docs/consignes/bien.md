@@ -17,7 +17,8 @@
   est dit, il prend la place du prix affiché PARTOUT (`sfPrix()`), et le prix affiché reste lisible sur la fiche.
   `prix_affiche` ne se lit seul que pour dire le prix de l'annonce. La date de l'acte se demande vide, jamais à venir ;
   ce qu'elle change aux chiffres : `suivi.md`. Remis en prospection, un bien perd sa date et garde son prix convenu.
-  Sans les colonnes (`sfBiensV133()`), rien ne se propose ni ne s'envoie. Garde : `achat-et-charges.test.js`.
+  Les colonnes viennent de `MIGRATION-ACHAT-ET-CHARGES.sql` (joué le 26/12) : sans elles (`sfBiensV133()`), rien ne se propose
+  ni ne s'envoie. Garde : `achat-et-charges.test.js`.
 - **Biens de test** (v=94) : ils restent dans la LISTE des biens, marqués
   « Test », et sortent de tout ce qui agrège, gère ou déclare — avec leurs
   loyers, charges et locataires, filtrés au chargement. Seul un administrateur

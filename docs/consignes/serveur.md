@@ -30,7 +30,7 @@
 |---|---|
 | Détacher les biens d'une SCI avant de la supprimer | `sciDetacherBiens()` |
 | Nom d'affichage du compte | `sfProfilNom()` |
-| Une colonne de `biens` existe-t-elle déjà en base ? | `sfBiensColonne()`, `sfVerifierBiensColonne()` — `sfBiensV114()`, `sfBiensV120()` |
+| Une colonne de `biens` existe-t-elle déjà en base ? | `sfBiensColonne()`, `sfVerifierBiensColonne()` — `sfBiensV114()`, `sfBiensV120()`, `sfBiensV133()` · celle d'une charge (`date_fin`) : `sfChargeFinDispo()` |
 | Fichiers d'une SCI à effacer avec elle (ses documents ET tout son dossier `uid/<sci>/` ; lus AVANT, effacés APRÈS la ligne) | `sciFichiers()` |
 | Ce que le générateur de données d'administration de test écrit, et la seule chose que sa purge reconnaît | `SF_TEST_ADMIN` |
 | Un compte est-il actif ? (base · fonctions serveur) | `sf_compte_actif()` · `compteActif(req)` |

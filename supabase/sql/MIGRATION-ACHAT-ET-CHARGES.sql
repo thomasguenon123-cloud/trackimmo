@@ -2,7 +2,14 @@
 -- MIGRATION-ACHAT-ET-CHARGES.sql — THO-197, points 1 et 4, 26/12/2026
 -- Le prix réellement payé, la date d'achat, et la fin d'une charge qui se répète.
 --
--- STATUT : À JOUER. Éprouvé sur un PostgreSQL jetable (test/sql/achat-et-charges.sh).
+-- STATUT : JOUÉ le 26/12/2026, par une session Claude Code et non par Thomas, qui l'a
+-- délégué (migration « prix_achat_et_fin_de_charge »). Vérifié en lecture : les trois colonnes
+-- présentes, vides et sans valeur par défaut, leurs trois contraintes actives, toutes les lignes
+-- inchangées (même empreinte avant et après sur `biens`, `charges_reelles`, `loyers_mensuels`,
+-- `locataires`, `sci` et `simulations_credit`), les règles d'accès des deux tables et leurs
+-- contraintes d'avant inchangées, le texte joué identique à ce fichier, l'API au courant des
+-- colonnes et rien de visible pour un visiteur, aucune alerte de sécurité nouvelle.
+-- Éprouvé d'abord sur un PostgreSQL jetable par test/sql/achat-et-charges.sh. La base réelle est en 17.
 -- ═══════════════════════════════════════════════════════════════════════════
 --
 -- POURQUOI.
