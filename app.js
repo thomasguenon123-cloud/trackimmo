@@ -17887,17 +17887,17 @@ function renderAdmAnnuaire(c) {
 // ─────────────────────────────────────────────
 // ONGLET 3 — ÉCHÉANCES
 // ─────────────────────────────────────────────
+/* Les types d'une échéance, et leur dessin. ⚠️ LA BASE N'ACCEPTE QUE CEUX-LÀ (contrainte
+   `sci_echeances_type_echeance_check`). L'écran proposait « Renouvellement », « Fiscal » et
+   « Administratif », qu'elle refuse : l'enregistrement échouait (v=132, relevé en base le
+   26/12/2026). Toute liste proposée se compare à la base : donnees-qui-suivent.test.js. */
+const SF_ECHEANCE_TYPES = { 'Assurance': 'bouclier', 'Déclaration fiscale': 'euro', 'Dépôt bilan': 'carnet',
+  'Renouvellement contrat': 'echange', 'Paiement': 'banque', 'Autre': 'pin' };
 function renderAdmEcheances(c) {
   const withDays = allEcheances.map(e => ({
     ...e,
     joursRestants: sfJoursJusqua(e.date_echeance)
   })).sort((a,b) => a.joursRestants - b.joursRestants);
-
-  // Meme regle que `roleIcons` : des cles du jeu unique, pas des emojis.
-  const typeIcons = {
-    'Assurance':'bouclier', 'Dépôt bilan':'carnet', 'Renouvellement':'echange',
-    'Fiscal':'euro', 'Administratif':'dossier', 'Autre':'pin'
-  };
 
   c.innerHTML = `
     <div class="adm-toolbar">
@@ -17922,7 +17922,7 @@ function renderAdmEcheances(c) {
         const dateStr = new Date(e.date_echeance).toLocaleDateString('fr-FR',{day:'2-digit',month:'long',year:'numeric'});
         return `
         <div class="ech-item ${e.est_faite?'ech-item-done':''}" onclick="openEcheanceModal('${e.id}')">
-          <div class="ech-icon">${sfAccIcon(typeIcons[e.type_echeance] || 'pin', 18)}</div>
+          <div class="ech-icon">${sfAccIcon(SF_ECHEANCE_TYPES[e.type_echeance] || 'pin', 18)}</div>
           <div class="ech-body">
             <div class="ech-title">${esc(e.titre)}</div>
             <div class="ech-meta">${esc(sciName)} · ${dateStr} ${e.recurrence&&e.recurrence!=='Aucune'?'· '+sfAccIcon('echange',12)+' '+esc(e.recurrence):''}</div>
@@ -18193,7 +18193,7 @@ async function deleteContact() {
 function openEcheanceModal(id) {
   editingEcheanceId = id;
   const e = id ? allEcheances.find(x=>x.id===id) : null;
-  const types = ['Assurance','Dépôt bilan','Renouvellement','Fiscal','Administratif','Autre'];
+  const types = Object.keys(SF_ECHEANCE_TYPES);
   const recs  = ['Aucune','Annuelle','Semestrielle','Trimestrielle','Mensuelle'];
 
   document.getElementById('adm-modal-title').textContent = id ? 'Modifier l\'échéance' : '＋ Nouvelle échéance';

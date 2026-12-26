@@ -14,6 +14,12 @@ que les erreurs trouvées par le crible ne se refassent pas. Chaque règle vient
   chaque champ enregistré nomme son lecteur ; sa liste de dettes ne fait que raccourcir.
 - **Un choix proposé agit.** Un réglage qui ne change rien ment, et peut fausser un chiffre. Trouvé : une charge « Mensuelle »
   comptée une seule fois, un « Rappel » jamais lu, une échéance « Annuelle » sans suivante (ces deux derniers corrigés en v=132).
+- **Un choix proposé est un choix que la base accepte.** Trouvé le 26/12 : trois types d'échéance sur six, refusés à l'enregistrement
+  depuis toujours. Le banc et les tests, sur une fausse base, n'en voyaient rien. Lire les contraintes `CHECK` en base, et tenir la
+  liste `BASE` de `donnees-qui-suivent.test.js`.
+- **Se mettre à la place d'un investisseur qui débute** (Thomas, 26/12, « pour chaque action et dev ») : avant de choisir une structure,
+  dérouler ce qu'il vit (l'appel de charges, la taxe d'octobre, le prix négocié) et prendre ce qui lui évite une manipulation ET un
+  chiffre faux. Une décision de ce genre se prend, s'explique et se note ; elle ne lui revient que si deux réponses se valent.
 - **Un formulaire part de ce qu'on sait déjà.** Ouvert depuis un bien, un locataire ou une SCI, il en reprend les valeurs, dit d'où
   elles viennent, et les laisse modifiables. Il ne remplace jamais une saisie. Trouvé : le loyer et les charges de la fiche
   redemandés pour le locataire ; l'adresse, le DPE et les travaux redemandés pour une visite.

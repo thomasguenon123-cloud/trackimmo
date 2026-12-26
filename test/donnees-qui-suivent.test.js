@@ -34,7 +34,7 @@ function app({ champs = {}, echeances = [], lecture = {} } = {}) {
   ctx.document.getElementById = id => els[id] || (id === 'adm-modal-save' || id === 'adm-modal-overlay' ? inerte() : null);
   ctx.showNotif = m => notifs.push(m);
   ctx.closeAdmModal = ctx.switchAdminTab = () => {};
-  return { ctx, ecrits, notifs };
+  return { ctx, ecrits, notifs, els };
 }
 
 test('le loyer du bail prend la place de l’estimé, sans remplacer une saisie', async () => {
@@ -118,6 +118,34 @@ test('une échéance qui se répète a une suivante, et une seule', async () => 
     await x.ctx.toggleEcheance('e', val);
     assert.equal(x.ecrits.length, 1, 'ni sans répétition, ni en décochant');
   }
+});
+
+/* Ce que la base accepte, relevé en lecture le 26/12/2026 (contraintes CHECK). Une liste de l'écran
+   qui en sort propose un choix que l'enregistrement refuse. Changer la base : changer ici aussi. */
+const BASE = {
+  'ech-type': ['Assurance', 'Dépôt bilan', 'Déclaration fiscale', 'Renouvellement contrat', 'Paiement', 'Autre'],
+  'ech-rec': ['Aucune', 'Annuelle', 'Semestrielle', 'Trimestrielle', 'Mensuelle'],
+  'ct-role': ['Notaire', 'Avocat', 'Expert-comptable', 'Banquier', 'Agent immobilier', 'Gestionnaire locatif', 'Artisan', 'Syndic', 'Associé', 'Autre'],
+  'charge-categorie': ['Copropriété', 'Assurance PNO', 'Taxe foncière', 'Travaux entretien', 'Travaux amélioration', 'Honoraires gestion',
+    'Honoraires comptable', 'Frais bancaires', 'CFE', 'Intérêts emprunt', 'Autre'],
+  'charge-frequence': ['Ponctuelle', 'Mensuelle', 'Trimestrielle', 'Annuelle'],
+};
+test('chaque choix proposé par l’écran est accepté par la base', async () => {
+  const { ctx, els } = app({ champs: { 'adm-modal-title': '', 'adm-modal-del': '', 'adm-modal-body': '', 'detail-titre': '', 'detail-content': '', 'modal-detail': '' } });
+  ctx.setTimeout = () => 0;
+  let html = '';
+  ctx.openEcheanceModal(null); html += els['adm-modal-body'].innerHTML;
+  await ctx.openContactModal(null); html += els['adm-modal-body'].innerHTML;
+  ctx.mfOpenChargeModal({ bien_id: 'b' }); html += els['detail-content'].innerHTML;
+  for (const [id, admis] of Object.entries(BASE)) {
+    const liste = html.match(new RegExp(`<select[^>]*id="${id}"[\\s\\S]*?</select>`))[0];
+    const choix = [...liste.matchAll(/<option value="([^"]*)"/g)].map(m => m[1]).filter(Boolean);
+    assert.deepEqual([...choix].sort(), [...admis].sort(), id);
+  }
+  const dessins = lire(ctx, 'SF_ACC_ICONS');
+  for (const cle of Object.values(lire(ctx, 'SF_ECHEANCE_TYPES'))) assert.ok(cle in dessins, `dessin inconnu : ${cle}`);
+  assert.deepEqual(json(lire(ctx, 'LOC_STATUTS')), ['Candidat', 'Actif', 'Préavis', 'Sorti']);
+  assert.deepEqual(json(lire(ctx, 'TYPES_BAIL')), ['Vide', 'Meublé', 'Saisonnier', 'Bail mobilité']);
 });
 
 test('la date suivante : jamais déjà passée, jamais en double, le même jour du mois', () => {
