@@ -26,7 +26,9 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
   const p = await c.newPage();
   p.setDefaultTimeout(6000);
   p.on('pageerror', e => defauts.push('erreur de script : ' + e));
-  const photo = nom => captures && p.screenshot({ path: path.join(captures, `deja-su-${width}-${nom}.png`) });
+  // Une capture se prend au repos : ni notification du geste d'avant, ni fenêtre en train d'apparaître.
+  const photo = async nom => { if (!captures) return; await p.waitForTimeout(300); await p.evaluate(() => document.querySelectorAll('.notif').forEach(n => n.classList.remove('show')));
+    await p.waitForTimeout(250); await p.screenshot({ path: path.join(captures, `deja-su-${width}-${nom}.png`) }); };
   const attendre = (vrai, quoi) => { if (!vrai) defauts.push(quoi); };
   const egal = (vu, attendu, quoi) => attendre(JSON.stringify(vu) === JSON.stringify(attendu), `${quoi} : ${JSON.stringify(vu)}`);
   const lignes = t => p.evaluate(async t => (await db.from(t).select('*')).data, t);
@@ -49,7 +51,7 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
     await choisir('loc-bien', 'bien-t4');
     egal([await valeur('loc-loyer'), await valeur('loc-charges'), await dit('loc-loyer-dit')], ['2 800', '120', 'D’après la fiche du bien'], 'le loyer de la fiche');
     await choisir('loc-type-bail', 'Meublé');
-    egal([await valeur('loc-loyer'), await dit('loc-loyer-dit')], ['3 100', 'Le loyer meublé de la fiche du bien'], 'le loyer meublé');
+    egal([await valeur('loc-loyer'), await dit('loc-loyer-dit'), await dit('loc-charges-dit')], ['3 100', 'Le loyer meublé de la fiche du bien', 'D’après la fiche du bien'], 'le loyer meublé');
     attendre(/Au plus deux mois de loyer hors charges : 6 200 €/.test(await dit('loc-depot-max')), 'le dépôt d’un meublé : ' + await dit('loc-depot-max'));
     await choisir('loc-type-bail', 'Vide');
     await frapper('loc-loyer', '2750');
@@ -65,8 +67,7 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
     await p.fill('#loc-profession', 'Infirmière'); await p.fill('#loc-revenus', '2 450');
     await photo('2-dossier'); await deborde('le dossier du candidat');
     await p.locator('#loc-dossier summary').click();
-    // `toggle` part après le clic : on attend ce qu'il écrit.
-    await p.locator('#loc-dossier-dit', { hasText: /^Infirmière · 2\s450\s€ par mois$/ }).waitFor();
+    egal(await dit('loc-dossier-dit'), 'Infirmière · 2 450 € par mois', 'le dossier replié ne dit pas ce qu’il garde');
     await p.fill('#loc-nom', 'Essai');
     await p.click('#adm-modal-save');
     await p.waitForFunction(() => allLocataires.some(l => l.nom === 'Essai'));
