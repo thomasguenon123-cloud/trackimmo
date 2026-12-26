@@ -102,6 +102,12 @@ test('la fenêtre reprend loyer et charges pour un nouveau locataire, jamais en 
   const existant = app({ champs: FENETRE, locataires: [{ ...BAIL, loyer_bail_hc: 0, charges_bail: 0 }] });
   existant.ctx.openLocataireModal('l');
   assert.deepEqual([existant.els['loc-loyer'].value, existant.els['loc-charges'].value], ['', '']);
+  // Un bail meublé change l'origine du loyer, pas celle des charges.
+  injecter(neuf.ctx, { allBiens: [{ ...BIEN, fiscalite: { loyer_meuble: 1050 } }] }); neuf.els['loc-type-bail'].value = 'Meublé';
+  neuf.ctx.locReprendre();
+  assert.deepEqual([neuf.els['loc-loyer-dit'].textContent, neuf.els['loc-charges-dit'].textContent], ['Le loyer meublé de la fiche du bien', 'D’après la fiche du bien']);
+  injecter(neuf.ctx, { allLocataires: [{ ...BAIL, type_bail: 'Meublé' }] }); neuf.ctx.locReprendre();
+  assert.deepEqual([neuf.els['loc-loyer-dit'].textContent, neuf.els['loc-charges-dit'].textContent], ['Comme le bail en cours', 'Comme le bail en cours']);
   const html = neuf.els['adm-modal-body'].innerHTML;
   assert.match(html, /id="loc-bien" onchange="locStatutSuivre\(\);locReprendre\(\)"/, 'choisir le bien ne reprend rien');
   assert.match(html, /id="loc-type-bail" onchange="locRevisionMontrer\(\);locReprendre\(\)"/);
@@ -149,7 +155,7 @@ test('les sept informations du candidat sont repliées, facultatives, et disent 
     assert.ok(dossier.includes(`id="${id}"`), `${id} n’est plus dans le dossier`);
     assert.equal(html.split(`id="${id}"`).length, 2, `${id} est demandé deux fois, ou hors du dossier`);
   }
-  assert.match(html, /<details class="locf-plus" id="loc-dossier" ontoggle="locDossierResume\(\)">/, 'fermé à l’ouverture');
+  assert.match(html, /<details class="locf-plus" id="loc-dossier" oninput="locDossierResume\(\)" onchange="locDossierResume\(\)">/, 'fermé à l’ouverture, sa ligne suit la saisie');
   assert.match(dossier, /value="Infirmière"/, 'rien n’est effacé');
   assert.match(avant, /id="loc-loyer"/, 'témoin : l’essentiel vient avant');
 

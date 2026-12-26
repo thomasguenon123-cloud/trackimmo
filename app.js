@@ -10472,9 +10472,13 @@ function sfLoyerAttendu(b, sauf = null, typeBail = '') {
   const fin = l => sfEstOccupant(l) ? '9999' : String(l.date_sortie || l.date_entree || '');
   const meuble = t => t === 'Meublé' || t === 'Bail mobilité', chiffre = meuble(typeBail) ? parseFloat(b.fiscalite?.loyer_meuble) || 0 : 0;
   const l = baux.sort((x, y) => fin(x) < fin(y) ? 1 : -1)[0];
-  if (l && (!chiffre || meuble(l.type_bail))) return { loyer: sfLoyerBail(l), charges: parseFloat(l.charges_bail) || 0, origine: sfEstOccupant(l) ? 'Comme le bail en cours' : 'Comme le bail précédent' };
+  if (l && (!chiffre || meuble(l.type_bail))) {
+    const origine = sfEstOccupant(l) ? 'Comme le bail en cours' : 'Comme le bail précédent';
+    return { loyer: sfLoyerBail(l), charges: parseFloat(l.charges_bail) || 0, origine, origineCharges: origine };
+  }
   const loyer = chiffre || parseFloat(b.loyer_en_etat) || 0;
-  return loyer > 0 ? { loyer, charges: parseFloat(b.charges_locataire_etat) || 0, origine: chiffre ? 'Le loyer meublé de la fiche du bien' : 'D’après la fiche du bien' } : null;
+  return loyer > 0 ? { loyer, charges: parseFloat(b.charges_locataire_etat) || 0,
+    origine: chiffre ? 'Le loyer meublé de la fiche du bien' : 'D’après la fiche du bien', origineCharges: 'D’après la fiche du bien' } : null;
 }
 // Le DERNIER loyer convenu, même s'il ne vaut que le mois prochain : pour l'écrire, jamais
 // pour dire ce qu'un mois doit.
@@ -17454,7 +17458,7 @@ function locReprendre() {
   const v = id => document.getElementById(id).value;
   const r = sfLoyerAttendu(allBiens.find(b => b.id === v('loc-bien')), editingLocataireId, v('loc-type-bail'));
   sfReprendre('loc-loyer', r?.loyer || 0, r?.origine);
-  sfReprendre('loc-charges', r?.charges || 0, r?.origine);
+  sfReprendre('loc-charges', r?.charges || 0, r?.origineCharges);
   locDepotMaj();
 }
 // Ce que la loi permet en dépôt : proposé tant que le champ est vide, rappelé quand on le dépasse. Pour un
@@ -17622,7 +17626,7 @@ function openLocataireModal(id, presetBienId) {
     <p class="sf-hint" id="loc-statut-dit" role="status" hidden>« Actif » : le bien et la date d’entrée sont connus. Un candidat n’a pas de loyers.</p>
 
     <!-- Dossier du candidat : facultatif, replié -->
-    <details class="locf-plus" id="loc-dossier" ontoggle="locDossierResume()">
+    <details class="locf-plus" id="loc-dossier" oninput="locDossierResume()" onchange="locDossierResume()">
       ${/* Le flex est sur un <span> intérieur : Safari l'a longtemps ignoré sur <summary>. */''}
       <summary class="locf-plus__s"><span class="locf-sect">${sfAccIcon('mallette',15)} <span class="locf-plus__t">Dossier du candidat</span>
         <span class="locf-plus__dit" id="loc-dossier-dit"></span>
