@@ -284,7 +284,16 @@ test('le mobilier d’un meublé : la lecture prudente, tant que l’administrat
 
 test('ce que le tableau ne compte pas se dit, et seulement au bien concerné', () => {
   const ctx = app();
-  const notes = (b = {}, e = {}) => ctx.sfFiscalNotes({ ...BIEN, type: 'T2', ...b }, { ...ENTREE, travaux: b.travaux ?? BIEN.travaux, ...e }).map(plat).join('|');
+  // Ces lignes lisent la fiche : un nom de champ qui n'existe pas les ferait taire pour toujours
+  // (`type` au lieu de `type_bien`, trouvé au banc le 26/12). Le registre des champs fait foi.
+  const corps = MASQUE.slice(MASQUE.indexOf('function sfFiscalNotes('), MASQUE.indexOf('function sfFiscalSourcesHtml('));
+  const lus = [...new Set([...corps.matchAll(/\bb\.([a-z_]+)/g)].map(m => m[1]))].sort();
+  assert.deepEqual(lus, ['dpe_classe', 'prix_affiche', 'statut', 'type_bien'], 'les champs lus ont changé : les vérifier, puis cette liste');
+  const connus = Array.from(lire(ctx, 'TI_BIENS').CHAMPS, c => c.k);
+  for (const k of lus) assert.ok(connus.includes(k), `« ${k} » n’est pas un champ de la fiche`);
+  const types = Array.from(lire(ctx, 'TI_BIENS').TOUS_LES_TYPES);
+  for (const t of lire(ctx, 'SF_FISCAL').relance.types) assert.ok(types.includes(t), `« ${t} » n’est pas un type de bien`);
+  const notes = (b = {}, e = {}) => ctx.sfFiscalNotes({ ...BIEN, type_bien: 'T2', ...b }, { ...ENTREE, travaux: b.travaux ?? BIEN.travaux, ...e }).map(plat).join('|');
   assert.equal(notes(), '', 'un bien ordinaire n’affiche rien de plus');
   // Loueur professionnel : plus de 23 000 € de recettes, charges comprises.
   assert.equal(notes({}, { loyerMeuble: 1860, chargesLoc: 50 }), '', '22 920 € : sous le seuil');
@@ -294,8 +303,8 @@ test('ce que le tableau ne compte pas se dit, et seulement au bien concerné', (
   assert.equal(notes({ travaux: 47999 }), '', 'à peine sous 30 % du prix');
   assert.match(notes({ travaux: 48000 }), /dispositif « Relance logement », pas compté ici/);
   assert.match(notes({ travaux: 48000 }), /au moins 30 % du prix, 9 ans de location en résidence principale/);
-  assert.match(notes({ travaux: 48000, type: 'Immeuble' }), /Relance logement/);
-  for (const type of ['Maison', 'Parking', 'Autre', null]) assert.equal(notes({ travaux: 48000, type }), '', `${type} : pas un immeuble collectif`);
+  assert.match(notes({ travaux: 48000, type_bien: 'Immeuble' }), /Relance logement/);
+  for (const type_bien of ['Maison', 'Parking', 'Autre', null]) assert.equal(notes({ travaux: 48000, type_bien }), '', `${type_bien} : pas un immeuble collectif`);
   assert.equal(notes({ travaux: 48000, statut: 'Acheté' }), '', 'le bien est acheté : la question ne se pose plus');
   // Travaux d'énergie : 21 400 € au lieu de 10 700 €, jusqu'à la fin de 2027.
   assert.match(notes({ dpe_classe: 'F' }), /de la classe F à D ou mieux avant la fin de 2027 portent à 21 400 € par an/);
@@ -303,9 +312,9 @@ test('ce que le tableau ne compte pas se dit, et seulement au bien concerné', (
   assert.equal(notes({ dpe_classe: 'F', travaux: 0 }), '', 'sans travaux, rien à annoncer');
   // Ces deux règles ont une date de fin : après elle, elles ne se proposent plus.
   const tard = charger({ maintenant: new Date(2028, 0, 1, 12) });
-  assert.equal(tard.sfFiscalNotes({ ...BIEN, type: 'T2', dpe_classe: 'F' }, { ...ENTREE, travaux: 3800 }).length, 0, 'le 1er janvier 2028, 21 400 € n’existe plus');
+  assert.equal(tard.sfFiscalNotes({ ...BIEN, type_bien: 'T2', dpe_classe: 'F' }, { ...ENTREE, travaux: 3800 }).length, 0, 'le 1er janvier 2028, 21 400 € n’existe plus');
   const apres = charger({ maintenant: new Date(2029, 0, 1, 12) });
-  assert.equal(apres.sfFiscalNotes({ ...BIEN, type: 'T2', travaux: 48000 }, { ...ENTREE, travaux: 48000 }).length, 0, '« Relance logement » s’arrête fin 2028');
+  assert.equal(apres.sfFiscalNotes({ ...BIEN, type_bien: 'T2', travaux: 48000 }, { ...ENTREE, travaux: 48000 }).length, 0, '« Relance logement » s’arrête fin 2028');
 });
 
 test('les seuils des micro-régimes, et l’abattement minimal du micro-BIC', () => {
@@ -428,6 +437,15 @@ test('un bien détenu via une SCI : un état vide complet, pas un calcul faux', 
   }
   assert.doesNotMatch(html, /sfcf-row/, 'le calcul d’un bien détenu en propre s’affiche pour une SCI');
   assert.match(ctx.sfFiscalContenuHtml({ ...BIEN, mode_detention: 'propre' }, { sims: [] }), /sfcf-row/, 'témoin');
+});
+
+test('les lignes propres au bien se rendent sous le tableau, et nulle part ailleurs', () => {
+  const ctx = app();
+  const rendu = b => ctx.sfFiscalResultatsHtml({ ...BIEN, type_bien: 'Immeuble', ...b }, { sims: [] });
+  assert.doesNotMatch(rendu({}), /sfcf-notes/, 'un bien ordinaire : aucune ligne, aucune liste vide');
+  const html = rendu({ travaux: 60000, dpe_classe: 'G' });
+  assert.ok(html.indexOf('<ul class="sfcf-notes"><li>') > html.lastIndexOf('sfcf-row'), 'les lignes ne sont pas sous le tableau');
+  assert.equal((html.match(/<li>/g) || []).length, 2, '« Relance logement » et les travaux d’énergie');
 });
 
 test('tant que la loi n’est pas publiée, l’écran le dit ; publiée, il se tait', () => {

@@ -22060,12 +22060,12 @@ function sfFiscalAideRegime(cle) {
     + `Les frais d’achat ne se déduisent pas, et les travaux ne sont pas comptés ici. Choisi à la place du micro-foncier, ce régime engage pour ${F.microFoncier.optionReelAns} ans.`;
   if (cle === 'meuble-micro') return `Vous êtes imposé sur ${sfPctNum((1 - F.microBic.abattement) * 100, 0)} de ce que verse le locataire, charges comprises, sans rien déduire d’autre. `
     + `Possible jusqu’à ${sfEur(F.microBic.plafond)} par an, tous vos meublés réunis.`;
-  return `Vous êtes imposé sur ce que verse le locataire, moins les charges, les intérêts du crédit et l’usure du logement, qu’on appelle l’amortissement. `
-    + `À partir de ${F.revenus}, il est limité à ${sfPctNum(A.taux * 100, 1)} par an de la valeur du logement et des travaux, sans le terrain (compté à ${sfPctNum(A.partTerrain * 100, 0)} du prix et des frais), `
+  return `Vous êtes imposé sur ce que verse le locataire, moins les charges, les intérêts du crédit et l’usure du logement, qu’on appelle l’amortissement.<br>`
+    + `À partir de ${F.revenus}, cet amortissement est limité à ${sfPctNum(A.taux * 100, 1)} par an de la valeur du logement et des travaux, sans le terrain (compté à ${sfPctNum(A.partTerrain * 100, 0)} du prix et des frais), `
     + `et à ${sfEur(A.plafond)} par an pour tous vos meublés. Il ne crée pas de déficit, et ce qui dépasse est perdu.<br>`
-    + (A.mobilierEnPlus ? `Le mobilier s’amortit en plus, sur ${A.dureeMobilier} ans. `
-        : `Pour le mobilier, rien n’est ajouté : la loi ne dit pas clairement s’il s’amortit à part, et l’administration ne l’a pas encore précisé. `)
-    + `À la revente, les amortissements déduits augmentent la plus-value imposable.`;
+    + (A.mobilierEnPlus ? `Le mobilier s’amortit en plus, sur ${A.dureeMobilier} ans.`
+        : `Pour le mobilier, rien n’est ajouté : la loi ne dit pas clairement s’il s’amortit à part, et l’administration ne l’a pas encore précisé.`)
+    + `<br>À la revente, les amortissements déduits augmentent la plus-value imposable.`;
 }
 
 /* CE QUE LE TABLEAU NE COMPTE PAS, et qui peut changer la réponse pour CE bien.
@@ -22077,7 +22077,7 @@ function sfFiscalNotes(b, e) {
     `Meublé : au-delà de ${sfEur(F.loueurPro)} de recettes par an, vous devenez loueur professionnel si elles dépassent aussi les salaires, pensions et autres revenus d’activité de votre foyer. `
     + `D’autres règles s’appliquent alors, que ce tableau ne compte pas.`);
   const prix = Number(b.prix_affiche) || 0;
-  if (b.statut !== 'Acheté' && F.relance.types.includes(b.type) && prix > 0 && e.travaux >= prix * F.relance.partTravaux && jour <= F.relance.jusquAu) notes.push(
+  if (b.statut !== 'Acheté' && F.relance.types.includes(b.type_bien) && prix > 0 && e.travaux >= prix * F.relance.partTravaux && jour <= F.relance.jusquAu) notes.push(
     `Location nue : avec autant de travaux, ce bien peut ouvrir droit au dispositif « Relance logement », pas compté ici.`
     + sfAide(`Il permet d’amortir un logement loué nu. Les conditions principales : un immeuble collectif, une rénovation lourde d’au moins ${sfPctNum(F.relance.partTravaux * 100, 0)} du prix, `
         + `${F.relance.ans} ans de location en résidence principale, un loyer et des ressources du locataire plafonnés. À vérifier avec un comptable avant d’acheter.`, '« Relance logement »'));

@@ -81,6 +81,10 @@ const ECRANS = [
   { nom: 'parametres', aller: `navigate('parametres')` },
   { nom: 'utilisateurs', aller: `navigate('admin')`, admin: true },
   { nom: 'nouveau-bien', aller: `navigate('nouveau')` },
+  // Le comparateur après impôt avec ses trois lignes propres au bien : gros travaux, classe G, recettes
+  // de loueur professionnel. En dernier : il change la fiche.
+  { nom: 'fiche-apres-impot-complete', aller: `Object.assign(allBiens.find(b => b.id === 'bien-long'), { type_bien: 'Immeuble', travaux: 60000,
+      fiscalite: { loyer_meuble: 2600, mobilier: 12000 } }); sfOuvrirFiche('bien-long', 'finances')` },
 ];
 
 async function ouvrir(navigateur, base, vue, { admin, piege }) {

@@ -395,8 +395,8 @@ transcription.
   `sfCourrierPdf()`). L'inventaire
   appartient au LOGEMENT, jamais au modèle. Une SCI familiale a un bail vide de trois ans, pas
   six : `mfEcheancesBail` se trompe encore (THO-185).
-  **Décidé par Thomas le 25/12** : le logement, le bail, puis l'inventaire et l'état des lieux (la loi les
-  place à la remise des clés, art. 25-5) ; **aucune mention « Projet » sur le PDF**, le rappel se dit à l'écran ;
+  **Décidé par Thomas les 25 et 26/12** : le logement, le bail, l'immeuble, puis l'inventaire et l'état des
+  lieux (la loi les place à la remise des clés, art. 25-5), le tout après les outils d'achat ; **aucune mention « Projet » sur le PDF**, le rappel se dit à l'écran ;
   la fonction reste réservée à son compte jusqu'à la relecture par une ADIL, qu'il demande lui-même.
   ⚠️ Le contrat type décrit entre crochets la clause de solidarité et les autres motifs de résiliation, il ne
   les rédige pas : leur texte se cherche à une source officielle.
@@ -510,8 +510,18 @@ transcription.
   ses intérêts de la première année et son assurance : la simulation retenue,
   sinon la mensualité de la fiche au taux proposé (`sfTauxParDefaut`), sinon
   « Intérêts non disponibles » — jamais un intérêt inventé. Un déficit foncier
-  hors intérêts s'impute (10 700 €), le reste se reporte et ne se compte pas ;
-  l'amortissement d'un meublé ne crée jamais de déficit. Sans tranche, loyer,
+  hors intérêts s'impute (10 700 €), le reste se reporte et ne se compte pas.
+  **Meublé au réel, règles de 2027** (v=128, THO-192 ; CGI 39 C, loi de finances
+  pour 2027, art. 17) : l'amortissement ne dépasse ni 2,5 % par an de la valeur
+  hors terrain (20 % du prix et des frais ; les travaux comptent en entier), ni
+  10 000 € par an pour tout le foyer, ni ce qui reste des loyers. Ce qui dépasse
+  est PERDU, il ne se reporte plus. ⚠️ Le mobilier n'est pas tranché par le texte
+  (« ces locaux ») : lecture prudente, rien en plus (`mobilierEnPlus`).
+  ⚠️ `SF_FISCAL.loi.publiee` vaut `null` tant que la loi n'est pas au Journal
+  officiel, et l'écran le dit : relire les articles 2, 17 et 23 publiés avant de
+  la dater. Un « ? » par régime ; ce que le tableau ne compte pas (loueur
+  professionnel, « Relance logement », déficit porté à 21 400 €) se dit sous lui,
+  au bien concerné seulement (`sfFiscalNotes`). Sans tranche, loyer,
   mobilier ou intérêts, le régime dit ce qui manque ; au-delà d'un seuil,
   « Non applicable » et pourquoi. « Le plus favorable » (pastille, sans vert)
   désigne le meilleur cashflow après impôt dès deux régimes chiffrés. Votre
@@ -735,7 +745,7 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 | Calcul d'un crédit (mensualité assurance comprise, coût, endettement) | `sfSimCalcul()` · depuis une ligne en base : `sfSimDepuisLigne()` · jugement : `sfSimEndettement()` |
 | Taux de crédit proposé | `sfTauxParDefaut()` · taux officiel : `sfTauxReference()` · sa mention : `sfTauxMention()` |
 | Règles fiscales du comparateur (seuils, abattements, prélèvements, barème, hypothèses d'amortissement, sources citées) | `SF_FISCAL` — jamais un seuil ni un taux recopié |
-| Ce qu'un bien rapporte après impôt, régime par régime | `sfFiscalCalcul()` · ce que la fiche lui dit : `sfFiscalEntree()` · valeur d'un champ : `sfFiscalValeur()` |
+| Ce qu'un bien rapporte après impôt, régime par régime | `sfFiscalCalcul()` · amortissement d'un meublé : `sfFiscalAmortissement()` · ce que la fiche lui dit : `sfFiscalEntree()` · valeur d'un champ : `sfFiscalValeur()` |
 | Crédit du comparateur (intérêts de la 1re année, assurance) | `sfFiscalCredit()` · intérêts d'une année : `sfInteretsAnnee()` · capital d'une mensualité : `sfCapitalDepuisMensualite()` |
 | Ce que la fiche garde pour le comparateur (`biens.fiscalite`) · ses envois | `sfFiscalNormaliser()` · `sfFiscalEnFile()` |
 | Prêt réel d'un bien (fiche et déclaration) · amortissement · intérêts d'une année civile | `sfPretReel()` · `sfPretAmortissement()` · `sfPretInteretsAnnee()` |
@@ -1013,7 +1023,7 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
   Légifrance refuse les lectures automatiques (403), mais sa base est en données ouvertes à la
   DILA (`echanges.dila.gouv.fr/OPENDATA/LEGI/`, ouvert le 25/12 ; méthode dans le LISEZMOI de
   `docs/textes-officiels/`). L'archive complète (1,2 Go) se prend en six morceaux (`curl -r`), lancés
-  ensemble (une dizaine de minutes), pas d'un trait. ⚠️ **Lire aussi la date de FIN d'un article** :
+  ensemble (une dizaine de minutes), pas d'un trait ; le code des impôts seul : `*LEGITEXT000006069577/article/*`. Pour un budget : textes adoptés, amendements, rapports et étude d'impact sur `questions.assemblee-nationale.fr`, dont les exemples chiffrés servent de contre-épreuve. ⚠️ **Lire aussi la date de FIN d'un article** :
   « en vigueur » aujourd'hui, toute la procédure d'impayés de la Caf (R824-1 et suivants) est
   remplacée au 01/01/2027. La Caf (`caf.fr`) est fermée au réseau des sessions. Sont aussi ouverts service-public, l'Insee,
   l'ANIL, le ministère de l'Écologie et les questions de l'Assemblée (25/12). Une réponse
@@ -1060,6 +1070,9 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 - **Une phrase vraie dans le cas courant peut mentir dans un autre** (v=126) : avant d'ouvrir un écran
   juridique, relire CHAQUE phrase visible en se demandant quand elle serait fausse, et rejouer l'écran sur la
   forme des vraies données (lecture seule, sans nom). Quatre faux trouvés ainsi après 800 tests verts.
+- **Un test qui pose lui-même sa donnée ne voit pas un nom de champ faux** (v=128) : `b.type` au lieu de
+  `b.type_bien` passait tous les tests, et la ligne ne se serait jamais affichée. Vérifier chaque champ lu
+  contre `TI_BIENS.CHAMPS`, puis les noms dans la vraie base.
 - `node --check` ne voit pas une variable hors portée.
 - Une couleur qui « ne prend pas » : chercher qui l'écrit en JS (style en ligne).
 - Quand un affichage diffère selon l'écran : chercher un second mapping.
@@ -1115,8 +1128,8 @@ garder le canari qui vérifie que le masquage n'efface pas de code.
 
 ## Où trouver l'état du projet
 
-- **Le backlog** est tenu dans un artefact claude.ai de Thomas (« Backlog
-  Stonefolio ») — demander le lien. Ses chiffres se re-mesurent avant d'être cités.
+- **Le backlog** est tenu dans Linear (initiative Stonefolio : sa fiche donne l'ordre des tickets). Ses
+  chiffres se re-mesurent avant d'être cités.
 - Au dépôt, dans `docs/` : `CARTOGRAPHIE-AVANT-TEST.md` (état détaillé avant
   ouverture au testeur), `AVANT-INVITATION.md`, `REVUE-2026-08-13.md` (dont
   les trois options sur le découpage d'`app.js`), `AUDIT-2026-08-0{3,5}.md` ;
