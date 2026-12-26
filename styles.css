@@ -3193,6 +3193,8 @@ body:has(.sfn-barre) .sf-topnav__tests{ bottom:calc(84px + env(safe-area-inset-b
 .sci-stat-val{font-size:13px;font-weight:700;color:var(--c-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .sci-stat-lab{font-size:10px;color:var(--c-muted);margin-top:2px;}
 .sci-card-assocs{display:flex;flex-wrap:wrap;gap:5px;}
+.sci-card-assocs + .sci-card-assocs{margin-top:5px;}
+#loc-statut-dit{margin-top:10px;}
 .assoc-chip{background:var(--c-bg);border:1px solid var(--c-border);border-radius:20px;padding:3px 10px;font-size:11px;color:var(--c-dim);}
 .contact-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;}
 .contact-card{background:var(--c-surface);border:1px solid var(--c-border);border-radius:10px;padding:14px;cursor:pointer;display:flex;align-items:flex-start;gap:12px;transition:border-color .15s;}

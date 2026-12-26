@@ -92,7 +92,7 @@ test('l’Administration : titre, onglets soulignés, compteurs dans les onglets
   // Une échéance sous 30 jours (le 30/10), une plus lointaine, une faite.
   assert.equal(els['adm-n-echeances'].textContent, '1');
   assert.ok(els['adm-n-echeances'].classes.has('mfx-tab__n--alerte'), 'l’urgence se signale');
-  assert.equal(els['adm-n-echeances'].attrs['aria-label'], '1 à traiter sous 30 jours, sur 3', 'la couleur ne porte pas seule');
+  assert.equal(els['adm-n-echeances'].attrs['aria-label'], '1 à traiter, sur 3', 'la couleur ne porte pas seule');
   // Sans urgence, la pastille dit le total, sans alerte.
   injecter(ctx, { allEcheances: [{ id: 'e2', date_echeance: '2027-03-01', est_faite: false }] });
   ctx.admMajCompteurs();

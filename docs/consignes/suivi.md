@@ -33,6 +33,7 @@
 | Jour d'échéance d'un loyer pour un mois donné (un « 30 » tombe le 28 en février) | `sfJourEcheance()` — jamais un plafond fixe à 28 |
 | Dû et encaissé (`charges_encaissees IS NULL` = « non suivi », pas zéro) | `sfDuEtEncaisse()` |
 | Loyer du bail à une date, révisions comprises (`loyer_bail_hc` = le DERNIER loyer ; v=121) | `sfLoyerBail(loc, mois, annee)`, sans mois : aujourd'hui — jamais `loyer_bail_hc` en direct · ce qu'un mois doit : `sfProrataBail()` · ce que change un congé : `sfCongePlan()` |
+| Loyer RÉEL d'un bien, à proposer à la place de l'estimé (null pour un immeuble, un saisonnier, un bien sans bail) | `sfLoyerDuBail(b)` |
 | Prorata d'un loyer | `mfLoyerProrata()` |
 | Génération des loyers | `autoGenerateLoyers()` |
 | De l'argent a-t-il été reçu sur cette ligne de loyer ? · un loyer au centime quand il en a | `sfLigneEncaissee()` · `sfEurJuste()` |

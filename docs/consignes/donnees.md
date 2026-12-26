@@ -13,14 +13,14 @@ que les erreurs trouvées par le crible ne se refassent pas. Chaque règle vient
   pas le demander. Trouvé : sept champs du locataire (garant, employeur…) que rien ne relit. Garde : `carte-donnees.test.js`, où
   chaque champ enregistré nomme son lecteur ; sa liste de dettes ne fait que raccourcir.
 - **Un choix proposé agit.** Un réglage qui ne change rien ment, et peut fausser un chiffre. Trouvé : une charge « Mensuelle »
-  comptée une seule fois, un « Rappel » jamais lu, une échéance « Annuelle » sans suivante.
+  comptée une seule fois, un « Rappel » jamais lu, une échéance « Annuelle » sans suivante (ces deux derniers corrigés en v=132).
 - **Un formulaire part de ce qu'on sait déjà.** Ouvert depuis un bien, un locataire ou une SCI, il en reprend les valeurs, dit d'où
   elles viennent, et les laisse modifiables. Il ne remplace jamais une saisie. Trouvé : le loyer et les charges de la fiche
   redemandés pour le locataire ; l'adresse, le DPE et les travaux redemandés pour une visite.
 - **Une donnée relevée ailleurs remonte.** Ce qui s'apprend sur place se PROPOSE à la fiche (le modèle : la classe énergie d'une
   visite), sans rien remplacer d'un geste.
 - **Le réel prend la place de l'estimé dès qu'il existe**, et une seule fonction le dit. Trouvé : un loyer de bail connu, et le
-  comparateur qui garde le loyer estimé ; un prix négocié que l'achat ne demande pas.
+  comparateur qui gardait le loyer estimé (v=132, `sfLoyerDuBail()`) ; un prix négocié que l'achat ne demande pas.
 - **Un écart signalé vient avec le bouton qui le corrige.** Trouvé : deux mensualités comparées à l'achat, sans rien à toucher.
 - **Un parcours commencé ne se perd pas.** S'il manque quelque chose (une SCI, une adresse), on va le créer et on revient où l'on en
   était, saisies comprises (le modèle : `sfAllerLocataire()`). Trouvé : « En créer une » abandonnait l'achat.
@@ -28,11 +28,14 @@ que les erreurs trouvées par le crible ne se refassent pas. Chaque règle vient
   statut du bien se propose, il ne se devine pas et ne se ressaisit pas.
 - **Deux écrans qui se suivent disent la même chose.** Si l'un annonce que la date et le loyer suffisent, le choix par défaut du
   suivant ne peut pas l'empêcher. Trouvé : un locataire laissé « Candidat », et aucun loyer créé, sans un mot.
+  Depuis la v=132 le statut suit la saisie (bien et date d'entrée : « Actif »), l'écran le dit, et un statut CHOISI ne bouge plus.
 - **Une donnée se saisit partout dans la même unité.** Trouvé : la copropriété par an dans le formulaire, par mois sur la fiche.
 - **Une date technique n'est pas un fait.** `created_at` dit quand une ligne est née dans Stonefolio, rien d'autre. Trouvé : le
   dossier banque l'écrivait comme date de création de la société.
 - **Une modification n'emporte que ce qu'on a changé.** Trouvé : ajouter une note à une échéance faite la remettait « à faire »,
   parce que l'ajout et la modification partageaient le même lot de valeurs.
+
+Corrigé en v=132 (lot 1) : `donnees-qui-suivent.test.js`, et à l'écran `banc/suite.mjs`. Le reste se rejoue par `banc/essais/crible.mjs`.
 
 ## Avant de livrer un écran
 

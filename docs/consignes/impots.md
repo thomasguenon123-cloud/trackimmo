@@ -66,7 +66,7 @@
 | Règle | Source unique |
 |---|---|
 | Règles fiscales du comparateur (seuils, abattements, prélèvements, barème, hypothèses d'amortissement, sources citées) | `SF_FISCAL` — jamais un seuil ni un taux recopié |
-| Ce qu'un bien rapporte après impôt, régime par régime | `sfFiscalCalcul()` · amortissement d'un meublé : `sfFiscalAmortissement()` · ce que la fiche lui dit : `sfFiscalEntree()` · valeur d'un champ : `sfFiscalValeur()` |
+| Ce qu'un bien rapporte après impôt, régime par régime | `sfFiscalCalcul()` · amortissement d'un meublé : `sfFiscalAmortissement()` · ce que la fiche lui dit : `sfFiscalEntree()` · ce qu'il propose tant que rien n'est saisi (bail en cours, sinon estimé) : `sfFiscalPropose()` · valeur d'un champ : `sfFiscalValeur()` |
 | Crédit du comparateur (intérêts de la 1re année, assurance) | `sfFiscalCredit()` · intérêts d'une année : `sfInteretsAnnee()` · capital d'une mensualité : `sfCapitalDepuisMensualite()` |
 | Ce que la fiche garde pour le comparateur (`biens.fiscalite`) · ses envois | `sfFiscalNormaliser()` · `sfFiscalEnFile()` |
 | Prêt réel d'un bien (fiche et déclaration) · amortissement · intérêts d'une année civile | `sfPretReel()` · `sfPretAmortissement()` · `sfPretInteretsAnnee()` |

@@ -2761,6 +2761,19 @@ function sfPointsAttention() {
       action: n > 1 ? 'Voir' : r.sure ? 'Réviser' : 'Vérifier', cible: n > 1 ? `navigate('locataires')` : `sfReviserDemarrer(${escJs(l.id)})` });
   }
 
+  // 3 ter. Une échéance administrative entrée dans son rappel, ou dépassée.
+  const rappels = allEcheances.filter(e => sfEcheanceOuverte(e) && sfEcheanceARappeler(e))
+    .sort((a, b) => a.date_echeance < b.date_echeance ? -1 : 1);
+  if (rappels.length) {
+    const n = rappels.length, e = rappels[0], tard = sfJoursJusqua(e.date_echeance) < 0;
+    const quand = `<strong>${sfJourLong(String(e.date_echeance).slice(0, 10))}</strong>`;
+    pts.push({ rang: tard ? 1.5 : 2.6, type: tard ? 'alert' : 'info', icone: 'agenda', chiffre: true,
+      titre: n > 1 ? `${n} échéances à traiter` : esc(e.titre || 'Échéance'),
+      enjeu: n > 1 ? `La première, « ${esc(e.titre || 'Échéance')} », ${tard ? 'était prévue' : 'est prévue'} le ${quand}.`
+        : `${tard ? 'En retard : prévue' : 'Prévue'} le ${quand}.`,
+      action: 'Voir', cible: 'sfAllerEcheances()' });
+  }
+
   // 4. Fiche a qui il manque une information essentielle : elle n'est pas
   //    chiffrable, et surtout elle est ECARTEE des indicateurs de « Mes biens ».
   //    Le detecteur s'appuie sur SF_ESSENTIELS, la meme liste que la page biens
@@ -2951,10 +2964,20 @@ function sfLoyersAttendus() {
    de test : elle ne s'affiche que s'ils sont inclus. */
 const SF_AGENDA_JOURS = 60;
 const SF_MOIS_COURTS = ['janv','févr','mars','avr','mai','juin','juil','août','sept','oct','nov','déc'];
+// Une échéance à faire, telle que l'accueil la voit.
+function sfEcheanceOuverte(e) {
+  return !e.est_faite && (e.notes !== SF_TEST_ADMIN.echeance || sfTestsInclus());
+}
+/* « Rappel (jours avant) » (THO-197, v=132) : à partir de ce jour, l'échéance est « À traiter »,
+   à l'accueil comme dans Administration. Le calendrier de l'accueil, lui, garde ses 60 jours. */
+const SF_RAPPEL_JOURS = 30;
+function sfEcheanceARappeler(e) {
+  return !e.est_faite && sfJoursJusqua(e.date_echeance) <= (e.rappel_j_avant ?? SF_RAPPEL_JOURS);
+}
 function sfEcheancesProches() {
   const out = [];
   for (const e of allEcheances) {
-    if (e.est_faite || (e.notes === SF_TEST_ADMIN.echeance && !sfTestsInclus())) continue;
+    if (!sfEcheanceOuverte(e)) continue;
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(e.date_echeance || ''));
     const j = sfJoursJusqua(e.date_echeance);
     if (!m || !(j <= SF_AGENDA_JOURS)) continue;
@@ -9098,7 +9121,8 @@ function bkdocBuildPages(d){
   const propTel = d.profil?.phone || '';
   const propMail = d.profil?.email || currentUser?.email || '';
   const sciName = d.sci?.nom_sci || '';
-  const sciDate = d.sci?.created_at ? 'Créée le ' + bkdocDateFR(d.sci.created_at) : '';
+  // `created_at` est le jour où la fiche est née dans Stonefolio, pas la société (THO-197) : le SIREN l'identifie.
+  const sciSiren = sfSiren(d.sci?.siret), sciSous = sciSiren ? 'SIREN ' + sciSiren : '';
   const b = d.bien;
   const logoImg = d.logoUrl
     ? `<img src="${d.logoUrl}" crossorigin="anonymous" data-bank="${esc(P.nom)}" onerror="bkdocLogoErr(this)">`
@@ -9107,7 +9131,7 @@ function bkdocBuildPages(d){
   const hdr = `
     <div class="ihdr">
       <div><div class="ihdr-kicker">INVESTISSEMENT LOCATIF</div><div class="ihdr-name">${esc(propName)}</div></div>
-      <div class="right">${sciName ? `<div class="ihdr-name accent">${esc(sciName)}</div><div class="ihdr-sub">${esc(sciDate)}</div>` : ''}</div>
+      <div class="right">${sciName ? `<div class="ihdr-name accent">${esc(sciName)}</div><div class="ihdr-sub">${esc(sciSous)}</div>` : ''}</div>
     </div><div class="irule"></div>`;
   const foot = `<div class="ifoot"><div class="ifoot-logo">${logoImg}</div></div>`;
 
@@ -9144,7 +9168,7 @@ function bkdocBuildPages(d){
     <img class="wedge-img" src="${d.coverData}">
     <div class="hdr">
       <div><div class="name">${esc(propName)}</div><div class="sub">${esc([propTel, propMail].filter(Boolean).join(' ; '))}</div></div>
-      <div class="right">${sciName ? `<div class="name">${esc(sciName)}</div><div class="sub">${esc(sciDate)}</div>` : ''}</div>
+      <div class="right">${sciName ? `<div class="name">${esc(sciName)}</div><div class="sub">${esc(sciSous)}</div>` : ''}</div>
     </div>
     <div class="rule"></div>
     <div class="title">DEMANDE DE<br>FINANCEMENT</div>
@@ -10172,6 +10196,17 @@ function sfLoyerBail(loc, mois, annee) {
   const cle = `${annee ?? n.getFullYear()}-${String(mois ?? n.getMonth() + 1).padStart(2, '0')}`;
   const suivante = sfRevisionsBail(loc).find(r => r.premier_mois > cle);
   return parseFloat(suivante ? suivante.loyer_avant : loc?.loyer_bail_hc) || 0;
+}
+/* LE LOYER RÉEL D'UN BIEN, celui de son bail en cours (THO-197, v=132), ou null : pas
+   d'occupant, pas de loyer au bail. Dès qu'il existe, il prend la place du loyer estimé
+   de la fiche partout où l'on PROPOSE un loyer (comparateur, simulation).
+   ⚠️ Jamais pour un immeuble : ce bail est celui d'un seul logement, l'estimation de la
+   fiche celle de tout l'immeuble. Ni pour un saisonnier, qui n'a pas de loyer mensuel. */
+function sfLoyerDuBail(b) {
+  const l = b && b.type_bien !== 'Immeuble' ? sfLocataireEnPlace(b.id) : null;
+  const loyer = l && l.type_bail !== 'Saisonnier' ? sfLoyerBail(l) : 0;
+  if (!(loyer > 0)) return null;
+  return { loyer, charges: parseFloat(l.charges_bail) || 0, meuble: ['Meublé', 'Bail mobilité'].includes(l.type_bail) };
 }
 // Le DERNIER loyer convenu, même s'il ne vaut que le mois prochain : pour l'écrire, jamais
 // pour dire ce qu'un mois doit.
@@ -16825,6 +16860,7 @@ function locDateEntree(champ, quitte) {
   const incomplete = !!champ.validity?.badInput;
   const ok = !incomplete && (!champ.value || sfDateEntre(champ.value, 1950, 2100));
   if (ok || quitte) sfnErreur(champ.id, ok ? '' : incomplete ? 'Cette date est incomplète.' : 'Vérifiez l’année de cette date.');
+  if (ok) locStatutSuivre();
   const sel = document.getElementById('loc-irl');
   if (!ok || !sel) return;
   sel.innerHTML = locRevisionOptions(champ.value, sel.value);
@@ -16841,9 +16877,32 @@ function locRevisionLire() {
     jour: v('loc-rev-jour'), mois: v('loc-rev-mois'), entree: v('loc-date-entree') });
 }
 
+/* LE STATUT SUIT LA SAISIE, TANT QU'ON N'Y TOUCHE PAS (THO-197, v=132). Un locataire
+   dont on donne le bien et la date d'entrée restait « Candidat », le choix par défaut :
+   aucun loyer créé, sans un mot, alors que l'achat venait d'annoncer que cela suffit.
+   Il devient « Actif » à l'écran, et l'écran le dit. Un statut choisi ne bouge plus ;
+   un bien déjà occupé non plus : ce peut être le prochain locataire. */
+let locStatutChoisi = false;
+function locStatutSuivre() {
+  if (locStatutChoisi) return;
+  const v = id => document.getElementById(id)?.value || '';
+  const actif = !!v('loc-bien') && sfDateEntre(v('loc-date-entree'), 1950, 2100) && !sfLocataireEnPlace(v('loc-bien'));
+  document.querySelectorAll('#loc-statut-radio input').forEach(i => {
+    i.checked = i.value === (actif ? 'Actif' : 'Candidat');
+    i.closest('.mf-statut-opt').classList.toggle('active', i.checked);
+  });
+  const dit = document.getElementById('loc-statut-dit');
+  if (dit) dit.hidden = !actif;
+}
+function locStatutChoix() {
+  locStatutChoisi = true;
+  document.getElementById('loc-statut-dit').hidden = true;
+}
+
 // ─── Modal Locataire ───
 function openLocataireModal(id, presetBienId) {
   sfRevRetour = null;
+  locStatutChoisi = !!id;
   editingLocataireId = id;
   const l = id ? allLocataires.find(x => x.id === id) : null;
   locataireDocsPending = l ? JSON.parse(JSON.stringify(l.documents || [])) : [];
@@ -16902,7 +16961,7 @@ function openLocataireModal(id, presetBienId) {
     <!-- Bail -->
     <div class="locf-sect">${sfAccIcon('maison',15)} Bail</div>
     <div class="sf-field"><label class="sf-label">Bien rattaché ${biensAchetes.length===0?'<span style="font-size:11px;color:var(--c-muted)">(aucun bien acheté pour l\'instant)</span>':''}</label>
-      <select class="sf-input" id="loc-bien">
+      <select class="sf-input" id="loc-bien" onchange="locStatutSuivre()">
         <option value="">— Aucun bien rattaché —</option>
         ${biensAchetes.map(b => `<option value="${b.id}" ${(l?.bien_id||presetBienId)===b.id?'selected':''}>${esc(b.titre)} — ${esc(b.ville||'')}</option>`).join('')}
       </select></div>
@@ -16958,12 +17017,13 @@ function openLocataireModal(id, presetBienId) {
           <label class="mf-statut-opt ${checked?'active':''}${verrouille?' est-verrouille':''}"
                  ${verrouille ? 'title="Le congé s\'enregistre depuis la carte du locataire, dans l\'annuaire"'
                               : `onclick="document.querySelectorAll('#loc-statut-radio .mf-statut-opt').forEach(o=>o.classList.remove('active'));this.classList.add('active');"`}>
-            <input type="radio" name="loc-statut" value="${s}" ${checked?'checked':''} ${verrouille?'disabled':''}>
+            <input type="radio" name="loc-statut" value="${s}" onchange="locStatutChoix()" ${checked?'checked':''} ${verrouille?'disabled':''}>
             <span class="ic">${sfAccIcon(LOC_STATUT_ICONS[s], 17)}</span>
             <span class="lbl">${s}</span>
           </label>`;
       }).join('')}
     </div>
+    <p class="sf-hint" id="loc-statut-dit" role="status" hidden>« Actif » : le bien et la date d’entrée sont connus. Un candidat n’a pas de loyers.</p>
 
     <!-- Documents -->
     <div class="locf-sect">${sfAccIcon('trombone',15)} Documents</div>
@@ -17301,7 +17361,8 @@ async function saveLocataire() {
     const attenduDesLoyers = sfEstOccupant(data) && data.bien_id;
     const suffixe = loyersGenes
       ? ` · ${loyersGenes} loyer${loyersGenes>1?'s':''} généré${loyersGenes>1?'s':''}`
-      : (attenduDesLoyers ? ' · aucun nouveau loyer à générer' : '');
+      : attenduDesLoyers ? ' · aucun nouveau loyer à générer'
+      : data.statut === 'Candidat' && data.bien_id && data.date_entree ? ' · aucun loyer créé tant qu’il est « Candidat »' : '';
     showNotif(`Locataire ${editingLocataireId ? 'mis à jour' : 'créé'}${suffixe}`);
     await loadLocataires();
     // v=103 : depuis la page Locataires ou l'accueil aussi, les loyers générés
@@ -17552,6 +17613,17 @@ async function autoGenerateLoyers(loc, statutPasses = 'En attente') {
 // ══════════════════════════════════════════════════════
 
 let adminTab = 'sci'; // onglet actif : sci | annuaire | echeances | bilans
+// Quel contact pour quelle SCI. `null` : pas lu, et l'écran n'en dit rien.
+let allSciContacts = null;
+function admSciDuContact(id) {
+  const ids = (allSciContacts || []).filter(r => r.contact_id === id).map(r => r.sci_id);
+  return allSCI.filter(s => ids.includes(s.id));
+}
+function admContactsDeSci(id) {
+  const ids = (allSciContacts || []).filter(r => r.sci_id === id).map(r => r.contact_id);
+  return allContacts.filter(ct => ids.includes(ct.id));
+}
+const admContactRole = ct => (ct.role === 'Autre' && ct.role_detail) || ct.role || 'Contact';
 let allContacts = [], allEcheances = [], allBilans = [];
 let editingContactId = null, editingEcheanceId = null, editingBilanId = null;
 
@@ -17603,10 +17675,7 @@ async function renderAdministration(el) {
 
 // Les compteurs des onglets. `null` : pas de pastille.
 function admMajCompteurs() {
-  const urg = allEcheances.filter(e => {
-    if(e.est_faite) return false;
-    return sfJoursJusqua(e.date_echeance) <= 30;
-  }).length;
+  const urg = allEcheances.filter(sfEcheanceARappeler).length;
   const poser = (id, n, alerte, libelle) => {
     const el = document.getElementById('adm-n-' + id);
     if (!el) return;
@@ -17617,10 +17686,10 @@ function admMajCompteurs() {
   };
   poser('sci', allSCI.length);
   poser('annuaire', allContacts.length);
-  /* ⚠️ « EN RETARD » SERAIT FAUX : `urg` compte tout ce qui tombe dans les
-     30 jours, échéances à venir comprises — la liste dessous distingue
+  /* ⚠️ « EN RETARD » SERAIT FAUX : `urg` compte tout ce qui est entré dans
+     son rappel, échéances à venir comprises — la liste dessous distingue
      « J−20 » de « 12 j de retard ». Sans urgence, la pastille dit le total. */
-  if (urg) poser('echeances', urg, true, `${urg} à traiter sous 30 jours, sur ${allEcheances.length}`);
+  if (urg) poser('echeances', urg, true, `${urg} à traiter, sur ${allEcheances.length}`);
   else poser('echeances', allEcheances.length);
   poser('bilans', allBilans.length);
 }
@@ -17644,12 +17713,14 @@ async function loadAdminData() {
   try {
     // S'assurer que allBiens est chargé (nécessaire pour le cashflow SCI)
     if (!allBiens.length && currentUser) await loadBiens();
-    const [sci, contacts, echeances, bilans] = await Promise.all([
+    const [sci, contacts, echeances, bilans, liens] = await Promise.all([
       db.from('sci').select('*').order('created_at'),
       db.from('contacts').select('*').order('nom'),
       sfLireEcheances(),
       db.from('bilans_comptables').select('*,sci(nom_sci)').order('exercice', {ascending:false}),
+      db.from('sci_contacts').select('sci_id, contact_id'),
     ]);
+    allSciContacts = liens.error ? null : liens.data || [];
     allSCI       = sci.data || [];
     allContacts  = contacts.data || [];
     sfPrendreEcheances(echeances);
@@ -17731,6 +17802,10 @@ function renderAdmSCI(c) {
           <div class="sci-card-assocs">
             ${s.associes.map(a=>`<span class="assoc-chip">${esc(a.prenom||'')} ${esc(a.nom||'')} ${a.parts_pct?'('+a.parts_pct+'%)'  :''}</span>`).join('')}
           </div>` : ''}
+          ${admContactsDeSci(s.id).length ? `
+          <div class="sci-card-assocs" role="group" aria-label="Contacts rattachés">
+            ${admContactsDeSci(s.id).map(ct=>`<span class="assoc-chip">${esc(admContactRole(ct))} · ${esc([ct.prenom, ct.nom].filter(Boolean).join(' '))}</span>`).join('')}
+          </div>` : ''}
         </div>`;
       }).join('')}
     </div>`;
@@ -17797,7 +17872,9 @@ function renderAdmAnnuaire(c) {
               </div>
               <div class="contact-info">
                 <div class="contact-name">${esc([ct.prenom, ct.nom].filter(Boolean).join(' '))}</div>
+                ${ct.role === 'Autre' && ct.role_detail ? `<div class="contact-sub">${esc(ct.role_detail)}</div>` : ''}
                 ${ct.societe ? `<div class="contact-sub">${esc(ct.societe)}</div>` : ''}
+                ${admSciDuContact(ct.id).length ? `<div class="contact-sub">${sfAccIcon('colonne',13)} ${esc(admSciDuContact(ct.id).map(s => s.nom_sci).join(', '))}</div>` : ''}
                 ${ct.telephone ? `<div class="contact-sub">${sfAccIcon('tel',13)} ${esc(ct.telephone)}</div>` : ''}
                 ${ct.email ? `<div class="contact-sub">${sfAccIcon('mail',13)} ${esc(ct.email)}</div>` : ''}
               </div>
@@ -17840,7 +17917,7 @@ function renderAdmEcheances(c) {
         let badge='', badgeCls='';
         if(e.est_faite){ badge=sfAccIcon('check',12)+' Faite'; badgeCls='ech-done'; }
         else if(e.joursRestants < 0){ badge=`${Math.abs(e.joursRestants)}j de retard`; badgeCls='ech-late'; }
-        else if(e.joursRestants <= 30){ badge=`J−${e.joursRestants}`; badgeCls='ech-urgent'; }
+        else if(sfEcheanceARappeler(e)){ badge=`J−${e.joursRestants}`; badgeCls='ech-urgent'; }
         else { badge=`J−${e.joursRestants}`; badgeCls='ech-ok'; }
         const dateStr = new Date(e.date_echeance).toLocaleDateString('fr-FR',{day:'2-digit',month:'long',year:'numeric'});
         return `
@@ -18141,7 +18218,7 @@ function openEcheanceModal(id) {
       <div class="sci-form-group"><label class="sci-form-label">Date d'échéance <span style="color:var(--sf-loss)">*</span></label>
         <input class="sci-form-input" id="ech-date" type="date" value="${esc(e?.date_echeance||'')}"></div>
       <div class="sci-form-group"><label class="sci-form-label">Rappel (jours avant)</label>
-        <input class="sci-form-input" id="ech-rappel" type="number" value="${e?.rappel_j_avant??30}" min="0" max="365"></div>
+        <input class="sci-form-input" id="ech-rappel" type="number" value="${e?.rappel_j_avant??SF_RAPPEL_JOURS}" min="0" max="365"></div>
     </div>
     <div class="sci-form-group"><label class="sci-form-label">Récurrence</label>
       <select class="sci-form-input" id="ech-rec">
@@ -18160,22 +18237,27 @@ async function saveEcheance() {
   const btn = document.getElementById('adm-modal-save');
   btn.disabled=true; btn.innerHTML='<span class="sci-spinner"></span>Enregistrement…';
   const sciVal = document.getElementById('ech-sci').value;
+  const rappel = parseInt(document.getElementById('ech-rappel').value, 10);
+  const avant = editingEcheanceId ? allEcheances.find(x => x.id === editingEcheanceId) : null;
   const payload = {
     titre, date_echeance: date,
     type_echeance: document.getElementById('ech-type').value,
     sci_id: sciVal || null,
-    rappel_j_avant: parseInt(document.getElementById('ech-rappel').value)||30,
+    rappel_j_avant: Number.isFinite(rappel) ? Math.max(0, rappel) : SF_RAPPEL_JOURS,   // 0 : le jour même
     recurrence: document.getElementById('ech-rec').value,
-    est_faite: false,
     notes: document.getElementById('ech-notes').value.trim()||null,
     user_id: currentUser.id
   };
   try {
     let res;
     if(editingEcheanceId) res = await db.from('sci_echeances').update(payload).eq('id',editingEcheanceId);
-    else res = await db.from('sci_echeances').insert(payload);
+    // « Faite » se dit en cochant : une modification n'y touche pas, seul un ajout naît « à faire ».
+    else res = await db.from('sci_echeances').insert({ ...payload, est_faite: false });
     if(res.error) throw res.error;
-    showNotif(editingEcheanceId?'Échéance mise à jour':'Échéance ajoutée');
+    // Une échéance déjà faite qu'on rend répétitive a, elle aussi, une suivante.
+    const suite = avant?.est_faite && avant.recurrence !== payload.recurrence
+      ? await sfEcheanceReconduire({ ...avant, ...payload }) : '';
+    if (!suite) showNotif(editingEcheanceId?'Échéance mise à jour':'Échéance ajoutée');
     closeAdmModal(); await loadAdminData(); switchAdminTab('echeances');
   } catch(e) { showNotif('Erreur : '+e.message, true); }
   finally { btn.disabled=false; btn.innerHTML=sfAccIcon("check",14)+' Enregistrer'; }
@@ -18191,11 +18273,51 @@ async function deleteEcheance() {
   closeAdmModal(); await loadAdminData(); switchAdminTab('echeances');
 }
 
+/* UNE ÉCHÉANCE QUI SE RÉPÈTE A UNE SUIVANTE (THO-197, v=132). « Annuelle » n'était
+   qu'une étiquette : une fois cochée, plus rien ne venait l'année d'après.
+   La suivante garde le jour du mois ; une échéance cochée en retard ne fait pas
+   naître une suivante déjà passée. Rend null si elle ne se répète pas, ou si une
+   échéance plus tardive de la même série existe déjà (cocher deux fois). */
+const SF_RECURRENCES = { Annuelle: 12, Semestrielle: 6, Trimestrielle: 3, Mensuelle: 1 };
+function sfEcheanceSuivante(e) {
+  const pas = SF_RECURRENCES[e?.recurrence], m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(e?.date_echeance || ''));
+  if (!pas || !m) return null;
+  const serie = allEcheances.filter(x => x.id !== e.id && x.titre === e.titre && x.type_echeance === e.type_echeance
+    && (x.sci_id || null) === (e.sci_id || null));
+  if (serie.some(x => String(x.date_echeance) > m[0])) return null;
+  const [an, mois, jour] = m.slice(1).map(Number), finDeMois = (a, i) => new Date(a, i + 1, 0).getDate();
+  // Le 31, passé par février : les échéances d'avant disent le vrai jour.
+  const vrai = jour === finDeMois(an, mois - 1) ? Math.max(jour, ...serie.map(x => +String(x.date_echeance).slice(8, 10) || 0)) : jour;
+  let date, n = 0;
+  do {
+    const d = new Date(an, mois - 1 + pas * ++n, 1);
+    d.setDate(Math.min(vrai, finDeMois(d.getFullYear(), d.getMonth())));
+    date = sfDateIso(d);
+  } while (date <= sfAujourdhuiIso());
+  return { titre: e.titre, type_echeance: e.type_echeance, sci_id: e.sci_id || null, date_echeance: date,
+    rappel_j_avant: e.rappel_j_avant ?? SF_RAPPEL_JOURS, recurrence: e.recurrence, notes: e.notes || null, est_faite: false };
+}
+// Crée la suivante et le dit. Rend sa date, ou '' s'il n'y avait rien à créer.
+async function sfEcheanceReconduire(e) {
+  const suivante = sfEcheanceSuivante(e);
+  if (!suivante) return '';
+  const { error } = await db.from('sci_echeances').insert({ ...suivante, user_id: currentUser.id });
+  if (error) showNotif('Échéance faite, mais la suivante n’a pas pu être créée : ' + error.message, true);
+  else showNotif(`Échéance faite · la suivante est le ${sfJourLong(suivante.date_echeance)}`);
+  return suivante.date_echeance;
+}
+
+const sfEcheancesEnCours = new Set();
 async function toggleEcheance(id, val) {
-  // v=101 : un refus de la base se disait par un retour silencieux de la case.
-  const { error } = await db.from('sci_echeances').update({est_faite:val}).eq('id',id);
-  if (error) showNotif('Erreur : ' + error.message, true);
-  await loadAdminData(); switchAdminTab('echeances');
+  if (sfEcheancesEnCours.has(id)) return;   // deux appuis rapprochés : une seule suivante
+  sfEcheancesEnCours.add(id);
+  try {
+    // v=101 : un refus de la base se disait par un retour silencieux de la case.
+    const { error } = await db.from('sci_echeances').update({est_faite:val}).eq('id',id);
+    if (error) showNotif('Erreur : ' + error.message, true);
+    else if (val) await sfEcheanceReconduire(allEcheances.find(x => x.id === id));
+    await loadAdminData(); switchAdminTab('echeances');
+  } finally { sfEcheancesEnCours.delete(id); }
 }
 
 // ═══════════════════════════════════════════
@@ -21004,7 +21126,8 @@ async function sfsPreremplir(bienId) {
     const cout = mfMontantAcquisition(bien);
     if (cout > 0) s.montant_emprunte = Math.round(cout);
     if (Number(bien.duree_credit_ans) > 0) s.duree_ans = Number(bien.duree_credit_ans);
-    if (Number(bien.loyer_en_etat) > 0) s.loyer_exige_banque = Number(bien.loyer_en_etat);
+    const loyer = sfLoyerDuBail(bien)?.loyer ?? Number(bien.loyer_en_etat);
+    if (loyer > 0) s.loyer_exige_banque = loyer;
   }
   if (taux) s.taux_interet = taux.taux;
   const rev = Number(derniere?.data?.[0]?.revenus_mensuels);
@@ -22285,16 +22408,24 @@ function sfFiscalNormaliser(brut) {
   return propre;
 }
 
-// Le loyer nu proposé : le loyer estimé de la fiche, tant qu'on ne l'a pas changé.
+// Le loyer estimé de la fiche.
 function sfFiscalLoyerFiche(b) {
   return Number(b.loyer_en_etat) > 0 ? Number(b.loyer_en_etat) : null;
 }
 
+/* Ce que le comparateur propose tant qu'on n'a rien saisi : le loyer du bail en
+   cours, dans la colonne de ce bail (nu ou meublé) ; sinon, pour le loyer nu,
+   l'estimation de la fiche. Rien pour le mobilier. */
+function sfFiscalPropose(b, k) {
+  const bail = k === 'mobilier' ? null : sfLoyerDuBail(b);
+  if (bail && bail.meuble === (k === 'loyer_meuble')) return bail.loyer;
+  return k === 'loyer_nu' ? sfFiscalLoyerFiche(b) : null;
+}
+
 /* La valeur d'un champ du comparateur, pour le calcul comme pour l'écran : la
-   saisie, sinon ce qui est proposé (le loyer nu de la fiche ; rien pour le
-   loyer meublé et le mobilier). `saisies` : déjà normalisées. */
+   saisie, sinon ce qui est proposé. `saisies` : déjà normalisées. */
 function sfFiscalValeur(b, k, saisies) {
-  return saisies[k] ?? (k === 'loyer_nu' ? sfFiscalLoyerFiche(b) : null);
+  return saisies[k] ?? sfFiscalPropose(b, k);
 }
 
 /* Le crédit que le comparateur prend en compte, dit tel qu'il est :
@@ -22330,12 +22461,13 @@ function sfFiscalCredit(b, sims = [], tauxDefaut = null) {
 function sfFiscalEntree(b, { credit = null, tmi = null, saisies = null } = {}) {
   const f = sfFiscalNormaliser(saisies);
   const num = k => { const v = Number(b[k]); return Number.isFinite(v) ? v : 0; };
+  const chargesBail = sfLoyerDuBail(b)?.charges;   // 0 : pas dites au bail, celles de la fiche restent
   return {
     tmi: SF_FISCAL.tranches.some(t => t.taux === tmi) ? tmi : null,
     loyerNu: sfFiscalValeur(b, 'loyer_nu', f),
     loyerMeuble: sfFiscalValeur(b, 'loyer_meuble', f),
     mobilier: sfFiscalValeur(b, 'mobilier', f),
-    chargesLoc: num('charges_locataire_etat'),
+    chargesLoc: chargesBail > 0 ? chargesBail : num('charges_locataire_etat'),
     copro: num('charge_copro'), assurance: num('assurance_logement'), taxeFonciere: num('taxe_fonciere'),
     // En propre : la constitution d'une SCI ne fait pas partie du coût. Les
     // travaux y sont ; on les redit à part, ils s'amortissent sans terrain.
@@ -22599,6 +22731,7 @@ function sfFiscalContenuHtml(b, ctx = {}) {
   }
   const tmi = sfFiscalTmi();
   const saisies = sfFiscalSaisies(b);
+  const bail = sfLoyerDuBail(b), duBail = ' Repris du bail en cours tant que vous ne le changez pas.';
   const choix = SF_FISCAL.tranches.map(t =>
     `<button type="button" class="sf-choix__o" data-v="${t.taux}" aria-pressed="${tmi === t.taux}" onclick="sfFiscalChoisirTmi(this)">${sfPctNum(t.taux, 0)}</button>`).join('');
   return `
@@ -22609,9 +22742,9 @@ function sfFiscalContenuHtml(b, ctx = {}) {
       </div>
       <div class="sfcf-champs">
         ${sfFiscalChampHtml(b, 'loyer_nu', 'Loyer nu', 'euro_mois', sfFiscalValeur(b, 'loyer_nu', saisies),
-          'Le loyer hors charges en location nue. Repris du loyer estimé de la fiche tant que vous ne le changez pas.')}
+          'Le loyer hors charges en location nue.' + (bail && !bail.meuble ? duBail : ' Repris du loyer estimé de la fiche tant que vous ne le changez pas.'))}
         ${sfFiscalChampHtml(b, 'loyer_meuble', 'Loyer meublé', 'euro_mois', sfFiscalValeur(b, 'loyer_meuble', saisies),
-          'Le loyer hors charges que vous demanderiez pour ce bien loué meublé.')}
+          'Le loyer hors charges que vous demanderiez pour ce bien loué meublé.' + (bail?.meuble ? duBail : ''))}
         ${sfFiscalChampHtml(b, 'mobilier', 'Mobilier', 'euro', sfFiscalValeur(b, 'mobilier', saisies),
           'Ce que coûte l’équipement d’un meublé : literie, cuisine équipée, rangements… Indiquez 0 s’il est déjà compris dans le prix.')}
       </div>
@@ -22713,7 +22846,7 @@ function sfFiscalSaisir(input) {
   sfnErreur(input.id, erreur);
   const b = allBiens.find(x => x.id === input.dataset.bien);
   if (erreur || !b) return Promise.resolve();
-  input.value = sfValeurChamp(n === null && k === 'loyer_nu' ? sfFiscalLoyerFiche(b) : n);
+  input.value = sfValeurChamp(n === null ? sfFiscalPropose(b, k) : n);
   return sfFiscalEnFile(async () => {
     const avant = sfFiscalSaisies(b);
     const apres = { ...avant };

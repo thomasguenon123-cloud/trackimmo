@@ -34,7 +34,10 @@
   « En retard » ; celle du générateur de test suit l'interrupteur des biens de
   test ; une échéance mène à Administration › Échéances (`sfAllerEcheances`),
   « Programmer une échéance » y ouvre la saisie ; « aucune » ne se dit que si
-  elles ont été lues (`sfEcheancesLues`). **En prospection** : deux lignes par
+  elles ont été lues (`sfEcheancesLues`). **« Rappel (jours avant) »** (v=132) : à partir de ce jour, l'échéance
+  est « À traiter » (accueil, compteur et pastille d'Administration) ; le calendrier garde ses 60 jours.
+  **Une échéance qui se répète, une fois cochée, crée la suivante** et le dit ; cocher deux fois n'en crée qu'une ;
+  modifier une échéance ne touche jamais à « faite ». **En prospection** : deux lignes par
   fiche (titre, puis statut et ville), un vrai bouton, « Tout voir dans Mes
   biens ». Le cashflow s'appelle « Cashflow réel » comme sur la fiche (plus
   « Ce que ça rapporte »). Gardes : `parcours.test.js`, `accueil.test.js`.
@@ -67,6 +70,8 @@
 |---|---|
 | Où mène une action (accueil et ailleurs) | `sfAllerPointer()`, `sfAllerSaisirCharge()`, `sfAllerAjouterLocataire()`, `sfAllerCompleter()`, `sfAllerMensualite()`, `sfAllerEcheances({ nouvelle })` · `sfOuvrirFiche(id, onglet)` · `sfOuvrirBiens({ onglet, etat })` |
 | Prochaines échéances de l'accueil · échéances administratives proches | `sfAgenda60j()` · `sfEcheancesProches()` (`SF_AGENDA_JOURS`, `SF_MOIS_COURTS`) |
+| Échéance entrée dans son rappel · la suivante d'une échéance qui se répète, et sa création | `sfEcheanceARappeler()` (`SF_RAPPEL_JOURS`) · `sfEcheanceSuivante()`, `sfEcheanceReconduire()` |
+| Contacts d'une SCI · SCI d'un contact | `admContactsDeSci()` · `admSciDuContact()` |
 | Lire les échéances administratives (démarrage et Administration) | `sfLireEcheances()` / `sfPrendreEcheances()` · lues ? `sfEcheancesLues` |
 | Entrer dans l'application (une vague) | `sfEntrer()` · `sfChargerDonnees()` / `sfAppliquerDonnees()` |
 | Liens signés de plusieurs fichiers · vignettes | `TI_STORAGE.signedUrls()` · `sfUrlsVignettes()` |
