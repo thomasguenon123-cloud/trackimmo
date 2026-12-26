@@ -12,6 +12,12 @@
   `bdDemarrerAcquisition()`, et rien n'est écrit avant la confirmation.
 - **Frais de constitution de SCI** : seul le premier bien d'une SCI les porte
   (`sfFraisCreationSci`).
+- **Prix négocié, puis payé, et date d'achat** (v=133, THO-197 ; Thomas, 26/12 : « Garder les deux prix »). `prix_achat` se
+  propose dès que la négociation est ouverte (« Prix négocié »), l'achat le demande (« Prix payé »), prérempli ; dès qu'il
+  est dit, il prend la place du prix affiché PARTOUT (`sfPrix()`), et le prix affiché reste lisible sur la fiche.
+  `prix_affiche` ne se lit seul que pour dire le prix de l'annonce. La date de l'acte se demande vide, jamais à venir ;
+  ce qu'elle change aux chiffres : `suivi.md`. Remis en prospection, un bien perd sa date et garde son prix convenu.
+  Sans les colonnes (`sfBiensV133()`), rien ne se propose ni ne s'envoie. Garde : `achat-et-charges.test.js`.
 - **Biens de test** (v=94) : ils restent dans la LISTE des biens, marqués
   « Test », et sortent de tout ce qui agrège, gère ou déclare — avec leurs
   loyers, charges et locataires, filtrés au chargement. Seul un administrateur
@@ -85,6 +91,8 @@
 | Champs de la fiche bien (ordre, sections) | `SFN_SECTIONS` ; libellés et types : `TI_BIENS.CHAMPS` |
 | Critères de la grille de visite | `SF_GRILLE` ; ce qui entre en base : `sfGrilleNormaliser()` |
 | Ligne d'un compte rendu (liste et onglet Comptes rendus de la fiche) | `sfcLigneHtml()` |
+| Le prix qui compte (payé, sinon annoncé) · son nom à l'écran · faut-il demander le prix convenu ? | `sfPrix()` · `sfPrixNom()`, `sfPrixConvenuNom()` · `sfPrixConvenuUtile()` |
+| Une date d'achat plausible, et son erreur | `sfAchatDateValide()` · `sfAchatDateErreur()` |
 | Coût d'un bien, frais compris · frais d'agence qui s'ajoutent au prix | `mfMontantAcquisition()`, seule addition · `sfFraisAgenceEnPlus()` |
 | Frais de notaire estimés · sont-ils une estimation ? | `sfNotaireCalcule()` · `sfNotaireAuto()` |
 | Loyer de marché : au m² pour une surface · d'un ou de plusieurs logements · ce qui invite à la prudence · dans le formulaire | `sfMarcheM2()` · `sfMarcheCalcul()` · `sfMarchePrudence()` (`SF_MARCHE`) · `sfnMarcheMaj()` |

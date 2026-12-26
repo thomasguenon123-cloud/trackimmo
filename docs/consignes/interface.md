@@ -175,6 +175,8 @@
   que du texte et laisse passer le doigt (garde `tactile.test.js`).
 - **Un corps qui défile cache son débordement en largeur** (v=126) : `overflow-y:auto` rend aussi la
   largeur défilante, et le parent mesure 0. Au banc, mesurer `.bd-acq__corps` avec `#detail-content`.
+- **Une fenêtre à la hauteur plafonnée, sans défilement propre, laisse son contenu sortir du cadre** (corrigé en v=133 ;
+  sur téléphone, le bas d'un formulaire long flottait sur la page). C'est le fond (`.modal-overlay`) qui défile : `.modal` grandit.
 - **Dans une fenêtre, `position:fixed` part du coin de la FENÊTRE**, pas de l'écran (corrigé en v=127) :
   un ancêtre transformé, ou au fond flouté, devient l'origine. Les bulles des « ? » y glissaient de
   toute la marge, presque hors de l'écran sur ordinateur. `sfLexPlacer()` pose, regarde où c'est

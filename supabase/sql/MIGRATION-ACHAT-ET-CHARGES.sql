@@ -45,7 +45,7 @@ alter table public.charges_reelles add constraint charges_reelles_date_fin_coher
   check (date_fin is null or (frequence <> 'Ponctuelle' and date_fin >= date_charge));
 
 comment on column public.biens.prix_achat is
-  'Prix réellement payé (THO-197). NULL : pas dit, le prix de l''annonce sert. Mêmes frais d''agence compris ou non que prix_affiche.';
+  'Prix négocié avec le vendeur, puis payé (THO-197). NULL : pas dit, le prix de l''annonce sert. Mêmes frais d''agence compris ou non que prix_affiche.';
 comment on column public.biens.date_achat is 'Jour de la signature de l''acte (THO-197). NULL : pas dit.';
 comment on column public.charges_reelles.date_fin is
   'Dernier jour où une charge qui se répète court encore (THO-197). NULL : elle court toujours. Toujours NULL pour une charge ponctuelle.';

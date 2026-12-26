@@ -2697,6 +2697,15 @@ body:has(.sfn-barre) .sf-topnav__tests{ bottom:calc(84px + env(safe-area-inset-b
 /* ── Vue 2 : les deux déclarations ───────────────────────────────────────── */
 .bd-acq__intro{ font-size:var(--sf-font-body-sm); color:var(--sf-text-2);
   line-height:1.6; margin:0 0 var(--sf-space-6); }
+/* Le prix payé et la date, dans la confirmation d'achat (v=133). */
+.bd-acq__champs{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--sf-space-6);
+  align-items:start; margin:var(--sf-space-6) 0; }
+@media (max-width:560px){ .bd-acq__champs{ grid-template-columns:minmax(0,1fr); } }
+/* Une charge qui se répète : son rythme, sa fin, et depuis quand un montant change. */
+.mfs-rythme{ grid-column:1 / -1; }
+.mfs-rythme__fin{ margin-top:var(--sf-space-5); }
+.mfs-rythme .form-label{ display:block; margin-bottom:var(--sf-space-3); }
+.mfs-rythme[hidden], .mfs-rythme__fin[hidden], #charge-bloc-frequence[hidden], #charge-bloc-lisser[hidden]{ display:none; }
 .bd-acq__s{ padding:var(--sf-space-6) 0; border-top:1px solid var(--sf-border); }
 .bd-acq__s:first-of-type{ border-top:0; padding-top:0; }
 .bd-acq__st{ display:flex; align-items:center; gap:var(--sf-space-4);
@@ -2857,14 +2866,14 @@ body:has(.sfn-barre) .sf-topnav__tests{ bottom:calc(84px + env(safe-area-inset-b
   .bd-acq .bd-step-pied .sf-btn{ width:100%; }
 }
 
-/* Sous 420 px, la feuille impose deja `height:100vh !important` a `.modal` —
+/* Sous 420 px, la feuille impose deja `min-height:100vh` a `.modal` —
    plein ecran, et c'est bien. Mais `.modal-overlay` garde 8 px de marge : la
    fenetre depassait donc de 8 px par le bas. On annule la marge pour ce seul
    workflow, et on passe en `dvh` — sur mobile, `vh` ignore la barre d'adresse
    et fait sortir le pied de l'ecran, precisement ce qu'on cherche a eviter. */
 @media (max-width: 420px){
   .modal-overlay--acq{ padding:0 !important; }
-  .modal-overlay--acq .modal{ height:100dvh; max-height:100dvh !important; }
+  .modal-overlay--acq .modal{ height:100dvh; min-height:0; max-height:100dvh !important; }
 }
 
 
@@ -3510,7 +3519,8 @@ body:has(.sfn-barre) .sf-topnav__tests{ bottom:calc(84px + env(safe-area-inset-b
   .params-nav{width:100%;position:static;margin-bottom:8px;}
 
   /* Modales en quasi plein écran */
-  .modal{width:96vw !important;max-width:96vw !important;max-height:92vh !important;margin:0;}
+  /* Pas de hauteur plafonnée : c'est le fond qui défile, et un formulaire long sortait du cadre (v=133). */
+  .modal{width:96vw !important;max-width:96vw !important;margin:0;}
   .modal-overlay{padding:8px !important;}
   .adm-modal,.sci-modal{width:96vw !important;max-width:96vw !important;}
 
@@ -3534,7 +3544,7 @@ body:has(.sfn-barre) .sf-topnav__tests{ bottom:calc(84px + env(safe-area-inset-b
   .content{padding:10px;}
   .topbar{padding:8px 10px;}
   .kpi-value{font-size:18px;}
-  .modal{width:100vw !important;max-width:100vw !important;height:100vh;max-height:100vh !important;border-radius:0 !important;}
+  .modal{width:100vw !important;max-width:100vw !important;min-height:100vh;border-radius:0 !important;}
 }
 
 /* ═══════════ EXPORT PDF DOSSIER BANCAIRE (bkdoc) ═══════════ */

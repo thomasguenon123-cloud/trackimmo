@@ -1,7 +1,7 @@
 # Suivi financier
 
 > À lire avant de toucher à : un cashflow, un loyer dû ou reçu, un retard, une charge, un total.
-> Dans le code : `mf*`, `MF_*`, `cf*`, `computeCF*`, `sfLoyer*`, `sfHorsCredit*`, `sfMentionCredit*`, `sfProrata*`, `autoGenerate*`.
+> Dans le code : `mf*`, `MF_*`, `cf*`, `computeCF*`, `sfLoyer*`, `sfCharge*`, `sfPossede*`, `sfMensualiteMois*`, `sfPoserCharges*`, `sfHorsCredit*`, `sfMentionCredit*`, `sfProrata*`, `autoGenerate*`.
 > Voir aussi : `loyers.md`, `impots.md`. Règles communes : `CLAUDE.md`. ⚠️ Ce fichier est public.
 
 ## Règles
@@ -15,6 +15,17 @@
   « hors crédit » à côté, partout (fiche, formulaire, Mes biens, accueil, Suivi financier, SCI, Marché, dossier
   banque) ; un total dit « dont 2 biens hors crédit ». Vrai aussi pour un achat au comptant : rien de plus à saisir.
   ⚠️ Un RÉEL qui retranche des intérêts saisis en charge ne l'est pas. Garde : `hors-credit.test.js`, un test par écran.
+- **La date d'achat borne les chiffres** (v=133, THO-197). Un bien acheté il y a deux mois portait douze mensualités et une
+  moyenne divisée par douze. Date connue : rien ne compte avant le mois de l'achat (mensualités, part lissée, loyers dus ou à
+  générer d'un locataire déjà en place), les moyennes se divisent par les mois détenus, et la mensualité commence à la première
+  échéance si on la connaît. **Sans date, tout compte comme avant.** Une charge payée avant l'achat (un diagnostic) compte.
+- **Une charge mensuelle ou trimestrielle revient seule**, jusqu'à sa `date_fin` (v=133). Une **annuelle ne se répète jamais en
+  silence** : à sa date, l'accueil propose le montant de l'an dernier, à confirmer ou à corriger, ou « Elle ne revient plus ».
+  Les intérêts d'emprunt ne se répètent pas. Un montant qui change demande depuis quand : à partir d'une date, l'ancienne ligne
+  s'arrête la veille et le passé ne bouge pas ; depuis le début, on corrige. ⚠️ `allChargesSaisies` : les lignes de la base,
+  celles qu'on modifie ; `allCharges` : les paiements échus, ceux qu'on additionne, plusieurs au même `id`. Jamais remplir
+  l'une sans l'autre (`sfPoserCharges()`). À l'écran, une charge tient sur une ligne ; l'export en garde une par paiement.
+  Garde des deux règles : `achat-et-charges.test.js`, et à l'écran `banc/suite.mjs`.
 - **Intérêts d'emprunt saisis en charge** (v=118, THO-174) : ils servent la
   déclaration (ligne 250) et **ne se retranchent pas une seconde fois du cashflow**, la
   mensualité du crédit les contient déjà. Un bien SANS mensualité renseignée les garde :
@@ -29,6 +40,9 @@
 |---|---|
 | Ce cashflow est-il hors crédit ? · pour un total · le prévisionnel rappelé sous un réel | `sfHorsCredit()`, lu dans `cfDisplayData().horsCredit` et `.hors_credit` du réel · `sfMentionCredit()` · `sfRappelPrevisionnel()` |
 | Charges d'un bien sur un mois (cashflow réel) · cette charge est-elle déjà dans la mensualité ? · libellé « Charges payées » | `mfChargesDuMois()` / `mfChargesMois()` · `mfChargeDansMensualite()` · `mfLibelleChargesPayees()` |
+| Ce bien était-il à vous ce mois-là ? · la mensualité prélevée ce mois-là | `sfPossede()` · `sfMensualiteMois()` — jamais `mensualite_credit` × 12 |
+| Remplir les charges · retrouver celle qu'on modifie · après une écriture | `sfPoserCharges()` · `sfChargeLigne()` · `mfChargesEcrites()` |
+| Paiements d'une charge à ce jour · regroupés par charge · « 126 € par mois depuis… » · annuelles à confirmer | `sfChargePaiements()` · `sfChargesParLigne()` · `sfChargeRythme()` · `sfChargesARenouveler()` |
 | État d'un loyer, retard, impayé | `sfLoyerEtat()` |
 | Jour d'échéance d'un loyer pour un mois donné (un « 30 » tombe le 28 en février) | `sfJourEcheance()` — jamais un plafond fixe à 28 |
 | Dû et encaissé (`charges_encaissees IS NULL` = « non suivi », pas zéro) | `sfDuEtEncaisse()` |

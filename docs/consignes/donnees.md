@@ -13,7 +13,7 @@ que les erreurs trouvées par le crible ne se refassent pas. Chaque règle vient
   pas le demander. Trouvé : sept champs du locataire (garant, employeur…) que rien ne relit. Garde : `carte-donnees.test.js`, où
   chaque champ enregistré nomme son lecteur ; sa liste de dettes ne fait que raccourcir.
 - **Un choix proposé agit.** Un réglage qui ne change rien ment, et peut fausser un chiffre. Trouvé : une charge « Mensuelle »
-  comptée une seule fois, un « Rappel » jamais lu, une échéance « Annuelle » sans suivante (ces deux derniers corrigés en v=132).
+  comptée une seule fois (corrigé en v=133), un « Rappel » jamais lu, une échéance « Annuelle » sans suivante (v=132).
 - **Un choix proposé est un choix que la base accepte.** Trouvé le 26/12 : trois types d'échéance sur six, refusés à l'enregistrement
   depuis toujours. Le banc et les tests, sur une fausse base, n'en voyaient rien. Lire les contraintes `CHECK` en base, et tenir la
   liste `BASE` de `donnees-qui-suivent.test.js`.
@@ -26,7 +26,8 @@ que les erreurs trouvées par le crible ne se refassent pas. Chaque règle vient
 - **Une donnée relevée ailleurs remonte.** Ce qui s'apprend sur place se PROPOSE à la fiche (le modèle : la classe énergie d'une
   visite), sans rien remplacer d'un geste.
 - **Le réel prend la place de l'estimé dès qu'il existe**, et une seule fonction le dit. Trouvé : un loyer de bail connu, et le
-  comparateur qui gardait le loyer estimé (v=132, `sfLoyerDuBail()`) ; un prix négocié que l'achat ne demande pas.
+  comparateur qui gardait le loyer estimé (v=132, `sfLoyerDuBail()`) ; un prix négocié que l'achat ne demandait pas
+  (v=133, `sfPrix()`).
 - **Un écart signalé vient avec le bouton qui le corrige.** Trouvé : deux mensualités comparées à l'achat, sans rien à toucher.
 - **Un parcours commencé ne se perd pas.** S'il manque quelque chose (une SCI, une adresse), on va le créer et on revient où l'on en
   était, saisies comprises (le modèle : `sfAllerLocataire()`). Trouvé : « En créer une » abandonnait l'achat.
@@ -41,7 +42,7 @@ que les erreurs trouvées par le crible ne se refassent pas. Chaque règle vient
 - **Une modification n'emporte que ce qu'on a changé.** Trouvé : ajouter une note à une échéance faite la remettait « à faire »,
   parce que l'ajout et la modification partageaient le même lot de valeurs.
 
-Corrigé en v=132 (lot 1) : `donnees-qui-suivent.test.js`, et à l'écran `banc/suite.mjs`. Le reste se rejoue par `banc/essais/crible.mjs`.
+Corrigé en v=132 et v=133 (lot 1) : `donnees-qui-suivent.test.js`, `achat-et-charges.test.js`, et à l'écran `banc/suite.mjs`. Le reste se rejoue par `banc/essais/crible.mjs`.
 
 ## Avant de livrer un écran
 

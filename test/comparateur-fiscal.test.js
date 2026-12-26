@@ -288,7 +288,7 @@ test('ce que le tableau ne compte pas se dit, et seulement au bien concerné', (
   // (`type` au lieu de `type_bien`, trouvé au banc le 26/12). Le registre des champs fait foi.
   const corps = MASQUE.slice(MASQUE.indexOf('function sfFiscalNotes('), MASQUE.indexOf('function sfFiscalSourcesHtml('));
   const lus = [...new Set([...corps.matchAll(/\bb\.([a-z_]+)/g)].map(m => m[1]))].sort();
-  assert.deepEqual(lus, ['dpe_classe', 'prix_affiche', 'statut', 'type_bien'], 'les champs lus ont changé : les vérifier, puis cette liste');
+  assert.deepEqual(lus, ['dpe_classe', 'statut', 'type_bien'], 'les champs lus ont changé : les vérifier, puis cette liste');
   const connus = Array.from(lire(ctx, 'TI_BIENS').CHAMPS, c => c.k);
   for (const k of lus) assert.ok(connus.includes(k), `« ${k} » n’est pas un champ de la fiche`);
   const types = Array.from(lire(ctx, 'TI_BIENS').TOUS_LES_TYPES);

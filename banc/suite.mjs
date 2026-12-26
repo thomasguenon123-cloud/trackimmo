@@ -3,7 +3,9 @@
    largeurs, sur une base qui garde ce qu'on écrit. Le locataire dont on donne la date d'entrée
    devient « Actif », ses loyers naissent, le comparateur et la simulation prennent son loyer ;
    une échéance cochée a sa suivante, une note ne la remet pas à faire, son rappel se voit à
-   l'accueil ; un contact rattaché à une SCI se voit des deux côtés.
+   l'accueil ; un contact rattaché à une SCI se voit des deux côtés. L'achat demande le prix payé et
+   la date, et les chiffres les suivent ; une charge mensuelle compte chaque mois, et son montant
+   change sans toucher au passé (v=133).
    Usage : node banc/suite.mjs [--captures=dossier]. Code 0 si tout passe. */
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -24,7 +26,9 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
   const photo = nom => captures && p.screenshot({ path: path.join(captures, `suite-${width}-${nom}.png`) });
   const attendre = (vrai, quoi) => { if (!vrai) defauts.push(quoi); };
   const lignes = t => p.evaluate(async t => (await db.from(t).select('*')).data, t);
-  const deborde = async ou => { const d = await p.evaluate(l => document.documentElement.scrollWidth - l, width); attendre(d <= 0, `${ou} dépasse de ${d} px`); };
+  const deborde = async ou => { const d = await p.evaluate(l => document.documentElement.scrollWidth - l, width); attendre(d <= 0, `${ou} dépasse de ${d} px`);
+    const sort = await p.evaluate(() => { const m = document.querySelector('.modal-overlay.open .modal'), c = document.getElementById('detail-content'); return m ? Math.round(c.getBoundingClientRect().bottom - m.getBoundingClientRect().bottom) : 0; });
+    attendre(sort <= 0, `${ou} : le contenu sort du cadre de ${sort} px`); };
   const statut = () => p.evaluate(() => document.querySelector('#loc-statut-radio input:checked').value + '/' + document.querySelector('#loc-statut-radio .active').innerText.trim());
   // Le 11 novembre s'écrit pareil jour d'abord ou mois d'abord. La date se tape au clavier : un champ redessiné, ou un statut qui bouge à chaque chiffre, se verrait.
   const date = async (id, iso) => {
@@ -93,6 +97,83 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
     await p.evaluate(() => switchAdminTab('sci'));
     attendre(await p.locator('.sci-card', { hasText: 'Notaire · Lou Durand' }).count() === 1, 'la SCI ne montre pas son contact');
     await photo('6-sci'); await deborde('les SCI');
+
+    // 5. L'achat : le prix payé et la date.
+    await p.evaluate(() => { sfOuvrirFiche('bien-long', 'finances'); });
+    await p.locator('.sff-kpis').first().waitFor();
+    await p.evaluate(() => bdDemarrerAcquisition('bien-long'));
+    await p.locator('#acq-prix').waitFor();
+    attendre(/^160\s000$/.test(await p.inputValue('#acq-prix')), 'le prix affiché n’est pas repris : ' + await p.inputValue('#acq-prix'));
+    await p.getByRole('button', { name: 'Oui, ce bien est acheté' }).click();
+    attendre(await p.locator('#acq-date-err').isVisible(), 'une date oubliée ne se dit pas');
+    await p.fill('#acq-prix', '150 000');
+    await date('acq-date', '2026-11-11');
+    attendre(await p.inputValue('#acq-date') === '2026-11-11', 'la date d’achat se tape mal');
+    await photo('7-achat'); await deborde('l’achat');
+    await p.getByRole('button', { name: 'Oui, ce bien est acheté' }).click();
+    await p.locator('.bd-choix', { hasText: 'En nom propre' }).click();
+    await p.locator('.bd-choix', { hasText: 'Pas de locataire' }).click();
+    await p.click('#bd-acq-ok');
+    await p.locator('.bd-succes__t').waitFor();
+    await photo('8-achete');
+    const achete = (await lignes('biens')).find(b => b.id === 'bien-long');
+    attendre(achete.prix_achat === 150000 && achete.date_achat === '2026-11-11' && achete.prix_affiche === 160000 && achete.frais_notaire === 10500, 'l’achat s’écrit mal : ' + JSON.stringify([achete.prix_achat, achete.date_achat, achete.prix_affiche, achete.frais_notaire]));
+    await p.locator('.bd-acq').getByRole('button', { name: 'Fermer' }).click();
+    await p.evaluate(() => sfOuvrirFiche('bien-long', 'finances'));
+    await p.locator('.sff-kpi', { hasText: 'Prix payé' }).getByText(/annoncé 160\s000/).waitFor();
+    await photo('9-fiche');
+    await p.locator('.bd-date-achat').scrollIntoViewIfNeeded();
+    await photo('10-cout'); await deborde('la fiche d’un bien acheté');
+    // La date se corrige sur place, au clavier.
+    await p.locator('[data-field="date_achat"]').click();
+    await p.locator('[data-field="date_achat"] input').fill('2026-10-10');
+    await p.keyboard.press('Enter');
+    await p.locator('[data-field="date_achat"]', { hasText: '10 oct. 2026' }).waitFor();
+
+    // 6. La charge mensuelle, puis son montant qui change.
+    await p.evaluate(() => { mfTab = 'suivi'; mfSuiviBienFilter = 'bien-t4'; navigate('module-financier'); });
+    await p.locator('.mfx-grille').waitFor();
+    await p.evaluate(() => mfOpenChargeModal({ bien_id: 'bien-t4' }));
+    const choisir = (id, v) => p.evaluate(([i, x]) => { const e = document.getElementById(i); e.value = x; e.dispatchEvent(new Event('change', { bubbles: true })); }, [id, v]);
+    await choisir('charge-categorie', 'Honoraires gestion');
+    attendre(!await p.locator('#charge-bloc-rythme').isVisible(), 'une charge ponctuelle parle de fin');
+    await p.fill('#charge-libelle', 'Agence du coin'); await p.fill('#charge-montant', '126'); await date('charge-date', '2026-03-03');
+    await choisir('charge-frequence', 'Mensuelle');
+    attendre(await p.locator('#charge-fin').isVisible() && !await p.locator('#charge-lissable').isVisible(), 'la fenêtre ne suit pas la fréquence');
+    await p.locator('#charge-rythme').scrollIntoViewIfNeeded();
+    await photo('11-charge'); await deborde('la fenêtre d’une charge');
+    await p.click('#charge-ok');
+    await p.locator('.mfx-charge', { hasText: 'Agence du coin' }).getByText(/126\s€ par mois depuis le 3 mars 2026/).waitFor();
+    attendre(/1\s260\s€/.test(await p.locator('.mfx-charge', { hasText: 'Agence du coin' }).innerText()), 'dix mois à 126 € ne font pas 1 260 €');
+    await p.locator('.mfx-charge', { hasText: 'Agence du coin' }).scrollIntoViewIfNeeded();
+    await photo('12-suivi'); await deborde('le suivi');
+    await p.locator('.mfx-charge', { hasText: 'Agence du coin' }).getByRole('button', { name: 'Modifier' }).click();
+    attendre(!await p.locator('#charge-bloc-suite').isVisible(), 'rien n’a changé, et l’écran demande depuis quand');
+    await p.fill('#charge-montant', '140');
+    attendre(await p.locator('#charge-des').isVisible() && await p.inputValue('#charge-des') === await p.evaluate(() => sfChargeProchain(allChargesSaisies.find(c => c.libelle === 'Agence du coin'))), 'le prochain paiement n’est pas proposé');
+    await p.fill('#charge-des', '2026-11-03');
+    await p.locator('#charge-bloc-suite').scrollIntoViewIfNeeded();
+    await photo('13-change'); await deborde('le changement de montant');
+    await p.click('#charge-ok');
+    await p.waitForFunction(() => document.querySelectorAll('.mfx-charge').length === 2);
+    const mois = await p.evaluate(() => [2, 3, 10, 11, 12].map(m => mfChargesMois(allBiens.find(b => b.id === 'bien-t4'), m, 2026)));
+    attendre(JSON.stringify(mois) === '[0,126,126,140,140]', 'le passé a bougé : ' + mois);
+    await photo('14-suite');
+
+    // 7. La taxe de l'an dernier se confirme depuis l'accueil.
+    await p.evaluate(async () => {
+      const { data } = await db.from('charges_reelles').insert({ user_id: 'u1', bien_id: 'bien-t4', categorie: 'Taxe foncière', libelle: 'Taxe foncière', montant: 1240, frequence: 'Annuelle', date_charge: '2025-10-15', date_fin: null, lissable: true, recuperable_locataire: false }).select().maybeSingle();
+      mfChargesEcrites([data]); navigate('accueil');
+    });
+    const point = p.locator('.sf-alert', { hasText: 'à confirmer pour' });
+    await point.scrollIntoViewIfNeeded(); await photo('15-accueil'); await deborde('l’accueil');
+    await point.getByRole('button', { name: 'Confirmer' }).click();
+    await p.fill('#charge-montant', '1 268');
+    await photo('16-confirmer'); await deborde('la confirmation d’une charge annuelle');
+    attendre(!await p.locator('#charge-fin').isVisible(), 'une charge annuelle demande une fin');
+    await p.click('#charge-ok');
+    await p.waitForFunction(() => !document.querySelector('.sf-alert')?.closest('section')?.innerText.includes('à confirmer pour'));
+    attendre((await lignes('charges_reelles')).filter(c => c.categorie === 'Taxe foncière').map(c => c.montant).join() === '1240,1268', 'la taxe confirmée remplace l’ancienne');
   } catch (e) { defauts.push('interrompu : ' + String(e.message).split('\n').slice(0, 3).join(' ')); await photo('echec'); }
   console.log(`${width} px : ${defauts.length ? 'ROUGE\n  - ' + defauts.join('\n  - ') : 'vert'}`);
   rouges += defauts.length; await c.close();

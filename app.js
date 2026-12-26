@@ -704,7 +704,24 @@ function notairePct() { return (userPrefs?.notaire_pct ?? 7.0) / 100; }
 function sfNotaireCalcule(prix) { return Math.round((parseFloat(prix) || 0) * notairePct()); }
 function sfNotaireAuto(b) {
   const frais = parseFloat(b?.frais_notaire) || 0;
-  return !frais || frais === sfNotaireCalcule(b?.prix_affiche);
+  return !frais || frais === sfNotaireCalcule(sfPrix(b));
+}
+
+/* LE PRIX QUI COMPTE (THO-197, v=133), source unique : le prix négocié, puis payé, dès qu'on
+   l'a dit ; sinon celui de l'annonce. Les deux se gardent (Thomas, 26/12/2026) : l'écart entre
+   eux est ce que la négociation a fait gagner. Coût, rendement, prix au m² et frais de notaire
+   estimés passent par ici ; `prix_affiche` ne se lit seul que pour dire le prix de l'annonce. */
+function sfPrix(b) {
+  const paye = parseFloat(b?.prix_achat) || 0;
+  return paye > 0 ? paye : parseFloat(b?.prix_affiche) || 0;
+}
+const sfPrixConvenu = b => (parseFloat(b?.prix_achat) || 0) > 0;
+// Avant l'achat, le prix convenu avec le vendeur ; après, celui de l'acte.
+const sfPrixConvenuNom = b => sfDetenu(b) ? 'Prix payé' : 'Prix négocié';
+const sfPrixNom = b => sfPrixConvenu(b) ? sfPrixConvenuNom(b) : 'Prix affiché';
+// La question ne se pose qu'une fois la négociation ouverte.
+function sfPrixConvenuUtile(b) {
+  return sfBiensV133() && (sfPrixConvenu(b) || sfDetenu(b) || ['negociation', 'banque', 'administratif'].includes(PHASE_MAP[b?.statut]));
 }
 
 let allBiens = [], currentPage = 'accueil', editingId = null, charts = {};
@@ -896,6 +913,9 @@ const TI_BIENS = {
     { k:'dpe_depense_min',           lab:"Dépenses d'énergie, au moins", type:'euro_an', groupe:'logement', tab:'bien', v120:true },
     { k:'dpe_depense_max',           lab:"Dépenses d'énergie, au plus",  type:'euro_an', groupe:'logement', tab:'bien', v120:true },
     { k:'dpe_prix_energie',          lab:"Prix de l'énergie pris en compte", type:'texte', groupe:'logement', tab:'bien', v120:true },
+    // L'achat (v=133, THO-197). `v133` : seulement si la base les connaît (sfBiensV133).
+    { k:'prix_achat',                lab:'Prix payé',            type:'euro',      groupe:'acquisition', tab:'finances', v133:true },
+    { k:'date_achat',                lab:"Date d'achat",         type:'date',      groupe:'acquisition', tab:'finances', v133:true },
     // Les notes restent EN DERNIER : `exportBiensCSV` construit ses colonnes
     // dans l'ordre de cette liste, deplacer une entree deplacerait la colonne
     // correspondante dans tous les fichiers exportes.
@@ -903,7 +923,7 @@ const TI_BIENS = {
   ],
 
   // Ceux que la base connaît : les autres ne se montrent ni ne s'exportent.
-  get CHAMPS_CONNUS() { return this.CHAMPS.filter(c => !c.v120 || sfBiensV120()); },
+  get CHAMPS_CONNUS() { return this.CHAMPS.filter(c => (!c.v120 || sfBiensV120()) && (!c.v133 || sfBiensV133())); },
   champ(k) { return this.CHAMPS.find(c => c.k === k) || null; },
   balise(v) { return this.BALISES.find(b => b.v === v) || null; },
 
@@ -1079,7 +1099,7 @@ function exportBiensCSV(biensChoisis) {
   ];
 
   const lignes = biens.map(b => {
-    const prix = parseFloat(b.prix_affiche) || 0;
+    const prix = sfPrix(b);
     const loyer = parseFloat(b.loyer_en_etat) || 0;
     // Un cashflow n'a de sens que si au moins une mensualite ou un loyer est
     // saisi ; un rendement, que si prix ET loyer le sont. Sinon on laisse vide.
@@ -1864,6 +1884,7 @@ async function sfVerifierBiensColonne(nom) {
 }
 function sfBiensV114() { return sfBiensColonne('frais_agence_inclus'); }
 function sfBiensV120() { return sfBiensColonne('dpe_classe'); }
+function sfBiensV133() { return sfBiensColonne('date_achat'); }   // prix payé et date d'achat (MIGRATION-ACHAT-ET-CHARGES.sql)
 
 /* ═══ LE DPE D'UN LOGEMENT (v=120, THO-11) ═══════════════════════════════════
    Ce que la loi attache à la classe énergie : le jour où un logement ne peut plus
@@ -2075,7 +2096,8 @@ const SF_ESSENTIELS = [
 ];
 function sfManquants(b) {
   return SF_ESSENTIELS.filter(c => {
-    const v = b[c.k];
+    // Le prix : celui qui compte, payé ou annoncé.
+    const v = c.k === 'prix_affiche' ? sfPrix(b) : b[c.k];
     if(v == null || v === '') return true;
     return c.num ? !((parseFloat(v) || 0) > 0) : false;
   });
@@ -2083,7 +2105,7 @@ function sfManquants(b) {
 function sfBienComplet(b) { return sfManquants(b).length === 0; }
 
 // ── P2 : quel cashflow afficher pour un bien ──
-// « Acheté » avec loyers saisis → réel (moyenne mensuelle sur 12 mois), prévisionnel en rappel.
+// « Acheté » avec loyers saisis → réel (moyenne mensuelle sur 12 mois, ou depuis l'achat), prévisionnel en rappel.
 // Fiche à qui il manque une information essentielle → AUCUN chiffre.
 // Autres statuts               → prévisionnel, étiqueté comme tel.
 function cfDisplayData(b) {
@@ -2098,7 +2120,7 @@ function cfDisplayData(b) {
   // même si la fiche reste incomplète par ailleurs.
   if(hasLoyers) {
     const r = mfCashflowReel12M(b);
-    return { mode:'reel', value: r.cashflow / 12, horsCredit: r.hors_credit, prev, prevHorsCredit, hasPrev, attenteReel:false, manque };
+    return { mode:'reel', value: r.cashflow / (r.mois || 1), horsCredit: r.hors_credit, prev, prevHorsCredit, hasPrev, attenteReel:false, manque };
   }
   // ⚠️ Sans loyer estimé, `computeCF` retranche les charges d'un loyer nul et
   // sort un gros négatif : la plateforme déclarait « Déficitaire » une fiche
@@ -2774,6 +2796,16 @@ function sfPointsAttention() {
       action: 'Voir', cible: 'sfAllerEcheances()' });
   }
 
+  // 3 quater. Une charge annuelle dont la date est revenue : son montant se confirme.
+  const annuelles = sfChargesARenouveler();
+  if (annuelles.length) {
+    const n = annuelles.length, { ligne, bien, date } = annuelles[0], quoi = esc(ligne.libelle || ligne.categorie);
+    pts.push({ rang: 2.4, type: 'info', icone: 'doc', chiffre: true,
+      titre: n > 1 ? `${n} charges annuelles à confirmer` : `${quoi} : à confirmer pour ${date.slice(0, 4)}`,
+      enjeu: `${n > 1 ? `D’abord « ${quoi} » : ` : ''}<strong>${sfEurJuste(ligne.montant)}</strong> la dernière fois, pour « ${esc(bien.titre || 'ce bien')} ».`,
+      action: 'Confirmer', cible: `mfRenouvelerCharge(${escJs(ligne.id)})` });
+  }
+
   // 4. Fiche a qui il manque une information essentielle : elle n'est pas
   //    chiffrable, et surtout elle est ECARTEE des indicateurs de « Mes biens ».
   //    Le detecteur s'appuie sur SF_ESSENTIELS, la meme liste que la page biens
@@ -3082,10 +3114,12 @@ function renderAccueil(el) {
   const prospection = comptes.filter(b => b.statut !== 'Acheté' && b.statut !== 'Abandonné');
 
   // ── Patrimoine reel, memes helpers que le Module financier ──
-  let patCF = 0, patLoyers = 0, patHors = 0;
+  // Une moyenne par mois, bien par bien : la même que sur sa fiche, depuis l'achat s'il est récent.
+  let patCF = 0, patLoyers = 0, patHors = 0, bmTotal = 0;
   for (const b of acquis) {
     const r = mfCashflowReel12M(b);
-    patCF += r.cashflow;
+    patCF += r.cashflow / (r.mois || 1);
+    bmTotal += r.mois;
     if (r.hors_credit) patHors++;
     patLoyers += r.loyer_encaisse;
   }
@@ -3097,8 +3131,7 @@ function renderAccueil(el) {
   let bmLoues = 0;
   for (const b of acquis)
     for (const m of mois12)
-      if (allLoyers.some(l => l.bien_id === b.id && l.mois === m.mois && l.annee === m.annee)) bmLoues++;
-  const bmTotal = acquis.length * 12;
+      if (sfPossede(b, m.mois, m.annee) && allLoyers.some(l => l.bien_id === b.id && l.mois === m.mois && l.annee === m.annee)) bmLoues++;
   const tauxLoue = bmTotal ? Math.round((bmLoues / bmTotal) * 100) : null;
 
   const sansLoyerProsp = prospection.filter(b => !((parseFloat(b.loyer_en_etat) || 0) > 0)).length;
@@ -3137,8 +3170,8 @@ function renderAccueil(el) {
       <span class="acc-sec__n">${acquis.length} bien${acquis.length>1?'s':''} acquis · 12 derniers mois</span></h2>
     <div class="acc-kpis">
       <div class="sf-kpi">
-        <span class="sf-kpi__label">Cashflow réel${sfAide('Ce qui est réellement entré et sorti : les loyers encaissés, moins les charges et le crédit, en moyenne par mois sur les 12 derniers mois.', 'Cashflow réel')}</span>
-        <span class="sf-kpi__value ${patCF>=0?'sf-kpi__value--gain':'sf-kpi__value--loss'}">${patCF>=0?'+':'−'}${sfEur(Math.abs(patCF/12))}</span>
+        <span class="sf-kpi__label">Cashflow réel${sfAide('Ce qui est réellement entré et sorti : les loyers encaissés, moins les charges et le crédit, en moyenne par mois sur les 12 derniers mois, ou depuis l’achat s’il est plus récent.', 'Cashflow réel')}</span>
+        <span class="sf-kpi__value ${patCF>=0?'sf-kpi__value--gain':'sf-kpi__value--loss'}">${patCF>=0?'+':'−'}${sfEur(Math.abs(patCF))}</span>
         <span class="sf-kpi__sub">${['par mois', sfMentionCredit(patHors, acquis.length)].filter(Boolean).join(', ')}</span>
       </div>
       <div class="sf-kpi">
@@ -3278,7 +3311,7 @@ function renderAccueil(el) {
                 <span class="acc-pipe__t">${esc(b.titre || 'Sans titre')}</span>
                 <span class="acc-pipe__m"><span class="sf-pill">${esc(b.statut || '—')}</span>${b.ville ? `<span class="acc-pipe__v">${esc(b.ville)}</span>` : ''}</span>
               </span>
-              <span class="acc-pipe__c sf-num">${b.prix_affiche ? sfEur(b.prix_affiche) : '—'}</span>
+              <span class="acc-pipe__c sf-num">${sfPrix(b) ? sfEur(sfPrix(b)) : '—'}</span>
             </button>`).join('') + `
             <div class="acc-pied">
               <button class="sf-btn sf-btn--ghost sf-btn--sm sf-btn--block" type="button" onclick="sfOuvrirBiens({ onglet: 'prospect' })">
@@ -3375,8 +3408,8 @@ function sfFraisCreationSci(bienId, mode, sciId) {
     && sfBienDeTest(b) === sfBienDeTest(cible));
   return dejaDetenus.length ? 0 : SF_FRAIS_CREATION_SCI;
 }
-const sfRendement = b => (b.prix_affiche && b.loyer_en_etat)
-  ? (parseFloat(b.loyer_en_etat) * 12 / parseFloat(b.prix_affiche)) * 100 : null;
+const sfRendement = b => (sfPrix(b) && b.loyer_en_etat)
+  ? (parseFloat(b.loyer_en_etat) * 12 / sfPrix(b)) * 100 : null;
 // Charges mensuelles hors loyer — la colonne qui manquait pour comprendre d'où
 // vient un cashflow négatif.
 const sfCharges = b => (parseFloat(b.mensualite_credit)||0) + (parseFloat(b.charge_copro)||0)
@@ -3509,7 +3542,7 @@ function renderBiensContent(biens) {
   const mention  = sfMentionCredit(chiffres.filter(b => cfDisplayData(b).horsCredit).length, chiffres.length);
   const seuil    = parseFloat(userPrefs?.seuil_rentabilite) || 5;
   const auSeuil  = chiffres.filter(b => (sfRendement(b) ?? 0) >= seuil).length;
-  const capital  = comptes.reduce((s,b) => s + (parseFloat(b.prix_affiche) || 0), 0);
+  const capital  = comptes.reduce((s,b) => s + sfPrix(b), 0);
   // L'explication de chaque chiffre est rangée derrière son « ? » (v=100).
   const kpi = (lab,val,aide,cl,sous) => `<div class="sfb-kpi"><span class="sfb-kpi__l">${lab}${sfAide(aide, lab)}</span>
     <span class="sfb-kpi__v${cl?' '+cl:''}">${val}</span>${sous?`<span class="sf-sans-credit">${sous}</span>`:''}</div>`;
@@ -3533,7 +3566,7 @@ function renderBiensContent(biens) {
     : kpi('Cashflow projeté', cfVal, 'Ce que rapporteraient ces biens par mois, si vous les achetiez aux conditions saisies.' + test, cfCl, mention)
       + kpi('Au-dessus de votre seuil', `${auSeuil} <span class="sfb-kpi__sur">sur ${chiffres.length}</span>`,
             `Les fiches dont le rendement brut dépasse ${seuil} %, votre seuil réglé dans Préférences métier.`)
-      + kpi('Budget étudié', fmt(capital)+' €', 'Le total des prix affichés.')
+      + kpi('Budget étudié', fmt(capital)+' €', 'Le total des prix affichés, ou négociés quand vous les avez dits.')
       + kpi('Fiches à compléter', String(aFaire.length), 'Une information essentielle manque à leur fiche.' + exclues,
             aFaire.length ? 'sfb-kpi__v--alerte' : '');
 
@@ -3596,7 +3629,7 @@ function renderBiensTableau(l) {
             <div class="sfb-t__s">${esc(b.type_bien || '—')}${b.surface_m2?' · '+esc(b.surface_m2)+' m²':''}${b.balise?' · '+esc(b.balise):''}</div></td>
         <td>${b.ville ? esc(b.ville) : '<span class="sfb-vide-val">—</span>'}
             <div class="sfb-t__s">${esc(b.code_postal || '')}</div></td>
-        <td class="sf-num">${sfNum(b.prix_affiche,' €')}</td>
+        <td class="sf-num">${sfNum(sfPrix(b) || null,' €')}</td>
         <td class="sf-num">${sfNum(b.loyer_en_etat,' €')}</td>
         <td class="sf-num sfb-charges">${ch>0 ? '−'+sfEur(ch) : '<span class="sfb-vide-val">—</span>'}</td>
         <td class="sf-num">${r==null ? '<span class="sfb-vide-val">—</span>' : `
@@ -3780,7 +3813,7 @@ function renderKanbanCard(b, draggable=true) {
     <div class="kc-loc">${sfAccIcon('pin',12)} ${esc(loc)}</div>
     <div class="kc-meta">
       ${b.type_bien?`<span class="kc-tag">${b.type_bien}${b.surface_m2?' · '+b.surface_m2+'m²':''}</span>`:''}
-      ${b.prix_affiche?`<span class="kc-tag">${fmt(b.prix_affiche)}€</span>`:''}
+      ${sfPrix(b)?`<span class="kc-tag">${sfEur(sfPrix(b))}</span>`:''}
       ${b.balise?`<span class="kc-tag ${bmap[b.balise]||''}">${esc(b.balise)}</span>`:''}
       <span class="kc-statut">${b.statut||'—'}</span>
     </div>
@@ -3959,7 +3992,7 @@ function getSortedBiens(biens) {
   const cle = b => {
     switch(bienSortBy) {
       case 'nom':   return (b.titre || '').toLowerCase();
-      case 'prix':  return parseFloat(b.prix_affiche)  || -Infinity;
+      case 'prix':  return sfPrix(b) || -Infinity;
       case 'loyer': return parseFloat(b.loyer_en_etat) || -Infinity;
       case 'rend':  return sfRendement(b) ?? -Infinity;
       case 'cf':    return cfDisplayData(b).value ?? -Infinity;
@@ -4008,7 +4041,7 @@ function renderCard(b) {
         d.value != null ? (d.value>0?'+':'')+fmt(d.value)+' €' : '—'}</span>
     </div>
     <div class="sfb-card__stats">
-      <div class="sfb-card__cell"><span class="sfb-card__cl">Prix</span><span class="sfb-card__cv">${sfNum(b.prix_affiche,' €')}</span></div>
+      <div class="sfb-card__cell"><span class="sfb-card__cl">Prix</span><span class="sfb-card__cv">${sfNum(sfPrix(b) || null,' €')}</span></div>
       <div class="sfb-card__cell"><span class="sfb-card__cl">Loyer</span><span class="sfb-card__cv">${sfNum(b.loyer_en_etat,' €')}</span></div>
       <div class="sfb-card__cell"><span class="sfb-card__cl">Charges</span><span class="sfb-card__cv sfb-charges">${ch>0?fmt(ch)+' €':'<span class="sfb-vide-val">—</span>'}</span></div>
       <div class="sfb-card__cell"><span class="sfb-card__cl">Rendement</span>
@@ -4069,6 +4102,9 @@ const SFN_SECTIONS = [
     { k: 'loyer_en_etat', id: 'f-loyer', aide: 'Hors charges, tel qu’annoncé ou estimé.' },
     { k: 'statut',        id: 'f-statut' },
     { k: 'detention',     id: 'f-sci-id', lab: 'Détention', aide: 'Obligatoire pour un bien acheté.' },
+    // Visibles selon le statut (sfnAchatMaj).
+    { k: 'prix_achat',    id: 'f-prix-achat', v133: true, aide: 'Celui convenu avec le vendeur. Tant qu’il est vide, le prix affiché compte.' },
+    { k: 'date_achat',    id: 'f-date-achat', v133: true, aide: 'Le jour de la signature chez le notaire. Vos chiffres commencent ce mois-là : aucun loyer ni aucune mensualité ne compte avant.' },
   ]},
   { id: 'logement', titre: 'Logement et DPE', v120: true, champs: [
     { k: 'adresse',          id: 'f-adresse', aide: 'Le numéro et la rue, avec le bâtiment ou l’appartement s’il y en a.' },
@@ -4089,7 +4125,7 @@ const SFN_SECTIONS = [
     { k: 'taxe_fonciere',      id: 'f-taxe', annuel: true, aide: 'Le montant annuel de l’avis de taxe foncière.' },
   ]},
   { id: 'acquisition', titre: "Coûts d'acquisition", champs: [
-    { k: 'frais_notaire', id: 'f-notaire', aide: 'Estimés d’après le prix affiché, au taux de vos Préférences métier. Écrivez votre montant si vous le connaissez ; videz le champ pour revenir à l’estimation.' },
+    { k: 'frais_notaire', id: 'f-notaire', aide: 'Estimés d’après le prix, au taux de vos Préférences métier. Écrivez votre montant si vous le connaissez ; videz le champ pour revenir à l’estimation.' },
     { k: 'travaux',       id: 'f-travaux' },
     { k: 'frais_agence',  id: 'f-agence', aide: 'Le prix affiché par une agence comprend le plus souvent ses honoraires : ils ne s’ajoutent alors pas au coût total.' },
     { k: 'creation_sci',  id: 'f-sci', aide: 'Portés par le premier bien de la SCI.' },
@@ -4126,7 +4162,8 @@ const SFN_TEXTE = {
   dpe_prix_energie: { ph: 'ex. 2021, 2022 et 2023' },
 };
 // Les sections que la base sait garder.
-const sfnSections = () => SFN_SECTIONS.filter(s => !s.v120 || sfBiensV120());
+const sfnSections = () => SFN_SECTIONS.filter(s => !s.v120 || sfBiensV120())
+  .map(s => sfBiensV133() ? s : { ...s, champs: s.champs.filter(c => !c.v133) });
 
 /* ═══════════════════════════════════════════════════════════════════════════
    LA SAISIE ASSISTÉE (v=97) — ce que la fiche peut remplir elle-même.
@@ -5697,6 +5734,8 @@ function sfnChamp(c, bien) {
     const choix = [...SF_DPE.classes.map(l => [l, l]), ...(energie ? [['NS', 'Non soumis au DPE']] : [])];
     saisie = `<select class="sf-input sf-select" id="${c.id}"${energie ? ` data-origine="${esc(bien?.dpe_origine || '')}"` : ''} ${decrit}>
         <option value="">— Non renseignée —</option>${choix.map(([v, l]) => `<option value="${v}"${v === courante ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+  } else if (c.k === 'date_achat') {
+    saisie = `<input class="sf-input" id="${c.id}" type="date" min="${SF_ACHAT_ANNEE_MIN}-01-01" max="${sfAujourdhuiIso()}" value="${esc(val || '')}" onblur="sfnErreur(this.id, sfAchatDateErreur(this))" ${decrit}>`;
   } else if (def.type === 'date') {
     saisie = `<input class="sf-input" id="${c.id}" type="date" min="2006-01-01" max="${sfAujourdhuiIso()}" value="${esc(val || '')}" onblur="sfnDpeDateQuitter(this)" ${decrit}>`;
   } else if (def.type === 'etage') {
@@ -5742,7 +5781,7 @@ function sfnChamp(c, bien) {
         <label for="f-dpe-verifie" id="f-dpe-verifie-lab">Vérifié sur le DPE</label>
       </div>`;
 
-  return `<div class="sf-field sfn-f${c.large ? ' sfn-f--large' : ''}" data-k="${c.k}"${c.k === 'creation_sci' ? ' id="sfn-f-sci" hidden' : ''}>
+  return `<div class="sf-field sfn-f${c.large ? ' sfn-f--large' : ''}" data-k="${c.k}"${c.k === 'creation_sci' ? ' id="sfn-f-sci" hidden' : c.v133 ? ` id="sfn-${c.id}" hidden` : ''}>
       <span class="sf-tete"><label class="sf-label" for="${c.id}">${lab}${requis ? '<span class="sf-label__req" aria-hidden="true">*</span>' : ''}${lu}</label>${sfAide(aide, def.lab || c.k, c.id + '-aide')}</span>
       ${saisie}
       ${c.annuel || c.k === 'frais_notaire' ? `<p class="sf-hint sfn-mois" id="${c.id}-mois"></p>` : ''}
@@ -5751,6 +5790,32 @@ function sfnChamp(c, bien) {
       ${c.k === 'mensualite_credit' ? '<div class="sfn-estim" id="f-mensualite-estim" aria-live="polite" hidden></div>' : ''}
     </div>${c.k === 'ges_classe' ? '<div class="sfn-f--large" id="f-dpe-loi" aria-live="polite"></div>' : ''}${
       c.k === 'loyer_en_etat' ? '<div class="sfn-marche sfn-f--large" id="f-marche" role="group" aria-label="Loyer de marché" tabindex="-1" hidden></div>' : ''}`;
+}
+
+/* L'ACHAT DANS LE FORMULAIRE (v=133, THO-197). Une date d'achat plausible : un jour qui existe,
+   passé ou d'aujourd'hui — un acte à venir n'est pas un achat. Les bornes tiennent dans celles
+   de la base (biens_date_achat_plausible). */
+const SF_ACHAT_ANNEE_MIN = 1950;
+function sfAchatDateValide(v) { return sfDateEntre(v, SF_ACHAT_ANNEE_MIN, new Date().getFullYear()) && v <= sfAujourdhuiIso(); }
+function sfAchatDateErreur(champ) {
+  if (champ?.validity?.badInput) return 'Cette date est incomplète.';
+  return !champ?.value || sfAchatDateValide(champ.value) ? '' : 'Vérifiez cette date : le jour de la signature est passé, ou c’est aujourd’hui.';
+}
+// Les deux champs suivent le statut : rien à demander tant que la négociation n'est pas ouverte.
+function sfnAchatMaj() {
+  const el = id => document.getElementById(id), b = { statut: el('f-statut')?.value, prix_achat: sfnNombre('f-prix-achat') };
+  if (!el('sfn-f-prix-achat')) return;
+  el('sfn-f-prix-achat').hidden = !sfPrixConvenuUtile(b);
+  el('sfn-f-date-achat').hidden = !sfDetenu(b);
+  const lab = el('sfn-f-prix-achat').querySelector('.sf-label');
+  if (lab?.firstChild) lab.firstChild.textContent = sfPrixConvenuNom(b);
+}
+// Ce que le formulaire écrit : hors d'un achat, pas de date.
+function sfnAchat() {
+  const el = id => document.getElementById(id);
+  if (!sfBiensV133() || !el('f-prix-achat')) return {};
+  const prix = sfnNombre('f-prix-achat'), date = el('f-date-achat')?.value;
+  return { prix_achat: prix > 0 ? prix : null, date_achat: el('f-statut')?.value === 'Acheté' && sfAchatDateValide(date) ? date : null };
 }
 
 /* LE DPE DU FORMULAIRE (v=120, THO-11) → ses colonnes, composées à un seul endroit.
@@ -6281,7 +6346,7 @@ async function renderNouveau(el, bien, precedente) {
   sfnMarche = sfnMarcheNeuf();
   // Charger les SCI si pas encore fait (pour la liste « Détention »)
   if (!allSCI.length && currentUser) await loadSCIList();
-  await Promise.all(['frais_agence_inclus', 'dpe_classe'].map(sfVerifierBiensColonne));
+  await Promise.all(['frais_agence_inclus', 'dpe_classe', 'date_achat'].map(sfVerifierBiensColonne));
   // ⚠️ Un rendu périmé n'écrit pas : une autre navigation, ou un second rendu
   // de cet écran, est arrivée pendant le chargement des SCI.
   if (jeton !== sfnJeton || currentPage !== 'nouveau') return;
@@ -6445,6 +6510,7 @@ function sfnMaj() {
     $('f-sci').value = sfnFormaterNombre(sfFraisCreationSci(editingId, 'sci', det.sci_id));
   }
 
+  sfnAchatMaj();
   const s = sfnSynthese();
   const pose = (id, texte, cls) => {
     const e = $(id); if (!e) return;
@@ -6454,8 +6520,8 @@ function sfnMaj() {
   // Une estimation suit le prix ; jamais sous les doigts de qui écrit dans le champ.
   const notaire = $('f-notaire');
   if (notaire?.dataset?.auto === '1' && document.activeElement !== notaire) notaire.value = sfnFormaterNombre(s.data.frais_notaire);
-  if ($('f-notaire-mois')) $('f-notaire-mois').textContent = s.data.prix_affiche && s.data.frais_notaire
-    ? `Soit ${sfPctNum(s.data.frais_notaire / s.data.prix_affiche * 100, 1)} du prix affiché.` : '';
+  if ($('f-notaire-mois')) $('f-notaire-mois').textContent = sfPrix(s.data) && s.data.frais_notaire
+    ? `Soit ${sfPctNum(s.data.frais_notaire / sfPrix(s.data) * 100, 1)} du ${sfPrixNom(s.data).toLowerCase()}.` : '';
   sfnEstimationMaj(s.data);
   sfnMarcheMaj(s.data);
   sfnDpeMaj(s.data);
@@ -6510,7 +6576,7 @@ function sfnResumes(d) {
     d.mensualite_credit && d.duree_credit_ans ? `${d.duree_credit_ans} ans` : '',
     charges ? `charges ${sfEur(charges)}/mois` : '',
   ], 'Aucune donnée');
-  const frais = mfMontantAcquisition({ ...d, prix_affiche: 0 });
+  const frais = mfMontantAcquisition({ ...d, prix_affiche: 0, prix_achat: null });
   pose('acquisition', [frais ? `${sfEur(frais)} de frais et travaux` : ''], 'Aucune donnée');
   pose('revenus', [
     d.charges_locataire_etat ? `charges locataire ${sfEur(d.charges_locataire_etat)}/mois` : '',
@@ -6548,6 +6614,8 @@ function sfnValider() {
     if (Number.isNaN(sfLireNombre(i.value))) erreurs.push([i.id, `« ${i.value.trim()} » n'est pas un nombre.`]);
   });
   erreurs.push(...sfnDpeErreurs());
+  const achat = document.getElementById('f-date-achat');
+  if (achat && val('f-statut') === 'Acheté' && sfAchatDateErreur(achat)) erreurs.push(['f-date-achat', sfAchatDateErreur(achat)]);
   return erreurs;
 }
 
@@ -6805,7 +6873,7 @@ function getFormData() {
        il revenait au prix affiché à l'ouverture suivante, et les frais suivaient
        une saisie oubliée (14 000 € de frais en base pour un prix de 199 199 €).
        Un montant repris de l'annonce ou saisi, lui, se garde (v=114). */
-    frais_notaire: (n => n && n.dataset?.auto !== '1' ? v('f-notaire') : sfNotaireCalcule(v('f-prix')))(document.getElementById('f-notaire')),
+    frais_notaire: (n => n && n.dataset?.auto !== '1' ? v('f-notaire') : sfNotaireCalcule(sfPrix({ prix_affiche: v('f-prix'), ...sfnAchat() })))(document.getElementById('f-notaire')),
     travaux:v('f-travaux'),frais_agence:v('f-agence'),
     // Sans frais, la question ne se pose pas : rien n'est dit.
     ...(sfBiensV114() ? { frais_agence_inclus: v('f-agence') > 0 ? !!document.getElementById('f-agence-inclus')?.checked : null } : {}),
@@ -6852,6 +6920,7 @@ function getFormData() {
        vide est une réponse — celle de quelqu'un qui n'a pas encore tranché. */
     ...sfDetentionDepuisChamp(s('f-sci-id')),
     ...(sfBiensV120() ? sfnDpe() : {}),
+    ...sfnAchat(),
     intermediaire:s('f-inter'),telephone:s('f-tel'),mail:s('f-mail'),notes:s('f-notes'),
     user_id: currentUser?.id,
   };
@@ -7192,13 +7261,18 @@ async function inlineSaveBienField(span, newValue) {
     if(Number.isNaN(newValue)) { showNotif('Écrivez l’étage en chiffres, ou RDC', true); return false; }
   } else if(newValue === '' || newValue === '—') {
     newValue = null;
+  } else if(field === 'date_achat' && !sfAchatDateValide(newValue)) {
+    showNotif('Vérifiez cette date : le jour de la signature est passé, ou c’est aujourd’hui.', true);
+    return false;
   }
+  if(field === 'prix_achat' && !(newValue > 0)) newValue = null;   // 0 : pas dit
 
   span.classList.add('saving');
   const patch = { [field]: newValue };
+  const avant = allBiens.find(x => x.id === id) || {};
   // Le prix change : des frais de notaire estimés le suivent, un montant dit se garde.
-  if(field === 'prix_affiche' && newValue !== null && sfNotaireAuto(allBiens.find(x => x.id === id))) {
-    patch.frais_notaire = sfNotaireCalcule(newValue);
+  if(['prix_affiche', 'prix_achat'].includes(field) && sfPrix({ ...avant, ...patch }) && sfNotaireAuto(avant)) {
+    patch.frais_notaire = sfNotaireCalcule(sfPrix({ ...avant, ...patch }));
   }
 
   try {
@@ -7212,7 +7286,7 @@ async function inlineSaveBienField(span, newValue) {
     setTimeout(() => span.classList.remove('saved-flash'), 600);
     showNotif('Mis à jour');
     // Un montant change : les chiffres clés, les totaux et les parts de la fiche suivent.
-    if(['prix_affiche','frais_notaire','travaux','frais_agence','creation_sci','mensualite_credit','loyer_en_etat','charges_locataire_etat','charge_copro','assurance_logement','taxe_fonciere',
+    if(['prix_affiche','prix_achat','date_achat','frais_notaire','travaux','frais_agence','creation_sci','mensualite_credit','loyer_en_etat','charges_locataire_etat','charge_copro','assurance_logement','taxe_fonciere',
         // … et ce qui se dit autrement qu'il ne se saisit, ou décide de la règle de location (v=120).
         'etage','code_postal','type_bien'].includes(field)) {
       bdRefresh();
@@ -7267,7 +7341,7 @@ function inlineEditField(span) {
   } else {
     inputEl = document.createElement('input');
     inputEl.className = 'inline-edit-input';
-    inputEl.type = (type === 'number') ? 'number' : (type === 'tel') ? 'tel' : (type === 'email') ? 'email' : 'text';
+    inputEl.type = (type === 'number' || type === 'date') ? type : (type === 'tel') ? 'tel' : (type === 'email') ? 'email' : 'text';
     inputEl.value = currentValue;
   }
 
@@ -7278,6 +7352,8 @@ function inlineEditField(span) {
   const close = async (commit) => {
     if(closing) return;
     closing = true;
+    // Une date à moitié tapée se lit vide : l'enregistrer effacerait celle d'avant.
+    if(commit && inputEl.validity?.badInput) { showNotif('Cette date est incomplète.', true); commit = false; }
     if(commit) {
       const newVal = inputEl.value;
       if(String(newVal) !== String(currentValue)) {
@@ -7305,7 +7381,7 @@ function inlineEditField(span) {
             // dans le champ à la prochaine ouverture, l'affichage seul est
             // mis en forme. Voir la mise en garde sur `ie()`.
             span.dataset.value = String(newVal ?? '');
-            const moneyFields = ['prix_affiche','frais_notaire','travaux','frais_agence','creation_sci','mensualite_credit','loyer_en_etat','charges_locataire_etat','charge_copro','assurance_logement','taxe_fonciere','loyer_apres_travaux','charges_locataire_travaux'];
+            const moneyFields = ['prix_affiche','prix_achat','frais_notaire','travaux','frais_agence','creation_sci','mensualite_credit','loyer_en_etat','charges_locataire_etat','charge_copro','assurance_logement','taxe_fonciere','loyer_apres_travaux','charges_locataire_travaux'];
             if(moneyFields.includes(span.dataset.field) && newVal !== '') {
               span.textContent = sfEur(parseFloat(newVal));
             } else if(span.dataset.field === 'surface_m2' && newVal !== '') {
@@ -7529,7 +7605,7 @@ async function renderBienDetail(el) {
   const docs = docItems;
   // Virgule decimale et espace fine insecable : « 5.8% » etait de l'anglais,
   // et le « % » colle au nombre finissait par passer seul a la ligne.
-  const rendementVal = (b.prix_affiche && b.loyer_en_etat) ? (b.loyer_en_etat*12/b.prix_affiche)*100 : null;
+  const rendementVal = sfRendement(b);
   const rendement = rendementVal == null ? '—' : sfPct(rendementVal.toFixed(1).replace('.', ','));
   const emprunt = mfMontantAcquisition(b);
 
@@ -7547,10 +7623,12 @@ async function renderBienDetail(el) {
   const annee      = new Date().getFullYear();
   const loyersAnnee  = allLoyers.filter(l => l.bien_id === b.id && l.annee === annee);
   const chargesAnnee = allCharges.filter(c => c.bien_id === b.id && new Date(c.date_charge).getFullYear() === annee);
+  const chargesLignes = sfChargesParLigne(chargesAnnee);
   const reel12 = mfCashflowReel12M(b);
 
   bdPhotos = photos;   // consultées par la galerie au clic sur la vignette
-  const prixM2 = (b.prix_affiche && b.surface_m2) ? Math.round(b.prix_affiche / b.surface_m2) : null;
+  const prix = sfPrix(b), convenu = sfPrixConvenu(b);
+  const prixM2 = (prix && b.surface_m2) ? Math.round(prix / b.surface_m2) : null;
   const acquis = b.statut === 'Acheté';
   // Le « /mois » quittait le libellé pour le sous-titre : un indicateur dit ce
   // qu'il EST, sa périodicité se lit en dessous avec le reste de sa qualification.
@@ -7600,11 +7678,13 @@ async function renderBienDetail(el) {
   // objet, on doit pouvoir passer de l'un a l'autre sans chercher.
   // `travaux` figure dans la liste meme a zero — c'est un poste qu'on oublie
   // de renseigner, le masquer le ferait disparaitre de l'attention.
-  const notairePart = b.prix_affiche && b.frais_notaire ? b.frais_notaire / b.prix_affiche * 100 : null;
+  const notairePart = prix && b.frais_notaire ? b.frais_notaire / prix * 100 : null;
   const finPostes = [
-    { lab:'Prix affiché',          k:'prix_affiche',  col:'var(--sf-brand-3)' },
+    // Un seul des deux prix compte (sfPrix) ; l'autre se lit, et ne s'ajoute pas (v=133).
+    { lab:'Prix affiché',          k:'prix_affiche',  col: convenu ? 'transparent' : 'var(--sf-brand-3)', compris: convenu, note: convenu ? 'dans l’annonce, hors du total' : '' },
+    ...(sfPrixConvenuUtile(b) ? [{ lab: sfPrixConvenuNom(b), k:'prix_achat', col:'var(--sf-brand-3)' }] : []),
     { lab:'Frais de notaire',      k:'frais_notaire', col:'var(--sf-text-3)',
-      note: notairePart == null ? '' : `${sfPctNum(notairePart, 1)} du prix affiché` },
+      note: notairePart == null ? '' : `${sfPctNum(notairePart, 1)} du ${sfPrixNom(b).toLowerCase()}` },
     // Compris dans le prix, ils se lisent mais ne s'ajoutent pas (v=114).
     { lab:"Frais d'agence",        k:'frais_agence',  col:'var(--sf-info)',
       compris: b.frais_agence_inclus === true, note: b.frais_agence_inclus === true ? 'compris dans le prix affiché' : '' },
@@ -7623,8 +7703,8 @@ async function renderBienDetail(el) {
   // Reperes : deux grandeurs DERIVEES des montants ci-dessus. Rien a saisir,
   // rien d'invente — elles ne s'affichent que si leur denominateur existe.
   const coutM2   = (emprunt && b.surface_m2) ? Math.round(emprunt / b.surface_m2) : null;
-  const fraisAcq = mfMontantAcquisition({ ...b, prix_affiche: 0, travaux: 0 });
-  const fraisPct = (fraisAcq && b.prix_affiche) ? (fraisAcq / b.prix_affiche) * 100 : null;
+  const fraisAcq = mfMontantAcquisition({ ...b, prix_affiche: 0, prix_achat: null, travaux: 0 });
+  const fraisPct = (fraisAcq && prix) ? (fraisAcq / prix) * 100 : null;
   // Meme formule que computeCF, mais sur les loyers d'apres travaux.
   const cfTravaux = ((parseFloat(b.loyer_apres_travaux)||0) + (parseFloat(b.charges_locataire_travaux)||0))
                   - (mensu + chargesFixes);
@@ -7680,9 +7760,9 @@ async function renderBienDetail(el) {
          m² est devenu le sous-titre du prix, dont il n'est qu'une lecture. -->
     <div class="sff-kpis">
       <div class="sff-kpi">
-        <span class="sff-kpi__l">Prix affiché</span>
-        <span class="sff-kpi__v${b.prix_affiche ? '' : ' sff-kpi__v--none'}">${b.prix_affiche ? sfEur(b.prix_affiche) : 'Non renseigné'}</span>
-        ${prixM2 ? `<span class="sff-kpi__s">${sfEur(prixM2)} le m²</span>` : ''}
+        <span class="sff-kpi__l">${sfPrixNom(b)}</span>
+        <span class="sff-kpi__v${prix ? '' : ' sff-kpi__v--none'}">${prix ? sfEur(prix) : 'Non renseigné'}</span>
+        ${prixM2 || convenu ? `<span class="sff-kpi__s">${[prixM2 ? sfEur(prixM2) + ' le m²' : '', convenu && b.prix_affiche ? 'annoncé ' + sfEur(b.prix_affiche) : ''].filter(Boolean).join(' · ')}</span>` : ''}
       </div>
       <div class="sff-kpi">
         <span class="sff-kpi__l">Rendement brut${rendement==='—' ? sfAide('Il se calcule dès que le prix et le loyer sont renseignés.', 'Rendement brut') : ''}</span>
@@ -7845,6 +7925,13 @@ async function renderBienDetail(el) {
                     <span></span><span></span>
                   </div>
                 </div>
+                ${acquis && sfBiensV133() ? `
+                <div class="sff-lines bd-date-achat">
+                  <div class="sff-line"><span></span>
+                    <span class="sff-line__l"><span class="sf-tete">Date d’achat${sfAide('Le jour de la signature chez le notaire. Vos chiffres commencent ce mois-là : sans elle, un bien acheté depuis moins d’un an est compté comme s’il était à vous depuis douze mois.', 'la date d’achat')}</span></span>
+                    <span class="sff-line__v">${ie(b.id, 'date_achat', b.date_achat ? fmtActionDate(b.date_achat) : 'À renseigner', 'date', null, b.date_achat || '')}</span>
+                    <span></span><span></span></div>
+                </div>` : ''}
                 ${(coutM2 || fraisPct != null) ? `
                 <p class="sff-sep sff-sep--pied">Repères</p>
                 <div class="sff-lines">
@@ -8056,7 +8143,7 @@ async function renderBienDetail(el) {
             </div>
 
             <div class="sff-block">
-              <div class="sff-block__h"><p class="sff-block__t">${acquis ? 'Réel sur 12 mois' : 'Projection locative'}</p></div>
+              <div class="sff-block__h"><p class="sff-block__t">${!acquis ? 'Projection locative' : reel12.mois < 12 ? 'Réel depuis l’achat' : 'Réel sur 12 mois'}</p></div>
               <div class="sff-block__b">
                 <div class="sff-lines sff-lines--plain">
                   ${acquis ? `
@@ -8111,15 +8198,15 @@ async function renderBienDetail(el) {
             <div class="sff-block__b">
               ${chargesAnnee.length === 0
                 ? `<p class="sff-inline">Aucune charge enregistrée cette année</p>`
-                : `<div class="sff-list">${chargesAnnee.slice(0,8).map(c=>`
+                : `<div class="sff-list">${chargesLignes.slice(0,8).map(({ ligne: c, total, dernier })=>`
                     <div class="sff-row" style="cursor:default">
-                      <div class="sff-row__d">${fmtActionDate(c.date_charge)}</div>
+                      <div class="sff-row__d">${fmtActionDate(dernier)}</div>
                       <div class="sff-row__m">${esc(c.categorie||'Autre')}
-                        ${(sous => sous ? `<div class="sff-row__s">${sous}</div>` : '')([esc(c.libelle || ''), mfChargeDansMensualite(c, b) ? 'déjà dans la mensualité' : ''].filter(Boolean).join(' · '))}
+                        ${(sous => sous ? `<div class="sff-row__s">${sous}</div>` : '')([esc(c.libelle || ''), sfChargeRythme(c), mfChargeDansMensualite(c, b) ? 'déjà dans la mensualité' : ''].filter(Boolean).join(' · '))}
                       </div>
-                      <div class="sff-row__a">${sfEur(c.montant)}</div>
+                      <div class="sff-row__a">${sfEur(total)}</div>
                     </div>`).join('')}</div>
-                   ${chargesAnnee.length>8?`<p class="sff-inline" style="margin-top:8px">+ ${chargesAnnee.length-8} autre${chargesAnnee.length-8>1?'s':''}</p>`:''}`}
+                   ${chargesLignes.length>8?`<p class="sff-inline" style="margin-top:8px">+ ${chargesLignes.length-8} autre${chargesLignes.length-8>1?'s':''}</p>`:''}`}
             </div>
           </div>
 
@@ -8375,6 +8462,32 @@ function bdAcqCreditHtml(b) {
     : '';
 }
 
+/* LE PRIX PAYÉ ET LE JOUR DE L'ACTE (v=133, THO-197). Le coût restait calculé sur le prix de
+   l'annonce après une négociation, et un bien acheté la veille comptait douze mois de crédit.
+   Le prix part de ce qu'on sait (négocié, sinon annoncé) ; la date, elle, ne se devine pas. */
+function bdAcqPrixHtml(b) {
+  if (bdAcq?.mode !== 'acquisition' || !sfBiensV133()) return '';
+  const affiche = parseFloat(b.prix_affiche) || 0;
+  return `<div class="bd-acq__champs">
+      <div class="sf-field">
+        <span class="sf-tete"><label class="sf-label" for="acq-prix">Prix payé<span class="sf-sr-only"> en euros</span></label>${sfAide('Le prix de l’acte, sans les frais de notaire. Le coût du bien et son rendement partent de lui ; le prix affiché reste sur la fiche.', 'le prix payé', 'acq-prix-aide')}</span>
+        <div class="sfn-saisie sfn-saisie--euro">
+          <input class="sf-input sf-montant" id="acq-prix" type="text" inputmode="decimal" autocomplete="off" value="${esc(sfValeurChamp(bdAcq.prix ?? (sfPrix(b) || '')))}"
+                 onblur="sfnFormater(this)" aria-describedby="acq-prix-aide acq-prix-err">
+          <span class="sfn-unite" aria-hidden="true">€</span>
+        </div>
+        ${affiche ? `<p class="sf-hint">Prix affiché : ${sfEur(affiche)}</p>` : ''}
+        <p class="sf-hint sf-hint--error" id="acq-prix-err" hidden></p>
+      </div>
+      <div class="sf-field">
+        <span class="sf-tete"><label class="sf-label" for="acq-date">Date d’achat</label>${sfAide('Le jour de la signature chez le notaire. Vos chiffres commencent ce mois-là.', 'la date d’achat', 'acq-date-aide')}</span>
+        <input class="sf-input" id="acq-date" type="date" min="${SF_ACHAT_ANNEE_MIN}-01-01" max="${sfAujourdhuiIso()}" value="${esc(bdAcq.date || '')}"
+               onblur="sfnErreur(this.id, sfAchatDateErreur(this))" aria-describedby="acq-date-aide acq-date-err">
+        <p class="sf-hint sf-hint--error" id="acq-date-err" hidden></p>
+      </div>
+    </div>`;
+}
+
 /* Point d'entrée de la REPRISE — un bien déjà acquis qu'il reste à déclarer.
    Conservé tel quel : cinq appelants s'en servent (points d'attention, onglet
    Locatif, tableau de bord, Suivi financier). */
@@ -8436,6 +8549,7 @@ function bdAcqVueConfirmation(b) {
             et son locataire.</p>
         </div>
       </div>
+      ${bdAcqPrixHtml(b)}
       ${bdAcqCreditHtml(b)}
       <div class="bd-step-pied">
         <button class="sf-btn sf-btn--ghost" onclick="bdAcqAnnuler()">Pas encore</button>
@@ -8583,7 +8697,22 @@ function bdAcqVueSucces(b) {
 }
 
 // ── Le brouillon : ces fonctions n'écrivent RIEN, elles notent ─────────────
-function bdAcqVersGestion() { if(bdAcq) { bdAcq.vue = 'gestion'; bdAcqRender(); } }
+function bdAcqVersGestion() {
+  if(!bdAcq) return;
+  const champPrix = document.getElementById('acq-prix'), champDate = document.getElementById('acq-date');
+  if(champPrix && champDate) {
+    const prix = sfLireNombre(champPrix.value);
+    const erreurs = [
+      ['acq-prix', prix > 0 ? '' : 'Indiquez le prix payé, en chiffres.'],
+      ['acq-date', champDate.value || champDate.validity?.badInput ? sfAchatDateErreur(champDate) : 'Indiquez le jour de la signature.'],
+    ];
+    erreurs.forEach(([id, m]) => sfnErreur(id, m));
+    const premier = erreurs.find(e => e[1]);
+    if(premier) { document.getElementById(premier[0]).focus(); return; }
+    bdAcq.prix = prix; bdAcq.date = champDate.value;
+  }
+  bdAcq.vue = 'gestion'; bdAcqRender();
+}
 function bdAcqSetDetention(mode) {
   if(!bdAcq) return;
   bdAcq.detention = mode;
@@ -8633,7 +8762,14 @@ async function bdAcqConfirmer() {
                       // SCI porte les frais de sa constitution.
                       creation_sci: sfFraisCreationSci(b.id, bdAcq.detention,
                                       bdAcq.detention === 'sci' ? bdAcq.sciId : null) };
-  if(bdAcq.mode === 'acquisition') patchBien.statut = 'Acheté';
+  if(bdAcq.mode === 'acquisition') {
+    patchBien.statut = 'Acheté';
+    if(bdAcq.prix > 0 && bdAcq.date) {
+      patchBien.prix_achat = bdAcq.prix; patchBien.date_achat = bdAcq.date;
+      // Des frais de notaire estimés suivent le prix payé ; un montant dit se garde.
+      if(sfNotaireAuto(b)) patchBien.frais_notaire = sfNotaireCalcule(bdAcq.prix);
+    }
+  }
 
   try {
     const { error } = await db.from('biens').update(patchBien).eq('id', b.id);
@@ -8716,7 +8852,7 @@ async function bdRemettreEnProspection(bienId) {
     titre: 'Remettre en prospection',
     question: `Remettre « ${b.titre || 'ce bien'} » en prospection ?`,
     detail: `Il quittera <strong>Mon patrimoine</strong> et cessera d'alimenter le
-      <strong>Suivi financier</strong>. Son mode de détention sera à redéclarer.<br><br>
+      <strong>Suivi financier</strong>. Son mode de détention${sfBiensV133() ? ' et sa date d’achat seront' : ' sera'} à redéclarer.<br><br>
       Ses locataires, loyers et charges sont conservés. Le bien repassera au statut
       « ${esc(BD_STATUT_RETOUR)} », que vous pourrez ajuster ensuite.`,
     ok: 'Remettre en prospection', annuler: 'Garder dans le patrimoine', danger: true });
@@ -8724,7 +8860,8 @@ async function bdRemettreEnProspection(bienId) {
   try {
     // Les frais de constitution partent avec le rattachement : un bien qui
     // n'est plus détenu par une SCI n'a pas participé à sa création.
-    const patch = { statut: BD_STATUT_RETOUR, mode_detention: null, sci_id: null, creation_sci: 0 };
+    const patch = { statut: BD_STATUT_RETOUR, mode_detention: null, sci_id: null, creation_sci: 0,
+      ...(sfBiensV133() ? { date_achat: null } : {}) };   // le prix convenu, lui, reste vrai
     const { error } = await db.from('biens').update(patch).eq('id', b.id).eq('user_id', currentUser.id);
     if(error) throw error;
     Object.assign(b, patch);
@@ -9140,7 +9277,7 @@ function bkdocBuildPages(d){
   const loyer = num(b.loyer_en_etat), chLoc = num(b.charges_locataire_etat);
   const cred = num(b.mensualite_credit), copro = num(b.charge_copro), assur = num(b.assurance_logement), tf = num(b.taxe_fonciere);
   const cashflow = (loyer + chLoc) - (cred + copro + assur + tf);
-  const prix = num(b.prix_affiche), notaire = num(b.frais_notaire), travaux = num(b.travaux), agence = num(b.frais_agence), csci = num(b.creation_sci);
+  const prix = sfPrix(b), notaire = num(b.frais_notaire), travaux = num(b.travaux), agence = num(b.frais_agence), csci = num(b.creation_sci);
   const totalAcq = mfMontantAcquisition(b);
   // « Maison située à… », seul type au féminin (v=114).
   const accord = b.type_bien === 'Maison' ? 'e' : '';
@@ -9191,7 +9328,7 @@ function bkdocBuildPages(d){
           <div class="bkv"><span>Type</span><b>${esc(b.type_bien || '—')}</b></div>
           <div class="bkv"><span>Surface</span><b>${b.surface_m2 ? fmt(num(b.surface_m2)) + ' m²' : '—'}</b></div>
           <div class="bkv"><span>Localisation</span><b>${esc(b.ville || '—')}${b.code_postal ? ' (' + esc(b.code_postal) + ')' : ''}</b></div>
-          <div class="bkv"><span>Prix affiché</span><b class="big">${bkdocEUR(prix)}</b></div>
+          <div class="bkv"><span>${sfPrixNom(b)}</span><b class="big">${bkdocEUR(prix)}</b></div>
         </div>
         ${indicHtml}
       </div>
@@ -9224,7 +9361,7 @@ function bkdocBuildPages(d){
       <div class="two-col tables">
         <div class="ftable">
           <div class="ft-h">Montant d'acquisition</div>
-          <div class="ft-r"><span>Prix affiché</span><b>${bkdocEUR(prix)}</b></div>
+          <div class="ft-r"><span>${sfPrixNom(b)}</span><b>${bkdocEUR(prix)}</b></div>
           <div class="ft-r"><span>Frais de notaire</span><b>${bkdocEUR(notaire)}</b></div>
           <div class="ft-r"><span>Travaux</span><b>${bkdocEUR(travaux)}</b></div>
           <div class="ft-r"><span>Frais d'agence${agence && b.frais_agence_inclus === true ? ' (compris dans le prix)' : ''}</span><b>${bkdocEUR(agence)}</b></div>
@@ -10059,7 +10196,13 @@ function getStatutPhase(statut) {
   return PHASE_MAP[statut] || 'generic';
 }
 let allLoyers = [];          // toutes les lignes loyers_mensuels du user
-let allCharges = [];         // toutes les lignes charges_reelles du user
+/* LES CHARGES (v=133, THO-197) : deux listes, un seul point d'entrée (sfPoserCharges).
+   · allChargesSaisies : ce que le bailleur a écrit, une ligne par charge. On modifie et on
+     supprime CELLE-LÀ (sfChargeLigne) ;
+   · allCharges : ce qui a été payé à ce jour. Une charge « Mensuelle » saisie en mars y tient
+     dix lignes en décembre, toutes au même `id`. Tout ce qui additionne lit celle-ci. */
+let allChargesSaisies = [];
+let allCharges = [];
 let mfBiensFilter = 'all';   // 'all' | 'occupied' | 'vacant' | 'unpaid'
 let mfBiensSort = 'cf-desc'; // 'cf-desc' | 'cf-asc' | 'rendement-desc' | 'titre' | 'ville'
 let mfbCharts = {};          // registre des Chart.js instances par bien_id (cleanup)
@@ -10546,6 +10689,8 @@ function sfLocataireEnPlace(bienId, locataires) {
    montrer.                                                                  */
 function sfBailCouvre(loc, mois, annee) {
   if(!loc) return true;
+  // Un locataire déjà en place : ses loyers d'avant l'achat étaient ceux du vendeur (v=133).
+  if(!sfPossede(allBiens.find(b => b.id === loc.bien_id), mois, annee)) return false;
   return mfDaysOccupiedInMonth(mois, annee, loc.date_entree, loc.date_sortie) > 0;
 }
 
@@ -10617,7 +10762,7 @@ function mfConsolide(annee) {
     const r = mfReelExercice(b, annee);
     encaisse += r.loyer_encaisse; du += r.loyer_du;
     charges += r.charges_payees; mensualites += r.mensualites_credit;
-    prev += computeCF(b) * nb;
+    prev += computeCF(b) * r.detenus;
     if (r.hors_credit) hors++;
     if (mfLoueSurExercice(b, annee)) loues++;
     else { vacants++; mensuVacants += r.mensualites_credit; }
@@ -10682,7 +10827,7 @@ function mfLoyersNonSoldes(annee, bienId) {
    des dates de bail. */
 function mfLoueSurExercice(bien, annee) {
   const nb = mfMoisEcoules(annee) || 12;
-  for (let m = 1; m <= nb; m++) if (mfLocataireForBienMonth(bien.id, m, annee)) return true;
+  for (let m = 1; m <= nb; m++) if (sfPossede(bien, m, annee) && mfLocataireForBienMonth(bien.id, m, annee)) return true;
   return false;
 }
 
@@ -10877,22 +11022,21 @@ function renderMfPerformance(c) {
   const nb = mfMoisEcoules(annee);
 
   // ── Séries mensuelles du périmètre ──
-  const mensu = perim.reduce((s, b) => s + (parseFloat(b.mensualite_credit) || 0), 0);
   const entrees = [], sorties = [], solde = [];
   for (let m = 1; m <= 12; m++) {
     if (m > nb) { entrees.push(null); sorties.push(null); solde.push(null); continue; }
     const e = perim.reduce((s, b) => s + mfLoyerEncaisseMois(b.id, m, annee), 0);
-    const s2 = mensu + perim.reduce((s, b) => s + mfChargesMois(b, m, annee), 0);
+    const s2 = perim.reduce((s, b) => s + sfMensualiteMois(b, m, annee) + mfChargesMois(b, m, annee), 0);
     entrees.push(e); sorties.push(s2); solde.push(e - s2);
   }
   const soldeVus = solde.filter(v => v !== null);
   const ampli = Math.max(1, ...soldeVus.map(v => Math.abs(v)));
 
   // ── Cumuls réel et prévisionnel ──
-  const prevMois = perim.reduce((s, b) => s + computeCF(b), 0);
+  const prevDuMois = m => perim.reduce((s, b) => s + (sfPossede(b, m, annee) ? computeCF(b) : 0), 0);
   const cumReel = [], cumPrev = [];
   let ar = 0, ap = 0;
-  for (let i = 0; i < nb; i++) { ar += solde[i]; ap += prevMois; cumReel.push(ar); cumPrev.push(ap); }
+  for (let i = 0; i < nb; i++) { ar += solde[i]; ap += prevDuMois(i + 1); cumReel.push(ar); cumPrev.push(ap); }
   const bornes = [...cumReel, ...cumPrev, 0];
   const cMin = Math.min(...bornes), cMax = Math.max(...bornes);
 
@@ -10906,12 +11050,12 @@ function renderMfPerformance(c) {
   }
   const noteCredit = sfNoteCredit(sfMentionCredit(hors, perim.length));
   const cashflow = encaisse - charges - mensualites;
-  const previsionnel = prevMois * nb;
+  const previsionnel = ap;
   const nonSoldes = mfLoyersNonSoldes(annee, mfPerfBienId);
   const resteDu = nonSoldes.reduce((s, x) => s + x.reste, 0);
   const totalDu = perim.reduce((s, b) => s + mfReelExercice(b, annee).loyer_du, 0);
   const vacants = perim.filter(b => !mfLoueSurExercice(b, annee));
-  const mensuVacants = vacants.reduce((s, b) => s + (parseFloat(b.mensualite_credit) || 0) * nb, 0);
+  const mensuVacants = vacants.reduce((s, b) => s + mfReelExercice(b, annee).mensualites_credit, 0);
 
   c.innerHTML = `
     <div class="mfx-tools">
@@ -11465,7 +11609,7 @@ function mfMiniGraphique(bien, annee) {
         <span class="mfx-spark__d">${MOIS_LONGS[dernier.mois - 1].toLowerCase()} <b>${sfEur(dernier.cashflow)}</b></span>
       </div>
       <div class="mfx-mini" style="${cols}" role="img"
-           aria-label="Cashflow mensuel de janvier à ${MOIS_LONGS[dernier.mois - 1].toLowerCase()}">
+           aria-label="Cashflow mensuel de ${MOIS_LONGS[serie[0].mois - 1].toLowerCase()} à ${MOIS_LONGS[dernier.mois - 1].toLowerCase()}">
         ${serie.map(m => {
           // L'ambre signale un loyer DÛ resté impayé. Un bien vacant n'a rien à
           // encaisser : il ne doit donc jamais porter de barre ambre.
@@ -11566,11 +11710,11 @@ function mfCarteBien(b, annee) {
   const loc  = occ.locataire;
   const rn   = mfRendementNet(b, annee);
   const seuil = parseFloat(userPrefs?.seuil_rentabilite) || 5;
-  const prev = computeCF(b) * r.mois;
+  const prev = computeCF(b) * r.detenus;
   // Le compte suit le montant : les intérêts laissés de côté n'y sont pas.
-  const nbCharges = allCharges.filter(x => x.bien_id === b.id && !mfChargeDansMensualite(x, b)
+  const nbCharges = sfChargesParLigne(allCharges.filter(x => x.bien_id === b.id && !mfChargeDansMensualite(x, b)
     && new Date(x.date_charge).getFullYear() === annee
-    && (new Date(x.date_charge).getMonth() + 1) <= r.mois).length;
+    && (new Date(x.date_charge).getMonth() + 1) <= r.mois)).length;
 
   const pastille = occ.type === 'vacant'
     ? `<span class="sf-pill sf-pill--alert"><span class="sf-dot"></span>Vacant</span>`
@@ -11601,7 +11745,7 @@ function mfCarteBien(b, annee) {
                <button class="mfx-card__lien" onclick="bdOpenMiseEnGestion('${b.id}')">Rattacher un locataire</button>`}
     </div>
 
-    <p class="mfx-card__per">Depuis janvier ${annee}</p>
+    <p class="mfx-card__per">${b.date_achat && r.detenus < r.mois ? `Depuis l’achat, le ${sfJourLong(b.date_achat)}` : `Depuis janvier ${annee}`}</p>
     <div class="mfx-card__stats">
       <div class="mfx-stat">
         <div class="mfx-stat__l">Loyers encaissés</div>
@@ -11737,8 +11881,10 @@ function renderMfSuivi(c) {
   });
   const categories = [...new Set(chargesAn.map(x => x.categorie))].sort();
   if (mfChargesFilter !== 'all' && !categories.includes(mfChargesFilter)) mfChargesFilter = 'all';
+  // Une charge qui se répète tient sur UNE ligne, avec ce qu'elle a coûté dans l'année.
+  const chargesLignes = sfChargesParLigne(chargesAn);
   const chargesVues = mfChargesFilter === 'all'
-    ? chargesAn : chargesAn.filter(x => x.categorie === mfChargesFilter);
+    ? chargesLignes : chargesLignes.filter(x => x.ligne.categorie === mfChargesFilter);
 
   // ── Totaux : ils couvrent EXACTEMENT ce que la grille montre ──
   // ⚠️ Ils affichaient le portefeuille entier sur un écran filtré sur un bien :
@@ -11822,16 +11968,16 @@ function renderMfSuivi(c) {
     <div class="sff-block">
       <div class="sff-block__h">
         <p class="sff-block__t">Charges détaillées</p>
-        <span class="sff-block__n">${chargesAn.length ? `${chargesAn.length} charge${chargesAn.length > 1 ? 's' : ''} · ${sfEur(chargesAn.reduce((s, x) => s + (parseFloat(x.montant) || 0), 0))}` : 'aucune charge'}</span>
+        <span class="sff-block__n">${chargesAn.length ? `${chargesLignes.length} charge${chargesLignes.length > 1 ? 's' : ''} · ${sfEur(chargesAn.reduce((s, x) => s + (parseFloat(x.montant) || 0), 0))}` : 'aucune charge'}</span>
       </div>
       <div class="sff-block__b">
         ${categories.length ? `
         <div class="mfx-pills" style="margin-bottom:var(--sf-space-6)">
-          <button class="mfx-pill" aria-pressed="${mfChargesFilter === 'all'}" onclick="mfSetChargesFilter('all')">Toutes <span class="mfx-pill__n">${chargesAn.length}</span></button>
-          ${categories.map(cat => `<button class="mfx-pill" aria-pressed="${mfChargesFilter === cat}" onclick="mfSetChargesFilter(${JSON.stringify(cat).replace(/"/g, '&quot;')})">${esc(cat)} <span class="mfx-pill__n">${chargesAn.filter(x => x.categorie === cat).length}</span></button>`).join('')}
+          <button class="mfx-pill" aria-pressed="${mfChargesFilter === 'all'}" onclick="mfSetChargesFilter('all')">Toutes <span class="mfx-pill__n">${chargesLignes.length}</span></button>
+          ${categories.map(cat => `<button class="mfx-pill" aria-pressed="${mfChargesFilter === cat}" onclick="mfSetChargesFilter(${JSON.stringify(cat).replace(/"/g, '&quot;')})">${esc(cat)} <span class="mfx-pill__n">${chargesLignes.filter(x => x.ligne.categorie === cat).length}</span></button>`).join('')}
         </div>` : ''}
         ${chargesVues.length
-          ? chargesVues.slice().sort((a, b) => new Date(b.date_charge) - new Date(a.date_charge)).map(mfSuiviCharge).join('')
+          ? chargesVues.map(x => mfSuiviCharge(x.ligne, x)).join('')
           : `<div class="sff-empty">
                <div class="sff-empty__ic">${sfAccIcon('doc', 30)}</div>
                <div class="sff-empty__t">Aucune charge enregistrée${sfAide(`Rien n'est saisi pour ${annee}${mfChargesFilter !== 'all' ? ` dans la catégorie « ${esc(mfChargesFilter)} »` : ''}. Un « + » dans la grille enregistre une charge sur le mois où elle est tombée.`, `Aucune charge enregistrée`)}</div>
@@ -11923,6 +12069,7 @@ function mfSuiviCelluleLoyer(b, mois, annee) {
   if (!l && !loc) {
     return `<td class="mfx-cell mfx-cell--none" title="Aucun bail en ${titreMois}">—</td>`;
   }
+  if (!l && !sfPossede(b, mois, annee)) return `<td class="mfx-cell mfx-cell--none" title="${titreMois} : avant votre achat">—</td>`;
 
   // Locataire sans ligne : la ligne reste à générer, au prorata loi 1989.
   if (!l && loc) {
@@ -11974,14 +12121,17 @@ function mfSuiviCelluleCharge(b, mois, annee) {
 /* Une charge dans la liste détaillée.
    ⚠️ La ligne Cerfa 2044 est le FIL entre cet écran de saisie et la
    « Déclaration fiscale », qui est bâtie sur ces numéros. La maquette l'avait
-   perdue ; l'écran en ligne la portait. */
-function mfSuiviCharge(ch) {
+   perdue ; l'écran en ligne la portait.
+   `groupe` : la charge vue sur l'année (sfChargesParLigne). Sans lui, un seul paiement. */
+function mfSuiviCharge(ch, groupe = null) {
   const bien  = allBiens.find(b => b.id === ch.bien_id);
   const cerfa = CERFA_MAPPING[ch.categorie] || CERFA_MAPPING['Autre'];
-  const date  = ch.date_charge
-    ? new Date(ch.date_charge + 'T12:00:00').toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' })
+  const jour  = groupe ? groupe.dernier : ch.date_charge;
+  const date  = jour
+    ? new Date(jour + 'T12:00:00').toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' })
     : '—';
   const marques = [
+    groupe ? sfChargeRythme(ch) : '',
     ch.lissable ? 'lissée sur 12 mois' : '',
     ch.recuperable_locataire ? 'récupérable' : '',
     mfChargeDansMensualite(ch) ? 'déjà dans la mensualité' : '',
@@ -11996,10 +12146,10 @@ function mfSuiviCharge(ch) {
         <span class="mfx-charge__l">${esc(ch.libelle || ch.categorie)}${bien ? ' · ' + esc(bien.titre || 'Bien') : ''}${marques.length ? ' · ' + marques.join(' · ') : ''}</span>
       </span>
       <span class="mfx-charge__tag">${esc(ch.frequence || 'Ponctuelle')}</span>
-      <span class="mfx-charge__v">${sfEur(ch.montant)}</span>
+      <span class="mfx-charge__v">${sfEur(groupe ? groupe.total : ch.montant)}</span>
       <span class="mfx-charge__a">
         <button class="mfx-ic-btn" title="Modifier cette charge" aria-label="Modifier"
-          onclick="mfOpenChargeModal(allCharges.find(x=>x.id==='${ch.id}'))">${sfAccIcon('crayon', 13)}</button>
+          onclick="mfOpenChargeModal(sfChargeLigne('${ch.id}'))">${sfAccIcon('crayon', 13)}</button>
         <button class="mfx-ic-btn mfx-ic-btn--danger" title="Supprimer cette charge" aria-label="Supprimer"
           onclick="mfDeleteCharge('${ch.id}')">${sfAccIcon('poubelle', 13)}</button>
       </span>
@@ -12146,7 +12296,7 @@ async function mfGenerateMissingLoyers(annee) {
   for(const b of biens) {
     for(let m = 1; m <= 12; m++) {
       const loc = mfLocataireForBienMonth(b.id, m, annee);
-      if(!loc) { skipped++; continue; }
+      if(!loc || !sfPossede(b, m, annee)) { skipped++; continue; }
       const existing = mfFindLoyer(b.id, m, annee);
       if(existing) { skipped++; continue; }
 
@@ -12458,7 +12608,7 @@ function mfOpenChargesDetail(bienId, mois, annee) {
         ${bienName} · ${charges.length} charge${charges.length>1?'s':''} en ${titreMois}
       </div>
       <div>
-        ${charges.map(mfSuiviCharge).join('')}
+        ${charges.map(x => mfSuiviCharge(x)).join('')}
       </div>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;padding-top:14px;border-top:1px solid var(--c-border)">
         <button class="sf-btn sf-btn--secondary" onclick="closeModal('modal-detail')">Fermer</button>
@@ -12473,11 +12623,18 @@ function mfOpenChargesDetail(bienId, mois, annee) {
 }
 
 // ── Modal Ajout/Édition Charge ──
-function mfOpenChargeModal(preset) {
+/* v=133 (THO-197) — LA FRÉQUENCE AGIT. « Mensuelle » n'était qu'une étiquette : 126 € par mois
+   saisis en mars valaient 126 € sur l'année. Mensuelle et trimestrielle reviennent seules jusqu'à
+   leur fin ; l'annuelle se propose à sa date. Un montant qui change a deux sens, et on demande
+   lequel : à partir d'une date (le passé ne bouge pas), ou depuis le début (on s'était trompé). */
+let mfChargeEdition = null;   // { ligne, renouvelle, suite } : ce que la fenêtre modifie ou confirme
+async function mfOpenChargeModal(preset) {
   const isEdit = preset && preset.id;
+  if (!allChargesSaisies.length) await sfVerifierChargeFin();
   // Préset depuis "+" sur une cellule mois : juste bien_id + date au 15 du mois
   let initial = {};
   if(preset && !preset.id) {
+    if(preset.renouvelle) initial = { ...preset };
     initial.bien_id = preset.bien_id || '';
     if(preset.mois && preset.annee) {
       initial.date_charge = `${preset.annee}-${String(preset.mois).padStart(2,'0')}-15`;
@@ -12488,6 +12645,8 @@ function mfOpenChargeModal(preset) {
 
   const biens = sfBiensComptes().filter(b => b.statut === 'Acheté' || b.statut === 'Compromis signé');
   const today = initial.date_charge || sfAujourdhuiIso();
+  const fin = sfChargeFinDispo();
+  mfChargeEdition = { ligne: isEdit ? preset : null, renouvelle: preset?.renouvelle || null, suite: true };
 
   const html = `
     <div style="padding:14px 16px">
@@ -12502,14 +12661,14 @@ function mfOpenChargeModal(preset) {
 
         <div class="form-group">
           <label class="form-label">Catégorie *</label>
-          <select class="form-select" id="charge-categorie" required onchange="mfUpdateCerfaInfo()">
+          <select class="form-select" id="charge-categorie" required onchange="mfUpdateCerfaInfo();mfChargeMaj()">
             <option value="">— Sélectionnez —</option>
             ${Object.keys(CERFA_MAPPING).map(cat => `<option value="${cat}" ${(initial.categorie===cat)?'selected':''}>${cat}</option>`).join('')}
           </select>
         </div>
 
         <div class="form-group">
-          <label class="form-label">Date de paiement *</label>
+          <label class="form-label" for="charge-date" id="charge-date-lab">Date de paiement *</label>
           <input type="date" class="form-input" id="charge-date" value="${today}" required>
         </div>
 
@@ -12520,12 +12679,12 @@ function mfOpenChargeModal(preset) {
 
         <div class="form-group">
           <label class="form-label">Montant (€) *</label>
-          <input type="text" inputmode="decimal" autocomplete="off" class="form-input sf-montant" id="charge-montant" value="${esc(sfValeurChamp(initial.montant || ''))}" required>
+          <input type="text" inputmode="decimal" autocomplete="off" class="form-input sf-montant" id="charge-montant" value="${esc(sfValeurChamp(initial.montant || ''))}" required oninput="mfChargeMaj()">
         </div>
 
-        <div class="form-group">
-          <label class="form-label">Fréquence</label>
-          <select class="form-select" id="charge-frequence">
+        <div class="form-group" id="charge-bloc-frequence">
+          <label class="form-label" for="charge-frequence">Fréquence</label>
+          <select class="form-select" id="charge-frequence" onchange="mfChargeMaj()">
             <option value="Ponctuelle"    ${(initial.frequence==='Ponctuelle'||!initial.frequence)?'selected':''}>Ponctuelle</option>
             <option value="Mensuelle"     ${initial.frequence==='Mensuelle'?'selected':''}>Mensuelle</option>
             <option value="Trimestrielle" ${initial.frequence==='Trimestrielle'?'selected':''}>Trimestrielle</option>
@@ -12533,7 +12692,27 @@ function mfOpenChargeModal(preset) {
           </select>
         </div>
 
-        <div class="form-group" style="grid-column:1/-1">
+        ${fin ? `
+        <div class="form-group mfs-rythme" id="charge-bloc-rythme" hidden>
+          <p class="sf-hint" id="charge-rythme"></p>
+          <div class="mfs-rythme__fin" id="charge-bloc-fin">
+            <label class="form-label" for="charge-fin">Date d’arrêt, si elle s’arrête</label>
+            <input type="date" class="form-input" id="charge-fin" value="${esc(initial.date_fin || '')}">
+          </div>
+        </div>
+        <div class="form-group mfs-rythme" id="charge-bloc-suite" role="group" aria-labelledby="charge-suite-lab" hidden>
+          <p class="form-label" id="charge-suite-lab">Ce changement s’applique</p>
+          <div class="sf-choix">
+            <button type="button" class="sf-choix__o" aria-pressed="true" data-suite="1" onclick="mfChargeSuite(true)">À partir d’une date</button>
+            <button type="button" class="sf-choix__o" aria-pressed="false" data-suite="" onclick="mfChargeSuite(false)">Depuis le début</button>
+          </div>
+          <div class="mfs-rythme__fin" id="charge-suite-date">
+            <label class="form-label" for="charge-des">Premier paiement concerné · les précédents ne changent pas</label>
+            <input type="date" class="form-input" id="charge-des" value="${isEdit ? sfChargeProchain(preset) : ''}">
+          </div>
+        </div>` : ''}
+
+        <div class="form-group" style="grid-column:1/-1" id="charge-bloc-lisser">
           <div class="mfs-toggle-row">
             <div>
               <label for="charge-lissable">${sfAccIcon('graph',14)} Lisser sur 12 mois (pour cashflow réel)</label>
@@ -12564,16 +12743,82 @@ function mfOpenChargeModal(preset) {
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:18px;padding-top:14px;border-top:1px solid var(--c-border);gap:10px;flex-wrap:wrap">
         <div style="font-size:11px;color:var(--c-muted);font-style:italic">${sfAccIcon('ampoule',13)} Les charges sont mappées automatiquement à la déclaration fiscale Cerfa 2044 (régime réel locations nues)</div>
         <div style="display:flex;gap:6px">
+          ${mfChargeEdition.renouvelle ? `<button class="sf-btn sf-btn--ghost" onclick="mfChargeNeRevientPlus()">Elle ne revient plus</button>` : ''}
           <button class="sf-btn sf-btn--secondary" onclick="closeModal('modal-detail')">Annuler</button>
-          <button class="sf-btn sf-btn--primary" onclick="mfSaveCharge('${isEdit ? initial.id : ''}')">${isEdit?sfAccIcon('check',14)+' Enregistrer':'＋ Ajouter la charge'}</button>
+          <button class="sf-btn sf-btn--primary" id="charge-ok" onclick="mfSaveCharge('${isEdit ? initial.id : ''}')">${isEdit?sfAccIcon('check',14)+' Enregistrer':mfChargeEdition.renouvelle?sfAccIcon('check',14)+' Confirmer':'＋ Ajouter la charge'}</button>
         </div>
       </div>
     </div>
   `;
-  document.getElementById('detail-titre').textContent = isEdit ? 'Modifier la charge' : 'Ajouter une charge réelle';
+  document.getElementById('detail-titre').textContent = isEdit ? 'Modifier la charge' : mfChargeEdition.renouvelle ? 'Confirmer la charge annuelle' : 'Ajouter une charge réelle';
   document.getElementById('detail-content').innerHTML = html;
   openModal('modal-detail');
+  mfChargeMaj();
   setTimeout(() => mfUpdateCerfaInfo(), 50);
+}
+
+// Le prochain paiement d'une charge qui se répète, après aujourd'hui.
+function sfChargeProchain(c) {
+  const pas = sfChargePas(c), debut = pas ? sfPretLitDate(String(c.date_charge).slice(0, 10)) : null;
+  if (!debut) return '';
+  let k = 1;
+  while (sfPretIso(sfPretMoisPlus(debut, k * pas)) <= sfAujourdhuiIso()) k++;
+  return sfPretIso(sfPretMoisPlus(debut, k * pas));
+}
+// Ce que la fenêtre montre suit la saisie, sans jamais redessiner un champ.
+function mfChargeMaj() {
+  const el = id => document.getElementById(id);
+  if (!el('charge-bloc-rythme')) return;   // la base ne sait pas arrêter une charge : comme avant
+  const freq = el('charge-frequence').value, interets = mfChargeInterets({ categorie: el('charge-categorie').value });
+  const revient = !interets && ['Mensuelle', 'Trimestrielle'].includes(freq), annuelle = !interets && freq === 'Annuelle';
+  el('charge-bloc-frequence').hidden = interets;
+  el('charge-bloc-rythme').hidden = !(revient || annuelle);
+  // Une annuelle ne court pas : sa fin ne se demande que si elle en porte déjà une.
+  el('charge-bloc-fin').hidden = annuelle && !el('charge-fin').value;
+  el('charge-rythme').textContent = annuelle ? 'Dans un an, ce montant vous sera proposé : vous le confirmerez, ou le corrigerez.'
+    : `Comptée chaque ${freq === 'Mensuelle' ? 'mois' : 'trimestre'} à partir de cette date, jusqu’à ce que vous l’arrêtiez.`;
+  el('charge-bloc-lisser').hidden = revient || interets;
+  el('charge-date-lab').textContent = revient ? 'Premier paiement *' : 'Date de paiement *';
+  el('charge-bloc-suite').hidden = !(revient && mfChargeChange());
+  el('charge-suite-date').hidden = !mfChargeEdition.suite;
+  el('charge-bloc-suite').querySelectorAll('[data-suite]').forEach(b => b.setAttribute('aria-pressed', String(!!b.dataset.suite === mfChargeEdition.suite)));
+}
+// Une charge qui se répète et qui a déjà compté change-t-elle de montant ou de fréquence ?
+function mfChargeChange() {
+  const l = mfChargeEdition?.ligne;
+  if (!l || !sfChargePas(l) || String(l.date_charge).slice(0, 10) > sfAujourdhuiIso()) return false;
+  const montant = sfLireNombre(document.getElementById('charge-montant').value);
+  return (montant > 0 && montant !== Number(l.montant)) || document.getElementById('charge-frequence').value !== l.frequence;
+}
+function mfChargeSuite(oui) { mfChargeEdition.suite = oui; mfChargeMaj(); }
+
+// Confirmer une charge annuelle : la même, un an après, montant à garder ou à corriger.
+function mfRenouvelerCharge(id) {
+  const r = sfChargesARenouveler().find(x => x.ligne.id === id);
+  if (!r) { sfRafraichirAccueil(); return; }
+  const { bien_id, categorie, libelle, montant, lissable, recuperable_locataire } = r.ligne;
+  return mfOpenChargeModal({ renouvelle: id, bien_id, categorie, libelle, montant, lissable, recuperable_locataire, frequence: 'Annuelle', date_charge: r.date });
+}
+async function mfChargeNeRevientPlus() {
+  const l = sfChargeLigne(mfChargeEdition?.renouvelle);
+  if (!l) return;
+  const { data, error } = await db.from('charges_reelles').update({ date_fin: String(l.date_charge).slice(0, 10) }).eq('id', l.id).eq('user_id', currentUser.id).select().maybeSingle();
+  if (error || !data) { showNotif('Erreur : ' + (error?.message || 'la charge n’a pas pu être arrêtée'), true); return; }
+  mfChargesEcrites([data]);
+  showNotif('Cette charge ne vous sera plus proposée');
+  closeModal('modal-detail');
+  mfChargesRedessiner();
+}
+// Ce qui vient d'être écrit remplace sa ligne, ou s'ajoute ; les paiements se recalculent.
+function mfChargesEcrites(lignes, retirees = []) {
+  const ids = new Set([...lignes.map(l => l.id), ...retirees]);
+  sfPoserCharges([...allChargesSaisies.filter(c => !ids.has(c.id)), ...lignes]);
+}
+function mfChargesRedessiner() {
+  const c = document.getElementById('mf-content');
+  if(c && currentPage === 'module-financier') renderMfSuivi(c);
+  mfMajBadges();
+  sfRafraichirAccueil();
 }
 
 function mfUpdateCerfaInfo() {
@@ -12595,14 +12840,18 @@ function mfUpdateCerfaInfo() {
   `;
 }
 
+let mfChargeEnvoi = false;
 async function mfSaveCharge(chargeId) {
+  if(mfChargeEnvoi) return;   // un second appui n'ajoute pas une seconde charge
   const bienId = document.getElementById('charge-bien')?.value;
   const cat = document.getElementById('charge-categorie')?.value;
   const date = document.getElementById('charge-date')?.value;
   const libelle = document.getElementById('charge-libelle')?.value?.trim() || null;
   const montant = sfLireNombre(document.getElementById('charge-montant')?.value);
-  const frequence = document.getElementById('charge-frequence')?.value || 'Ponctuelle';
-  const lissable = document.getElementById('charge-lissable')?.checked || false;
+  const fin = !!document.getElementById('charge-bloc-rythme');
+  const frequence = fin && mfChargeInterets({ categorie: cat }) ? 'Ponctuelle' : document.getElementById('charge-frequence')?.value || 'Ponctuelle';
+  const revient = fin && ['Mensuelle', 'Trimestrielle'].includes(frequence);
+  const lissable = !revient && (document.getElementById('charge-lissable')?.checked || false);
   const recuperable = document.getElementById('charge-recuperable')?.checked || false;
   const notes = document.getElementById('charge-notes')?.value?.trim() || null;
 
@@ -12610,6 +12859,18 @@ async function mfSaveCharge(chargeId) {
   if(!cat)      { showNotif('Sélectionnez une catégorie', true); return; }
   if(!date)     { showNotif('Sélectionnez une date', true); return; }
   if(!Number.isFinite(montant) || montant <= 0) { showNotif('Saisir un montant valide', true); return; }
+  let suite = null;
+  if(fin) {
+    const incomplete = ['charge-date', 'charge-fin', 'charge-des'].some(id => document.getElementById(id).validity?.badInput);
+    if(incomplete || !sfDateEntre(date, 1950, 2100)) { showNotif('Une date est incomplète, ou son année est à vérifier.', true); return; }
+    // Le montant change en cours de route : une nouvelle ligne prend la suite de l'ancienne.
+    if(chargeId && revient && mfChargeChange() && mfChargeEdition.suite) {
+      suite = document.getElementById('charge-des').value;
+      if(!sfDateEntre(suite, 1950, 2100) || suite <= date) { showNotif('Le changement commence après le premier paiement : vérifiez sa date.', true); return; }
+    }
+  }
+  const dateFin = frequence === 'Ponctuelle' ? null : document.getElementById('charge-fin')?.value || null;
+  if(dateFin && (!sfDateEntre(dateFin, 1950, 2100) || dateFin < (suite || date))) { showNotif('La date d’arrêt vient avant le premier paiement : vérifiez-la.', true); return; }
 
   const payload = {
     user_id: currentUser.id,
@@ -12620,37 +12881,53 @@ async function mfSaveCharge(chargeId) {
     recuperable_locataire: recuperable,
     notes,
   };
+  if(fin) payload.date_fin = dateFin;
 
+  mfChargeEnvoi = true;
   try {
     let res;
-    if(chargeId) {
+    if(suite) {
+      res = await mfChargePrendreLaSuite(chargeId, payload, suite);
+    } else if(chargeId) {
       res = await db.from('charges_reelles').update(payload).eq('id', chargeId).eq('user_id', currentUser.id).select().maybeSingle();
     } else {
       res = await db.from('charges_reelles').insert(payload).select().maybeSingle();
     }
     if(res.error) throw res.error;
-    if(res.data) {
-      const idx = allCharges.findIndex(c => c.id === res.data.id);
-      if(idx >= 0) allCharges[idx] = res.data; else allCharges.push(res.data);
-    }
-    showNotif(chargeId ? 'Charge mise à jour' : 'Charge ajoutée');
+    if(res.data) mfChargesEcrites([].concat(res.data));
+    const n = res.data && !Array.isArray(res.data) ? sfChargePaiements(res.data).length : 1;
+    showNotif((chargeId ? 'Charge mise à jour' : 'Charge ajoutée') + (n > 1 ? ` · ${n} paiements comptés à ce jour` : ''));
     closeModal('modal-detail');
-    const c = document.getElementById('mf-content');
-    if(c && currentPage === 'module-financier') renderMfSuivi(c);
-    mfMajBadges();
-    sfRafraichirAccueil();
+    mfChargesRedessiner();
   } catch(e) {
     showNotif('Erreur : ' + e.message, true);
-  }
+  } finally { mfChargeEnvoi = false; }
+}
+
+/* LE MONTANT CHANGE À PARTIR D'UNE DATE : la nouvelle ligne d'abord, puis l'ancienne s'arrête la
+   veille. Deux écritures sans transaction : une coupure entre les deux compte la charge deux fois,
+   jamais zéro, et si l'arrêt est refusé la nouvelle ligne repart. */
+async function mfChargePrendreLaSuite(chargeId, payload, des) {
+  const neuve = await db.from('charges_reelles').insert({ ...payload, date_charge: des }).select().maybeSingle();
+  if(neuve.error || !neuve.data) return { error: neuve.error || { message: 'la charge n’a pas pu être enregistrée' } };
+  const d = sfPretLitDate(des), veille = sfDateIso(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1));
+  const ancienne = await db.from('charges_reelles').update({ date_fin: veille }).eq('id', chargeId).eq('user_id', currentUser.id).select().maybeSingle();
+  if(!ancienne.error && ancienne.data) return { data: [ancienne.data, neuve.data], error: null };
+  const { error: reste } = await db.from('charges_reelles').delete().eq('id', neuve.data.id).eq('user_id', currentUser.id);
+  if(reste) mfChargesEcrites([neuve.data]);
+  return { error: { message: reste ? 'l’ancien montant n’a pas pu être arrêté : la charge compte deux fois, supprimez l’une des deux lignes'
+    : ancienne.error?.message || 'l’ancien montant n’a pas pu être arrêté' } };
 }
 
 async function mfDeleteCharge(chargeId) {
+  const ligne = sfChargeLigne(chargeId), n = ligne ? sfChargePaiements(ligne).length : 1;
   if(!(await sfConfirmer({ titre: 'Supprimer la charge', question: 'Supprimer cette charge ?',
-    detail: 'Cette action est irréversible.', ok: 'Supprimer', danger: true }))) return;
+    detail: (n > 1 ? `Ses <strong>${n} paiements</strong> sortiront de vos chiffres. Pour l’arrêter en gardant le passé, modifiez-la et donnez sa date d’arrêt.<br><br>` : '')
+      + 'Cette action est irréversible.', ok: 'Supprimer', danger: true }))) return;
   try {
     const { error } = await db.from('charges_reelles').delete().eq('id', chargeId).eq('user_id', currentUser.id);
     if(error) throw error;
-    allCharges = allCharges.filter(c => c.id !== chargeId);
+    mfChargesEcrites([], [chargeId]);
     showNotif('Charge supprimée');
     const c = document.getElementById('mf-content');
     if(c) renderMfSuivi(c);
@@ -16439,7 +16716,7 @@ function sfPrendreFinances(loyersRes, chargesRes) {
   if(loyersRes.error)  showNotif('Erreur loyers : '+loyersRes.error.message, true);
   if(chargesRes.error) showNotif('Erreur charges : '+chargesRes.error.message, true);
   allLoyers  = sfLignesComptees(loyersRes.data  || []);
-  allCharges = sfLignesComptees(chargesRes.data || []);
+  sfPoserCharges(sfLignesComptees(chargesRes.data || []));
 }
 async function loadMfFinancialData() {
   if(!currentUser) return;
@@ -16449,9 +16726,99 @@ async function loadMfFinancialData() {
   sfPrendreFinances(loyersRes, chargesRes);
 }
 
+// Tous les combien de mois une charge revient toute seule ; 0 : elle ne revient pas.
+// ⚠️ Pas l'annuelle : son montant change, elle se CONFIRME (sfChargesARenouveler). Ni les
+// intérêts d'emprunt, un relevé de la banque. Ni rien, tant que la base ne sait pas l'arrêter.
+function sfChargePas(c) {
+  return 'date_fin' in c && !mfChargeInterets(c) ? { Mensuelle: 1, Trimestrielle: 3 }[c.frequence] || 0 : 0;
+}
+// Les paiements d'une charge échus à ce jour. Le premier compte toujours, comme une charge ponctuelle.
+function sfChargePaiements(c, jusqua = sfAujourdhuiIso()) {
+  const pas = sfChargePas(c), debut = pas ? sfPretLitDate(String(c.date_charge).slice(0, 10)) : null;
+  if (!debut) return [c];
+  const out = [];
+  for (let k = 0; ; k++) {
+    const jour = sfPretIso(sfPretMoisPlus(debut, k * pas));
+    if (k && (jour > jusqua || (c.date_fin && jour > String(c.date_fin).slice(0, 10)))) return out;
+    out.push({ ...c, date_charge: jour, lissable: false });
+  }
+}
+function sfPoserCharges(lignes) {
+  allChargesSaisies = lignes;
+  allCharges = lignes.flatMap(c => sfChargePaiements(c));
+}
+function sfChargeLigne(id) { return allChargesSaisies.find(c => c.id === id) || allCharges.find(c => c.id === id) || null; }
+// Des paiements → une entrée par charge saisie, la plus récemment payée d'abord.
+function sfChargesParLigne(paiements) {
+  const m = new Map();
+  for (const p of paiements) {
+    const e = m.get(p.id) || { ligne: sfChargeLigne(p.id) || p, n: 0, total: 0, dernier: '' };
+    e.n++; e.total += parseFloat(p.montant) || 0;
+    if (String(p.date_charge) > e.dernier) e.dernier = String(p.date_charge);
+    m.set(p.id, e);
+  }
+  return [...m.values()].sort((a, b) => a.dernier < b.dernier ? 1 : a.dernier > b.dernier ? -1 : 0);
+}
+// « 126 € par mois depuis le 15 mars 2026 » ; vide pour une charge qui ne revient pas seule.
+function sfChargeRythme(c) {
+  const pas = sfChargePas(c);
+  if (!pas) return '';
+  return `${sfEurJuste(c.montant)} par ${pas === 1 ? 'mois' : 'trimestre'} depuis le ${sfJourLong(String(c.date_charge).slice(0, 10))}`
+    + (c.date_fin ? `, jusqu’au ${sfJourLong(String(c.date_fin).slice(0, 10))}` : '');
+}
+// La base sait-elle arrêter une charge ? La première ligne répond ; sans charge, on demande une fois.
+let sfChargeFinSonde = null;
+function sfChargeFinDispo() { return allChargesSaisies.length ? 'date_fin' in allChargesSaisies[0] : sfChargeFinSonde === true; }
+async function sfVerifierChargeFin() {
+  if (allChargesSaisies.length || sfChargeFinSonde !== null) return;
+  try { const { error } = await db.from('charges_reelles').select('date_fin').limit(1); sfChargeFinSonde = !error; }
+  catch (e) { sfChargeFinSonde = null; }
+}
+
+/* LES CHARGES ANNUELLES À CONFIRMER : taxe foncière, assurance. Leur montant change chaque année,
+   et un montant supposé entrerait dans la déclaration : à la date anniversaire, on PROPOSE celui
+   de l'an dernier. Une charge de même catégorie, sur le même bien, à moins de six mois de cette
+   date : c'est fait. Deux annuelles de même catégorie se distinguent par leur libellé. */
+function sfChargesARenouveler() {
+  const auj = sfAujourdhuiIso(), plus = (iso, n) => sfPretIso(sfPretMoisPlus(sfPretLitDate(iso), n));
+  const jour = c => String(c.date_charge).slice(0, 10), nom = c => tiNormTexte(c.libelle || '');
+  const out = [];
+  for (const c of allChargesSaisies) {
+    if (c.frequence !== 'Annuelle' || !('date_fin' in c) || mfChargeInterets(c) || !sfPretLitDate(jour(c))) continue;
+    const bien = allBiens.find(b => b.id === c.bien_id);
+    if (!bien || !sfDetenu(bien)) continue;
+    let k = 1;
+    while (plus(jour(c), (k + 1) * 12) <= auj) k++;
+    const date = plus(jour(c), k * 12);
+    if (date > auj || (c.date_fin && date > String(c.date_fin).slice(0, 10))) continue;
+    const famille = allChargesSaisies.filter(x => x.id !== c.id && x.bien_id === c.bien_id && x.categorie === c.categorie);
+    const soeurs = famille.some(x => x.frequence === 'Annuelle' && jour(x) > plus(jour(c), -6) && jour(x) < plus(jour(c), 6));
+    if (famille.some(x => jour(x) > plus(date, -6) && (!soeurs || nom(x) === nom(c)))) continue;
+    out.push({ ligne: c, bien, date });
+  }
+  return out.sort((a, b) => a.date < b.date ? -1 : 1);
+}
+
 // ─── Helpers calculs financiers Module Financier ───
 // Formule : sur les 12 derniers mois calendaires (hors mois courant exclu pour avoir des données complètes)
 // Lissage taxe foncière annuelle : si charge.lissable=true, on divise sur 12 mois.
+
+/* DEPUIS QUAND CE BIEN EST-IL À VOUS ? (v=133, THO-197) La date d'achat borne ce qui se compte.
+   Un bien acheté il y a deux mois était chargé de douze mensualités, et son cashflow divisé par
+   douze. Sans date : tout compte, comme avant — aucun chiffre ne change tant qu'on ne l'a pas dite.
+   Le mois de l'achat compte en entier : le notaire règle ses jours entre vendeur et acheteur. */
+const sfRangMois = iso => sfPretLitDate(String(iso || '').slice(0, 10)) ? Number(iso.slice(0, 4)) * 12 + Number(iso.slice(5, 7)) : null;
+function sfPossede(bien, mois, annee) {
+  const achat = sfRangMois(bien?.date_achat);
+  return achat === null || annee * 12 + mois >= achat;
+}
+/* La mensualité prélevée un mois donné. Date d'achat connue : à partir du mois de la première
+   échéance si on la connaît (la banque prélève rarement le mois de l'acte), sinon de l'achat. */
+function sfMensualiteMois(bien, mois, annee) {
+  if (!sfPossede(bien, mois, annee)) return 0;
+  if (bien.date_achat && sfPretDateValide(bien.date_premiere_echeance) && annee * 12 + mois < sfRangMois(bien.date_premiere_echeance)) return 0;
+  return parseFloat(bien.mensualite_credit) || 0;
+}
 
 /* Les frais d'agence qui S'AJOUTENT au prix (v=114). Un prix affiché par une
    agence les comprend déjà : `frais_agence_inclus` le dit. Sans réponse (les
@@ -16462,7 +16829,7 @@ function sfFraisAgenceEnPlus(b) {
 
 // ⚠️ LE SEUL endroit où s'additionne le coût d'un bien (garde : frais-acquisition.test.js).
 function mfMontantAcquisition(b) {
-  return (parseFloat(b.prix_affiche)||0)
+  return sfPrix(b)
        + (parseFloat(b.frais_notaire)||0)
        + (parseFloat(b.travaux)||0)
        + sfFraisAgenceEnPlus(b)
@@ -16514,13 +16881,15 @@ function mfChargeDansMensualite(c, bien = allBiens.find(b => b.id === c.bien_id)
    · interets       : la part d'intérêts comprise dans `payees` — le rendement
                       net, hors crédit, la retire ;
    · dansMensualite : les intérêts laissés de côté — les écrans le disent.
-   Une charge lissable se répartit sur les 12 mois de son année. */
+   Une charge lissable se répartit sur les 12 mois de son année ; la part des mois d'avant
+   l'achat n'est pas la vôtre (v=133). */
 function mfChargesDuMois(bien, mois, annee) {
   const out = { payees: 0, interets: 0, dansMensualite: 0 };
   for (const c of allCharges) {
     if (c.bien_id !== bien.id) continue;
     const dC = new Date(c.date_charge);
     if (dC.getFullYear() !== annee || (!c.lissable && dC.getMonth() + 1 !== mois)) continue;
+    if (c.lissable && !sfPossede(bien, mois, annee)) continue;
     const part = (parseFloat(c.montant) || 0) / (c.lissable ? 12 : 1);
     if (mfChargeDansMensualite(c, bien)) { out.dansMensualite += part; continue; }
     out.payees += part;
@@ -16538,14 +16907,16 @@ function mfLibelleChargesPayees(dansMensualite) {
 // Calcul cashflow réel sur 12 derniers mois pour un bien
 function mfCashflowReel12M(bien) {
   const months = mf12LastMonths();
-  let loyer = 0, charges = 0, interets = 0, dansMensualite = 0;
+  let loyer = 0, charges = 0, interets = 0, dansMensualite = 0, mensualites = 0, mois = 0;
   for(const m of months) {
+    if (sfPossede(bien, m.mois, m.annee)) mois++;
+    mensualites += sfMensualiteMois(bien, m.mois, m.annee);
     loyer  += mfLoyerEncaisseMois(bien.id, m.mois, m.annee);
     const ch = mfChargesDuMois(bien, m.mois, m.annee);
     charges += ch.payees; interets += ch.interets; dansMensualite += ch.dansMensualite;
   }
-  const mensualites = (parseFloat(bien.mensualite_credit)||0) * 12;
   return {
+    mois,   // mois de détention parmi les douze : ce par quoi se divise une moyenne
     loyer_encaisse: loyer,
     charges_payees: charges,
     interets_dans_mensualite: dansMensualite,
@@ -16606,16 +16977,18 @@ function mfLoyerDuMois(bienId, mois, annee) {
 // Le réel d'un bien sur un exercice, borné aux mois ÉCOULÉS.
 function mfReelExercice(bien, annee) {
   const nb = mfMoisEcoules(annee);
-  let loyer = 0, charges = 0, du = 0, interets = 0, dansMensualite = 0;
+  let loyer = 0, charges = 0, du = 0, interets = 0, dansMensualite = 0, mensualites = 0, detenus = 0;
   for (let m = 1; m <= nb; m++) {
+    if (sfPossede(bien, m, annee)) detenus++;
+    mensualites += sfMensualiteMois(bien, m, annee);
     loyer   += mfLoyerEncaisseMois(bien.id, m, annee);
     du      += mfLoyerDuMois(bien.id, m, annee);
     const ch = mfChargesDuMois(bien, m, annee);
     charges += ch.payees; interets += ch.interets; dansMensualite += ch.dansMensualite;
   }
-  const mensualites = (parseFloat(bien.mensualite_credit) || 0) * nb;
   return {
     mois: nb,
+    detenus,   // mois écoulés où le bien est à vous : tous, sans date d'achat
     loyer_encaisse: loyer,
     loyer_du: du,
     charges_payees: charges,
@@ -16632,15 +17005,14 @@ function mfReelExercice(bien, annee) {
 // n'a pas de cashflow, et le tracer à zéro le ferait lire comme un équilibre.
 function mfCashflowMensuelExercice(bien, annee) {
   const nb = mfMoisEcoules(annee);
-  const mensu = parseFloat(bien.mensualite_credit) || 0;
   const out = [];
   for (let m = 1; m <= 12; m++) {
-    if (m > nb) { out.push({ mois: m, cashflow: null, encaisse: false }); continue; }
+    if (m > nb || !sfPossede(bien, m, annee)) { out.push({ mois: m, cashflow: null, encaisse: false }); continue; }
     const l = mfLoyerEncaisseMois(bien.id, m, annee);
     const du = mfLoyerDuMois(bien.id, m, annee);
     out.push({
       mois: m,
-      cashflow: l - mfChargesMois(bien, m, annee) - mensu,
+      cashflow: l - mfChargesMois(bien, m, annee) - sfMensualiteMois(bien, m, annee),
       // « non encaissé » ne se déduit QUE d'un loyer dû resté impayé — un bien
       // vacant ne doit pas être signalé comme tel, il n'a rien à encaisser.
       encaisse: du > 0 && l >= du,
@@ -16668,12 +17040,14 @@ function mfRendementNet(biens, annee) {
   let net = 0, cout = 0;
   for (const b of liste) {
     const r = mfReelExercice(b, annee);
+    if (!r.detenus) continue;
     // Hors crédit : des intérêts saisis en charge n'y entrent jamais (v=118).
-    net  += r.loyer_du - r.charges_hors_credit;
+    // Annualisé bien par bien : deux mois de loyers valent deux mois, pas l'exercice.
+    net  += (r.loyer_du - r.charges_hors_credit) * 12 / r.detenus;
     cout += mfMontantAcquisition(b);
   }
   if (cout <= 0) return null;
-  return ((net * (12 / nb)) / cout) * 100;
+  return (net / cout) * 100;
 }
 
 /* ⚠️ RÈGLE DE PÉRIMÈTRE — elle gouverne tous les chiffres du module.
@@ -16687,6 +17061,7 @@ function mfRendementNet(biens, annee) {
 function mfDansLePerimetre(bien, annee) {
   if (bien.statut !== 'Acheté') return false;
   if (!sfBienCompte(bien)) return false;
+  if (!sfPossede(bien, 12, annee)) return false;   // acheté après cet exercice (v=133)
   // ⚠️ « Loué » s'entend SUR L'EXERCICE, pas aujourd'hui : sur une année passée
   // dont le locataire est depuis parti, lire son statut actuel faisait passer
   // le bien pour vacant.
@@ -17419,9 +17794,11 @@ function sfMoisDebutGeneration(loc, annee = new Date().getFullYear()) {
   if(!loc?.date_entree) return null;
   const d = new Date(loc.date_entree);
   if(isNaN(d)) return null;
-  if(d.getFullYear() === annee) return d.getMonth() + 1;
-  if(d.getFullYear() <  annee) return 1;
-  return null;
+  let debut = d.getFullYear() === annee ? d.getMonth() + 1 : d.getFullYear() < annee ? 1 : null;
+  // Acheté avec son locataire : rien à générer avant le mois de l'achat (v=133).
+  const bien = allBiens.find(b => b.id === loc.bien_id);
+  while(debut && !sfPossede(bien, debut, annee)) debut = debut < 12 ? debut + 1 : null;
+  return debut;
 }
 
 /* LA QUESTION DES LOYERS PASSÉS — le défaut le plus coûteux du premier
@@ -22649,7 +23026,7 @@ function sfFiscalNotes(b, e) {
   if (e.loyerMeuble > 0 && recettesMeuble > F.loueurPro) notes.push(
     `Meublé : au-delà de ${sfEur(F.loueurPro)} de recettes par an, vous devenez loueur professionnel si elles dépassent aussi les salaires, pensions et autres revenus d’activité de votre foyer. `
     + `D’autres règles s’appliquent alors, que ce tableau ne compte pas (code général des impôts, article 155).`);
-  const prix = Number(b.prix_affiche) || 0;
+  const prix = sfPrix(b);
   if (b.statut !== 'Acheté' && F.relance.types.includes(b.type_bien) && prix > 0 && e.travaux >= prix * F.relance.partTravaux && jour <= F.relance.jusquAu) notes.push(
     `Location nue : avec autant de travaux, ce bien peut ouvrir droit au dispositif « Relance logement », pas compté ici.`
     + sfAide(`Il permet d’amortir un logement loué nu. Les conditions principales : un immeuble collectif, une rénovation lourde d’au moins ${sfPctNum(F.relance.partTravaux * 100, 0)} du prix, `
