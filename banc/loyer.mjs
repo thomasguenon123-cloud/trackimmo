@@ -140,8 +140,24 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
   await p.waitForFunction(() => /plafonnés/.test(document.querySelector('#f-marche-notes')?.innerText || ''), null, { timeout: 5000 }).catch(() => defauts.push('Grenoble ne dit pas son plafond'));
   await mesurer('ville plafonnée'); await photo('plafond');
 
+  // 4. Une résidence gérée : la fiche prévient, la proposition reste, même acceptée (THO-196).
+  await p.evaluate(() => { sfnModifie = false; navigate('nouveau'); });
+  await p.waitForSelector('#sfn-annonce-texte', { state: 'attached' });
+  await p.evaluate(() => { document.getElementById('sfn-annonce-bloc').open = true; });
+  await p.fill('#sfn-annonce-texte', ANNONCE.replace('Proche du centre', 'Logement en résidence services seniors, proche du centre'));
+  await toucher('text=Remplir les champs vides');
+  await pret();
+  await p.evaluate(() => sfnVoirLoyer('instant'));
+  await dit('#f-marche-res', /^Environ 480 €/, 'en résidence gérée, la proposition a disparu');
+  await dit('#f-marche-notes', /^Résidence services : ce loyer de marché ne s'y applique sans doute pas\. En général/, 'la résidence gérée ne se dit pas');
+  await mesurer('résidence gérée'); await photo('residence');
+  await taper('#f-marche-charges', '60');
+  await toucher('text=Utiliser ce loyer');
+  await dit('#f-marche', /^Loyer de marché repris .* Résidence services : ce loyer/, "accepté, l'avertissement disparaît");
+  await photo('residence-repris');
+
   if (defauts.length) rouges++;
-  console.log(`${defauts.length ? '✗' : '✓'} ${width} px : de l'annonce au rendement, de la fiche à la base, un immeuble${defauts.map(d => '\n    ' + d).join('')}`);
+  console.log(`${defauts.length ? '✗' : '✓'} ${width} px : de l'annonce au rendement, de la fiche à la base, un immeuble, une résidence gérée${defauts.map(d => '\n    ' + d).join('')}`);
   await c.close();
 }));
 await b.close(); await s.arreter();

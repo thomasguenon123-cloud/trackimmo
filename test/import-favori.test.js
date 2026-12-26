@@ -29,7 +29,8 @@ test('la vraie annonce de Thomas : dix champs, plus trois', () => {
     loyer_en_etat: null, charges_annuelles: 940, taxe_annuelle: null, frais_notaire: null, frais_agence: null, frais_agence_inclus: null, lien_annonce: ADRESSE, source: "Bien'ici",
     titre: 'Maison 6 pièces 118 m², Chelles', balise: 'Veille',
     // Cette annonce ne disait rien de son DPE : rien ne s'invente (v=120, dpe-annonce.test.js).
-    dpe_classe: null, ges_classe: null, dpe_doute: null, dpe_date: null, dpe_numero: null, dpe_depense_min: null, dpe_depense_max: null, dpe_prix_energie: null, etage: null });
+    dpe_classe: null, ges_classe: null, dpe_doute: null, dpe_date: null, dpe_numero: null, dpe_depense_min: null, dpe_depense_max: null, dpe_prix_energie: null, etage: null,
+    residence: null });
 });
 
 test('une annonce voisine n\'entre jamais dans la fiche', () => {
@@ -504,4 +505,11 @@ test('« Maison » : ce que l\'annonce dit d\'abord, et seulement si la base l\'
   const avant = app(); injecter(avant, { allBiens: [{ id: 'b' }] });
   assert.equal(t('Maison 5 pièces 124 m²', {}, avant), 'T4+');
   assert.equal(t('Maison 124 m²', {}, avant), null);
+});
+
+test('une résidence gérée se lit dans le titre de la page ou dans son texte (THO-196)', () => {
+  assert.equal(lu({ titre: 'Achat studio résidence étudiante, Chelles' }).residence, 'Résidence étudiante');
+  assert.equal(lu({ texte: '312 000 €\nChambre au sein d’un EHPAD.' }).residence, 'EHPAD');
+  assert.equal(lu({ texte: '312 000 €\nProche d’un EHPAD.' }).residence, null);
+  assert.equal(lu({ texte: '312 000 €\nMaison au calme.\nAnnonces similaires\nStudio en résidence étudiante' }).residence, null, 'une voisine');
 });

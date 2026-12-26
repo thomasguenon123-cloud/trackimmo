@@ -216,3 +216,15 @@ test('la notification laisse passer le doigt, et ne porte que du texte', () => {
   assert.match(corps, /esc\(msg\)/, 'témoin');
   assert.doesNotMatch(corps, /<button|<a |onclick/, 'un bouton dans une notification ne se toucherait plus');
 });
+
+/* ⚠️ Un regard en arrière dans un motif, « (?<! » ou « (?<= », est une ERREUR DE SYNTAXE pour Safari avant
+   la 16.4 (mars 2023) : tout le fichier est refusé, et l'application ne démarre plus sur cet iPad ou cet
+   iPhone. Chromium, donc le banc, ne voit rien. Trouvé avant publication le 26/12/2026 (THO-196). */
+test('aucun motif ne demande un Safari récent', () => {
+  const INTERDIT = /\(\?<[!=]/;
+  assert.ok(INTERDIT.test('/(?<!a)b/') && INTERDIT.test('(?<=a)b') && !INTERDIT.test('(?<nom>a)'), 'TÉMOIN — le motif est bien reconnu');
+  for (const f of ['app.js', 'envoyer-a-stonefolio.js', 'index.html', 'envoyer.html']) {
+    const ligne = lire(f).split('\n').findIndex(l => INTERDIT.test(l));
+    assert.equal(ligne, -1, `${f}, ligne ${ligne + 1}`);
+  }
+});

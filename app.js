@@ -4620,7 +4620,10 @@ function sfAnnonceEtage(texte, type) {
    sont rendues À L'ANNÉE, comme la fiche les saisit désormais. */
 function sfAnnonceLire(texte) {
   const lu = sfAnnonceLireDetail(texte), t = sfAnnonceSansVoisines(String(texte || '').slice(0, 20000));
-  Object.assign(lu.r, sfDpeConclure(sfDpeIndices(t)), sfAnnonceDpeDetail(t), { etage: sfAnnonceEtage(t, lu.r.type_bien) });
+  // La première ligne d'un texte collé est d'ordinaire son titre.
+  const ligne1 = t.trim().split('\n')[0].slice(0, 120);
+  Object.assign(lu.r, sfDpeConclure(sfDpeIndices(t)), sfAnnonceDpeDetail(t), { etage: sfAnnonceEtage(t, lu.r.type_bien),
+    residence: sfResidenceGeree({ titres: [ligne1], texte: t, type: lu.r.type_bien }) || null });
   return sfAnnonceFrais(lu.r, lu);
 }
 
@@ -5016,7 +5019,7 @@ function sfPaquetLire(p) {
   /* ⚠️ Couper AVANT d'assembler : le prix du titre, placé devant le menu, faisait prendre
      son « Annonces similaires » pour le début des voisines (v=120, vu au banc). */
   const texte = p.selection.length >= 40 ? sfAnnonceSansVoisines(p.selection) : [entetes, p.haut, sfAnnonceSansVoisines(p.texte)].join('\n');
-  Object.assign(r, sfPaquetDpe(p, texte, r.type_bien));
+  Object.assign(r, sfPaquetDpe(p, texte, r.type_bien), { residence: sfResidenceGeree({ titres, texte, type: r.type_bien }) || null });
   return sfAnnonceFrais(r, bas);
 }
 
@@ -5206,6 +5209,8 @@ const SFN_ANNONCE_CHAMPS = [
   { cle: 'source',            id: 'f-source',  lab: 'Source',                 lu: v => v },
   { cle: 'lien_annonce',      id: 'f-lien',    lab: "Lien de l'annonce",      lu: () => 'repris' },
   { cle: 'balise',            id: 'f-balise',  lab: 'Balise',                 lu: v => v },
+  // Une résidence gérée (THO-196).
+  { cle: 'residence',         id: 'f-notes',   lab: 'Notes',                  saisie: v => sfResidenceNote(v), lu: v => sfResidenceNote(v) },
 ];
 // Ce qu'une annonce dit d'ordinaire : absent, le bilan le nomme.
 const SFN_ANNONCE_ATTENDUS = ['titre', 'prix_affiche', 'surface_m2', 'type_bien', 'ville', 'code_postal', 'loyer_en_etat', 'charges_annuelles', 'taxe_annuelle'];
@@ -5418,6 +5423,7 @@ function sfnRemplirDepuisAnnonce(recu) {
     remplis.push([c.lab, c.lu(v, lu)]);
   }
   sfnTitreAuto();
+  if (lu.residence) sfnMarche.residence = lu.residence;
   sfnMaj();
   // Une ville sans code postal : le service des communes le propose. (Le code
   // sans la ville l'a déjà interrogé, à la pose du champ.)
@@ -5862,6 +5868,89 @@ function sfPlafondHtml(code) {
     </div>`;
 }
 
+/* ─── LES RÉSIDENCES GÉRÉES (THO-196) ───
+   Résidence services, étudiante, de tourisme, EHPAD : le propriétaire y loue en général à
+   l'EXPLOITANT, par un bail commercial. C'est ce bail qui fixe son loyer, pas le marché.
+   En général, pas toujours : on prévient, on ne cache pas la proposition.
+   ⚠️ Une fausse alerte coûte autant qu'un silence. « Résidence calme » n'est pas une
+   résidence gérée, et « proche d'un EHPAD » parle du quartier. Le titre suffit ; dans le
+   texte, il faut une tournure qui désigne le bien (« en résidence étudiante »). */
+const SF_RESIDENCE = {
+  verifie: '2026-12-26',
+  // Le lien du BOFiP est celui du document, pas d'une version : il mène à celle en vigueur.
+  sources: [
+    { lab: 'ministère de l’Économie, réponse du 13 novembre 2018', url: 'https://questions.assemblee-nationale.fr/q15/15-9737QE.htm' },
+    { lab: 'administration fiscale, BOI-IR-RICI-220-20', url: 'https://bofip.impots.gouv.fr/bofip/4893-PGP.html' },
+  ],
+  // Au singulier : « les résidences étudiantes », ce sont celles du quartier.
+  genres: [
+    ['Résidence étudiante', "residence (?:pour )?etudiante?s?"],
+    ['Résidence de tourisme', "residence (?:de tourisme|touristique|hoteliere|d'affaires)"],
+    ['EHPAD', '(?:ehpad|maison de retraite|residence medicalisee)'],
+    ['Résidence services', "(?:RSS|residence (?:geree(?! par\\b)|(?:de |avec )?services?(?! (?:de|d'|et|a proximite)\\b)|(?:pour )?(?:seniors?|personnes agees)))"],
+  ],
+};
+/* ⚠️ Jamais de regard en arrière (« ?<! ») dans un motif : un Safari d'avant mars 2023 refuse
+   alors TOUT app.js, et l'application ne démarre plus. Garde : tactile.test.js. */
+const SF_RESIDENCE_MOTIFS = (() => {
+  const orne = '(?:(?:belle|nouvelle|petite|grande|jolie|recente|moderne|neuve|future|superbe|magnifique|agreable|charmante|elegante|luxueuse|prestigieuse|recherchee|securisee|fermee|calme) )*';
+  const article = "(?:une? |la |le |l'|cette |cet |notre |votre )?";
+  // « à 5 min du métro » : la distance est celle du métro, pas celle de la résidence.
+  const seule = "\\b(?! (?:(?:a|en) \\S+ )?(?:d[eu]s?\\b|d'))";
+  return {
+    // « proche d'un EHPAD », « à 200 m de la résidence étudiante », « ancienne maison de retraite ».
+    ailleurs: new RegExp(`(?:\\bentre [^,]{1,60} et ${article}|\\b(?:proches?|pres|proximite(?: immediate)?|cotes?|face|pas|pieds?|min(?:utes?)?|m(?:etres?)?|km|voisine?s?|mitoyen(?:ne)?|attenante?|jouxtant|longeant|derriere|devant|vers|loin|vue|rue|quartier|secteur)`
+      + `(?: (?:sur|a|au|avec))?(?: (?:de|du|des)| d')? ?${article}|\\b(?:ancien(?:ne)?|ex|projet de|transform\\S* en|convert\\S* en|type|sans|ni|hors|pour|ideale?) (?:une? |d'une? )?)${orne}$`),
+    // « Résidence étudiante à 200 m », « voisine », « d'en face ».
+    apres: new RegExp(`^ ?(?:voisine\\b|proche$|d'(?:en face|a cote)\\b|(?:situee? )?(?:a|en) (?:\\d+ ?(?:m|km|min|metres|minutes)${seule}|proximite${seule}|cote${seule}|deux pas${seule}|face${seule}(?! au?\\b)))`),
+    // Ce qui, juste devant, dit que le bien Y EST.
+    dedans: new RegExp(`(?:\\b(?:en|dans|au sein d[eu]|au sein|au coeur d[eu]|(?:chambre|studio|studette|appartement|logement|lot|t[1-5])s?(?: de| du)?) ${article}|\\b(?:au sein|au coeur|chambres?|studios?|appartements?|logements?|lots?) d'(?:une? )?|\\b(?:cette|notre|votre) )${orne}$`),
+    genres: SF_RESIDENCE.genres.map(([lab, re]) => [lab, new RegExp(`(^|[^a-z0-9])${re}(?![a-z0-9])`, 'g')]),
+    // Le bail EN PLACE sur ce bien, pas « spécialiste du bail commercial » au pied d'une page d'agence.
+    bail: /\b(?:sous|avec|par)(?: (?:un|le|ce|son))?(?: nouveau)? bail commercial\b|\bbail commercial (?:en cours|en place|ferme|signe|conclu|jusqu|d'une duree|de (?:\d+|neuf|dix|onze|douze) ans|avec (?:un |le |la |l')?(?:exploitant|gestionnaire|societe))/g,
+    sansBail: /\b(?:sans|pas|hors|aucun|ni|libre|fin|possib\S*|eventuel\S*|futur|transform\S*|convert\S*)(?: \S+){0,3} ?$/,
+    boutique: /\b(?:local|murs|fonds) commercial\b|\b(?:locaux|murs|fonds) commerciaux\b|\bmurs de (?:commerce|boutique)|\bboutique\b|\bcommerces? (?:loue|occupe|en rez)|\brez de chaussee[^.\n]{0,40} bail commercial/,
+  };
+})();
+// Minuscules sans accents, une espace entre les mots ; RSS ne compte qu'en capitales.
+const sfResidenceTexte = t => sfSansAccents(t).replace(/(^|[^A-Za-z0-9])RSS(?![A-Za-z0-9])/g, '$1\uE000').toLowerCase().replace(/\uE000/g, 'RSS').replace(/-/g, ' ').replace(/[ \t]+/g, ' ');
+
+/* Le genre de résidence que disent le titre et le texte d'une fiche ou d'une annonce ;
+   « Bail commercial » quand seul le bail est nommé ; '' quand rien ne le dit. */
+function sfResidenceGeree({ titres = [], texte = '', type = null } = {}) {
+  const M = SF_RESIDENCE_MOTIFS, lire = (t, dansTexte) => {
+    for (const phrase of sfResidenceTexte(t).split(/[\n.;!?•|]+/)) {
+      for (const [lab, re] of M.genres) for (const m of phrase.matchAll(re)) {
+        // Quelques mots de part et d'autre suffisent, et une page démesurée ne bloque rien.
+        const debut = m.index + m[1].length, fin = m.index + m[0].length;
+        const avant = phrase.slice(Math.max(0, debut - 120), debut), apres = phrase.slice(fin, fin + 60);
+        if (M.ailleurs.test(avant) || M.apres.test(apres) || (dansTexte && !M.dedans.test(avant))) continue;
+        return lab;
+      }
+    }
+    return '';
+  };
+  for (const t of titres) { const l = lire(t, false); if (l) return l; }
+  const dit = lire(texte, true);
+  if (dit) return dit;
+  // Un immeuble, ou des murs commerciaux : le bail commercial est celui de la boutique.
+  const tout = sfResidenceTexte([...titres, texte].join('\n'));
+  if (type === 'Immeuble' || M.boutique.test(tout)) return '';
+  return [...tout.matchAll(M.bail)].some(m => !M.sansBail.test(tout.slice(Math.max(0, m.index - 60), m.index).split(/[\n.;!?]/).pop())) ? 'Bail commercial' : '';
+}
+/* Ce que l'annonce en disait, gardé dans les Notes quand elles sont vides : l'annonce, elle, ne se
+   garde pas, et la fiche rouverte n'aurait plus rien su. Relu par sfResidenceGeree. */
+const sfResidenceNote = genre => `${genre === 'Bail commercial' ? 'Sous' : 'En'} ${genre === 'EHPAD' ? genre : genre.charAt(0).toLowerCase() + genre.slice(1)}, d’après l’annonce.`;
+function sfResidenceHtml(genre) {
+  if (!genre) return '';
+  return `<div class="sf-dpe-loi sf-dpe-loi--date sf-residence">${sfAccIcon('alerte', 17)}
+      <p><b>${esc(genre)} : ce loyer de marché ne s’y applique sans doute pas.</b> ${genre === 'Bail commercial'
+        ? 'Le loyer est celui de ce bail : demandez-le au vendeur.'
+        : 'En général, le propriétaire loue à l’exploitant par un bail commercial, et le loyer est celui de ce bail : demandez-le au vendeur.'}</p>
+      <em class="sf-source">Sources : ${SF_RESIDENCE.sources.map(s => `<a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.lab)}</a>`).join(' ; ')}, vérifiées le ${sfJourLong(SF_RESIDENCE.verifie)}.</em>
+    </div>`;
+}
+
 // Ce que la carte sait loger : un appartement, une maison, un immeuble de plusieurs logements.
 const sfMarcheGenre = type => type === 'Immeuble' ? 'immeuble' : type === 'Maison' ? 'maison' : /^(?:Studio|T\d\+?)$/.test(type || '') ? 'appartement' : null;
 
@@ -5944,8 +6033,9 @@ function sfMarchePrudence(m) {
 
 /* ─── La proposition, dans le formulaire ───────────────────────────────────────
    `lieu` : ce qu'on sait de la commune (sfnMarcheChercher) ; `lots` : les surfaces d'un
-   immeuble, telles qu'elles sont tapées ; `repris` : le loyer accepté, pour le dire. */
-const sfnMarcheNeuf = () => ({ cle: '', lieu: null, recherche: null, lots: ['', ''], repris: null });
+   immeuble, telles qu'elles sont tapées ; `repris` : le loyer accepté, pour le dire ;
+   `residence` : la résidence gérée que dit l'annonce lue, qui n'est gardée nulle part. */
+const sfnMarcheNeuf = () => ({ cle: '', lieu: null, recherche: null, lots: ['', ''], repris: null, residence: '' });
 let sfnMarche = sfnMarcheNeuf();
 
 async function sfnMarcheChercher(cle, cp, ville) {
@@ -6026,8 +6116,9 @@ function sfnMarcheMaj(d) {
   if (!bloc) return;
   const ecrire = (el, html) => { if (el && el.sfHtml !== html) { el.innerHTML = html; el.sfHtml = html; } };
   const finir = (html, rappel = '') => { bloc.hidden = !html; bloc.dataset.genre = ''; ecrire(bloc, html); ecrire($('sfn-annonce-loyer'), rappel); };
+  const residence = sfResidenceHtml(sfnMarche.residence || sfResidenceGeree({ titres: [d.titre], texte: d.notes, type: d.type_bien }));
   // Un loyer accepté dit d'où il vient tant qu'on n'y touche pas ; un loyer écrit ne reçoit aucune proposition.
-  if (r && d.loyer_en_etat === r.loyer) return finir(`<p id="f-marche-repris" tabindex="-1">Loyer de marché repris : ${esc(sfEur(r.brut))} charges comprises pour ${esc(r.pour)}, ${r.charges ? `moins ${esc(sfEur(r.charges))} de charges` : 'sans charges'}.</p>`);
+  if (r && d.loyer_en_etat === r.loyer) return finir(`<p id="f-marche-repris" tabindex="-1">Loyer de marché repris : ${esc(sfEur(r.brut))} charges comprises pour ${esc(r.pour)}, ${r.charges ? `moins ${esc(sfEur(r.charges))} de charges` : 'sans charges'}.</p>${residence}`);
   if (!genre || !sfnChampVide($('f-loyer'))) return finir('');
   const cp = d.code_postal || '', cle = `${cp}|${sfVilleCle(d.ville || '')}`;
   if (SF_CP_VALIDE.test(cp) && sfnMarche.cle !== cle) { Object.assign(sfnMarche, { cle, lieu: null }); sfnMarche.recherche = sfnMarcheChercher(cle, cp, d.ville || ''); }
@@ -6052,7 +6143,7 @@ function sfnMarcheMaj(d) {
   const charges = sfLireNombre(ici?.value), loi = sfDpeLocationTexte(d.dpe_classe, cp);
   ecrire($('f-marche-net'), !m ? '' : charges === null ? 'Indiquez-les : la fiche garde le loyer hors charges.'
     : charges < m.loyer ? `Soit <b>${esc(sfEur(m.loyer - charges))}</b> hors charges` : '');
-  ecrire($('f-marche-notes'), !m ? '' : `${loi?.interdite ? `<p><b>Classe ${d.dpe_classe} : ${loi.fait.charAt(0).toLowerCase() + loi.fait.slice(1)}.</b></p>` : ''}${
+  ecrire($('f-marche-notes'), !m ? '' : `${residence}${loi?.interdite ? `<p><b>Classe ${d.dpe_classe} : ${loi.fait.charAt(0).toLowerCase() + loi.fait.slice(1)}.</b></p>` : ''}${
     sfMarchePrudence(m) ? `<p>${sfMarchePrudence(m)}</p>` : ''}${sfPlafondHtml(sfnMarche.lieu.code)}
     <em class="sf-source"><a href="${esc(safeUrl(SF_MARCHE.url))}" target="_blank" rel="noopener noreferrer">${esc(SF_MARCHE.mention)}</a>, ${esc(SF_MARCHE.periode)} ; adaptées à la surface par Stonefolio.</em>`);
   const voir = `<button type="button" class="sf-btn sf-btn--secondary sf-btn--sm" onclick="sfnVoirLoyer()">Voir</button>`;
