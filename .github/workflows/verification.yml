@@ -77,3 +77,5 @@ jobs:
         run: node banc/reviser.mjs
       - name: Les quittances, de la carte au document signé
         run: node banc/quittance.mjs
+      - name: Le loyer de marché, de l'annonce sans loyer au rendement
+        run: node banc/loyer.mjs

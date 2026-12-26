@@ -40,6 +40,10 @@ test('tout fichier que le site charge part dans la publication', () => {
   const oublies = [...charges].filter(c => !publie(c));
   assert.deepEqual(oublies, [], 'chargés par le site mais absents de la publication : ' + oublies.join(', '));
   for (const c of charges) assert.ok(fs.existsSync(path.join(RACINE, c)), `${c} est chargé mais n’existe pas`);
+  // Les fichiers dont le nom se compose (`loyers/${…}.json`, v=129) : leur dossier entier part.
+  const dossiers = [...app.matchAll(/fetch\(`([\w-]+)\//g)].map(m => m[1]);
+  assert.ok(dossiers.includes('loyers'), 'témoin : le dossier des loyers est relevé');
+  for (const d of dossiers) assert.ok(DOSSIERS.includes(d) && fs.existsSync(path.join(RACINE, d)), `${d}/ est lu par le site mais ne part pas en ligne`);
 });
 
 test('la minification ne renomme rien, et l’outil est à une version exacte', () => {

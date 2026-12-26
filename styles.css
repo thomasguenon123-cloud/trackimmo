@@ -1313,6 +1313,27 @@ html, body{ overflow-x:clip; }
 .sfn-estim__t{ flex:1 1 220px; font-size:var(--sf-font-body-sm); color:var(--sf-text-2); }
 .sfn-estim__t b{ color:var(--sf-text); font-variant-numeric:tabular-nums; }
 .sfn-estim .sf-source{ flex-basis:100%; }
+/* Le loyer de marché, sous le prix et le loyer du formulaire (v=129) : ce qu'on propose,
+   ce qu'il faut encore dire, puis l'action. */
+.sfn-marche{ display:flex; flex-direction:column; align-items:flex-start; gap:var(--sf-space-4);
+  padding:var(--sf-space-5) var(--sf-space-6); background:var(--sf-surface-2); border-radius:var(--sf-radius-sm);
+  font-size:var(--sf-font-body-sm); color:var(--sf-text-2); line-height:var(--sf-lh-normal); }
+.sfn-marche[hidden], .sfn-marche [hidden]{ display:none; }
+.sfn-marche:focus, .sfn-marche p:focus{ outline:none; }
+.sfn-marche > *{ max-width:100%; }
+.sfn-marche p{ margin:0; }
+.sfn-marche b{ color:var(--sf-text); font-weight:var(--sf-weight-semibold); font-variant-numeric:tabular-nums; }
+.sfn-marche__v b{ font-size:var(--sf-font-lead); white-space:nowrap; }
+.sfn-marche__res:empty, .sfn-marche__notes:empty{ display:none; }
+.sfn-marche__lots{ display:flex; flex-wrap:wrap; align-items:center; gap:var(--sf-space-3) var(--sf-space-4); }
+.sfn-marche__lots .sfn-saisie{ flex:0 0 112px; }
+.sfn-marche__acte{ display:flex; flex-direction:column; gap:var(--sf-space-3); width:100%; margin-top:var(--sf-space-3); }
+.sfn-marche__ligne{ display:flex; flex-wrap:wrap; align-items:center; gap:var(--sf-space-4) var(--sf-space-5); }
+.sfn-marche__ligne .sfn-saisie{ flex:0 1 270px; min-width:0; }
+.sfn-marche__net{ flex:1 1 170px; }
+.sfn-marche__notes{ display:flex; flex-direction:column; gap:var(--sf-space-4); width:100%; }
+.sfn-marche .sf-dpe-loi{ margin-top:0; background:var(--sf-bg); }
+.sfn-f{ scroll-margin-top:calc(var(--sf-nav-h) + var(--sf-space-4)); }
 /* Le rappel du crédit dans la confirmation d'achat. */
 .bd-acq__credit{ display:flex; gap:var(--sf-space-4); align-items:flex-start;
   margin:var(--sf-space-5) 0 0; padding:var(--sf-space-5); border-radius:var(--sf-radius-sm);
