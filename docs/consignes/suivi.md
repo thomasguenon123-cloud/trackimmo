@@ -28,6 +28,9 @@
   celles qu'on modifie ; `allCharges` : les paiements échus, ceux qu'on additionne, plusieurs au même `id`. Jamais remplir
   l'une sans l'autre (`sfPoserCharges()`). À l'écran, une charge tient sur une ligne ; l'export en garde une par paiement.
   Garde des deux règles : `achat-et-charges.test.js`, et à l'écran `banc/suite.mjs`.
+- **Une charge neuve propose ce que la fiche compte** (v=135, THO-197) : copropriété, taxe foncière et assurance, à la fréquence
+  d'usage ou à celle qu'on a choisie. Un bouton, jamais un montant posé seul : une charge réelle entre dans la déclaration. Reprise, elle
+  vient avec sa fréquence. Rien pour une charge qui revient déjà toute seule sur ce bien.
 - **Intérêts d'emprunt saisis en charge** (v=118, THO-174) : ils servent la
   déclaration (ligne 250) et **ne se retranchent pas une seconde fois du cashflow**, la
   mensualité du crédit les contient déjà. Un bien SANS mensualité renseignée les garde :
@@ -45,6 +48,7 @@
 | Ce bien était-il à vous ce mois-là ? · la mensualité prélevée ce mois-là | `sfPossede()` · `sfMensualiteMois()` — jamais `mensualite_credit` × 12 |
 | Remplir les charges · retrouver celle qu'on modifie · après une écriture | `sfPoserCharges()` · `sfChargeLigne()` · `mfChargesEcrites()` |
 | Paiements d'une charge à ce jour · regroupés par charge · « 126 € par mois depuis… » · annuelles à confirmer | `sfChargePaiements()` · `sfChargesParLigne()` · `sfChargeRythme()` · `sfChargesARenouveler()` |
+| Ce que la fiche du bien sait d'une charge, à une fréquence donnée | `sfChargeDeLaFiche()` (`MF_CHARGE_FICHE`) |
 | État d'un loyer, retard, impayé | `sfLoyerEtat()` |
 | Jour d'échéance d'un loyer pour un mois donné (un « 30 » tombe le 28 en février) | `sfJourEcheance()` — jamais un plafond fixe à 28 |
 | Dû et encaissé (`charges_encaissees IS NULL` = « non suivi », pas zéro) | `sfDuEtEncaisse()` |

@@ -83,6 +83,9 @@ test('un nouveau bail reprend le dernier loyer connu du logement, et dit lequel'
   assert.deepEqual(vu(avec, [], null, 'Meublé'), [1050, 40, 'Le loyer meublé de la fiche du bien']);
   assert.equal(vu(avec, [], null, 'Vide')[0], 900);
   assert.equal(vu({}, [], null, 'Meublé')[0], 900, 'sans loyer meublé, celui de la fiche');
+  assert.equal(vu(avec, [BAIL], null, 'Meublé')[0], 1050, 'un bail vide ne dit pas le loyer du meublé qu’on a chiffré');
+  assert.equal(vu(avec, [{ ...BAIL, type_bail: 'Meublé' }], null, 'Meublé')[0], 750, 'un bail meublé, si');
+  assert.equal(vu({}, [BAIL], null, 'Meublé')[0], 750, 'rien de chiffré : le dernier bail');
   assert.equal(vu({ type_bien: 'Immeuble' }), null, 'la fiche d’un immeuble porte le loyer de tous ses logements');
   assert.equal(vu({ loyer_en_etat: 0 }), null);
   assert.equal(ctx.sfLoyerAttendu(undefined), null);
@@ -106,7 +109,7 @@ test('la fenêtre reprend loyer et charges pour un nouveau locataire, jamais en 
 });
 
 test('le dépôt de garantie : ce que la loi permet, proposé, jamais posé', () => {
-  const { ctx, els } = app({ champs: FENETRE });
+  const { ctx, els } = app({ champs: FENETRE, locataires: [BAIL, { ...BAIL, id: 'c', statut: 'Candidat' }] });
   const max = (t, l) => { const m = ctx.sfDepotMax(t, l); return m && [m.mois, m.montant, m.article]; };
   assert.deepEqual(max('Vide', 750), [1, 750, '22']);
   assert.deepEqual(max('Meublé', 750.5), [2, 1501, '25-6']);
@@ -123,11 +126,12 @@ test('le dépôt de garantie : ce que la loi permet, proposé, jamais posé', ()
     ctx.locDepotMaj(); return els['loc-depot-max'].hidden ? null : plat(els['loc-depot-max'].innerHTML); };
   assert.match(dit('Vide', '750', ''), /^Au plus un mois de loyer hors charges : 750 €\. Mettre ce montant Sources : loi du 6 juillet 1989, article 22 ; service-public\.gouv\.fr\.$/);
   assert.match(dit('Meublé', '750', ''), /^Au plus deux mois de loyer hors charges : 1 500 €/);
-  assert.match(dit('Bail mobilité', '750', ''), /^Un bail mobilité interdit tout dépôt de garantie\. Sources : loi du 6 juillet 1989, article 25-17/);
+  assert.match(dit('Bail mobilité', '750', ''), /^Pas de dépôt de garantie pour un bail mobilité : la loi l’interdit\. Sources : loi du 6 juillet 1989, article 25-17/);
   assert.equal(els['loc-depot'].value, '', 'le montant s’est posé tout seul');
   assert.equal(dit('Vide', '750', '750'), null, 'dit, et permis : rien à ajouter');
   assert.match(dit('Vide', '750', '1 500'), /La loi permet au plus un mois de loyer hors charges : 750 €/);
-  assert.equal(dit('Vide', '750', '900', 'l'), null, 'un bail en cours garde son dépôt, même si le loyer a baissé');
+  for (const depot of ['900', '']) assert.equal(dit('Vide', '750', depot, 'l'), null, 'un bail en cours a fixé son dépôt à la signature, et le loyer a pu bouger depuis');
+  assert.match(dit('Vide', '750', '', 'c'), /^Au plus un mois/, 'un candidat n’a pas encore de bail');
   dit('Meublé', '750', '');
   ctx.locDepotPrendre();
   assert.equal(els['loc-depot'].value, '1\u00a0500');
@@ -277,6 +281,8 @@ test('la charge propose ce que la fiche compte, à la bonne fréquence', () => {
   assert.ok(dit('Taxe foncière'), 'témoin : une autre catégorie');
   injecter(ctx, { allChargesSaisies: [{ id: 'c', bien_id: 'b', categorie: 'Copropriété', frequence: 'Trimestrielle', date_fin: '2026-06-30', date_charge: '2026-03-01' }] });
   assert.ok(dit('Copropriété'), 'arrêtée, elle peut reprendre');
+  injecter(ctx, { allChargesSaisies: [{ id: 'c', bien_id: 'b', categorie: 'Copropriété', frequence: 'Trimestrielle', date_fin: '2027-06-30', date_charge: '2026-03-01' }] });
+  assert.equal(dit('Copropriété'), null, 'une fin à venir : elle court encore');
 });
 
 test('le montant connu se propose pour une charge neuve et vide, et vient avec sa fréquence', () => {
@@ -321,6 +327,7 @@ test('l’annuaire montre les intermédiaires des fiches, sans rien recopier', (
   assert.match(c.innerHTML, /admContactDepuisFiche\([^)]*b1[^)]*\)/);
   assert.match(plat(c.innerHTML.split('Agence du Parc')[1]), /T4 Lyon/, 'le contact ne dit pas de quel bien il s’occupe');
   assert.match(plat(c.innerHTML), /T2 Rennes, T3 Brest/);
+  assert.deepEqual([2, 3, 5].map(n => lire(ctx, 'sfTitresBiens')(Array.from({ length: n }, (_, k) => ({ titre: 'B' + (k + 1) })))), ['B1, B2', 'B1, B2 et 1 autre', 'B1, B2 et 3 autres']);
   injecter(ctx, { allBiens: [], allContacts: [] });
   ctx.renderAdmAnnuaire(c);
   assert.match(plat(c.innerHTML), /Aucun contact/, 'témoin : sans rien, l’état vide');
@@ -413,9 +420,15 @@ test('choisir le bien dans la liste vaut venir de sa fiche', async () => {
   injecter(a.ctx, { allBiens: [{ ...BIEN, id: 'b2', titre: 'T3', prix_affiche: 200000 }] }); a.els['s-bien'].value = 'b2';
   await a.ctx.sfsSuivreBien();
   assert.deepEqual(vu(a.els), ['Crédit — T3', '194 300', '900', '20 000']);
-  const e = app({ champs: { ...champs, 's-nom': 'Mon offre', 's-montant': '150000' } }); e.ctx.sfsMaj = () => {}; injecter(e.ctx, { sfsSimulation: { id: 'sim', bien_id: null } });
+  // Le nom lu dans le PDF de la banque reste, même s'il n'a pas été tapé.
+  a.els['sfs-lecture'] = el(); a.els['s-nom'].value = 'Banque Exemple · 180 000 €';
+  await a.ctx.sfsSuivreBien();
+  assert.equal(a.els['s-nom'].value, 'Banque Exemple · 180 000 €');
+  const e = app({ champs: { ...champs, 's-nom': 'Mon offre', 's-montant': '150000' } }); e.ctx.sfsMaj = () => {}; e.ctx.sfTauxParDefaut = async () => null; injecter(e.ctx, { sfsSimulation: { id: 'sim', bien_id: null } });
   await e.ctx.sfsSuivreBien();
-  assert.deepEqual(vu(e.els), ['Mon offre', '150000', '', '14 300']);
+  // Une offre importée sans bien : ses chiffres restent, le loyer qui lui manquait arrive, l'apport se déduit.
+  assert.deepEqual(vu(e.els), ['Mon offre', '150000', '900', '14 300']);
+  assert.equal(e.els['s-loyer-banque-dit'].textContent, 'D’après la fiche du bien');
 });
 
 test('l’apport ne part pas en base : il se recalcule toujours', () => {
@@ -466,6 +479,7 @@ test('la situation de l’emprunteur se demande une fois, et se garde', async ()
   assert.deepEqual(json(sans.ctx.sfEmprunteur([{ associes: [{ nom: 'Autre', profession: 'X' }, moi] }])), { profession: 'Comptable', employeur: '', type_contrat: 'CDD' });
   assert.equal(sans.ctx.sfEmprunteur([{ associes: [{ email: 'MOI@exemple.fr', profession: 'Y' }] }]).profession, 'Y');
   assert.deepEqual(json(sans.ctx.sfEmprunteur([{ associes: [{ nom: 'Autre', profession: 'X' }] }])), {}, 'la situation d’un autre');
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8'), /const emprunteur = sci \? null : bkdocLireEmprunteur\(\) \|\| sfEmprunteur\(bkdocCtx\.scis\);/, 'sans la colonne, le dossier oublie ce qu’une SCI sait');
   const refus = app({ refus: true, plus: { userPrefs: { emprunteur: null } } });
   await refus.ctx.sfEmprunteurGarder(dite);
   assert.deepEqual([lire(refus.ctx, 'userPrefs').emprunteur, refus.notifs[0][1]], [null, true], 'un refus passe pour un succès');

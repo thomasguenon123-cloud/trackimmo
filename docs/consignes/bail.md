@@ -36,10 +36,17 @@
   ⚠️ **Un bien n'a toujours qu'un loyer par mois** (contrainte UNIQUE, et l'application s'appuie dessus) : plusieurs
   loyers demandent un script ET une version, ensemble. Éprouvé par `bash test/sql/logements.sh`.
 
+- **Un nouveau bail reprend ce qu'on sait** (v=135, THO-197) : le loyer et les charges du dernier bail de ce logement (en cours,
+  sinon précédent), sinon ceux de la fiche, le loyer meublé d'« Après impôt » pour un bail meublé. Rien pour un immeuble. ⚠️ Le
+  dépôt permis par la loi se PROPOSE, il ne se pose pas : un mois de loyer hors charges en vide (art. 22), deux en meublé (art. 25-6),
+  interdit en bail mobilité (art. 25-17). Au-dessus, l'écran le dit pour un NOUVEAU bail seulement : celui d'un bail en cours ne se
+  révise pas, même si le loyer a baissé. Garde : `deja-su.test.js`.
+
 ## Sources uniques
 
 | Règle | Source unique |
 |---|---|
+| Loyer et charges d'un nouveau bail, et d'où ils viennent · dépôt de garantie permis par la loi | `sfLoyerAttendu()` · `sfDepotMax()` (`SF_DEPOT`) |
 | Un courrier : son contenu (révision, quittance) · en texte · à l'écran · en PDF · au nom de qui, en lignes | `sfLettreRevision()`, `sfQuittanceDocument()` · `sfCourrierTexte()` · `sfCourrierHtml()` · `sfCourrierPdf()` · `sfBailleur(bien, sci)`, `sfBailleurLignes()` |
 | Ce qu'un courrier demande aux fiches (adresses, SIREN, greffe) : ce qui manque · le formulaire · l'écrire · bailleur inconnu | `sfMentions()` · `sfMentionsHtml()` · `sfMentionsEnregistrer()` · `sfSansBailleur()` |
 | Adresse d'un logement en lignes · SIREN d'une société · nom d'un PDF remis · somme en toutes lettres · « d'avril 2026 » | `sfAdresseLogement()` · `sfSiren()` · `sfNomPdf()` · `sfSommeEnLettres()` · `sfDeMois()` |

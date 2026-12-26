@@ -81,3 +81,5 @@ jobs:
         run: node banc/loyer.mjs
       - name: Une donnée saisie se retrouve là où on l'attend
         run: node banc/suite.mjs
+      - name: Ce qu'on sait déjà ne se redemande pas
+        run: node banc/deja-su.mjs
