@@ -21681,8 +21681,8 @@ async function sfsCreditRetenu(bienId) {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   LE COMPARATEUR FISCAL (v=108) — un même bien, loué nu ou meublé, déclaré au
-   micro ou au réel, détenu EN PROPRE.
+   LE COMPARATEUR FISCAL (v=108 ; règles de 2027 depuis la v=128) — un même
+   bien, loué nu ou meublé, déclaré au micro ou au réel, détenu EN PROPRE.
 
    Demande de Thomas du 17/11/2026 (THO-6) : avant d'acheter, savoir ce qu'un
    bien rapporte APRÈS IMPÔT selon la façon de le louer et de le déclarer. La
@@ -21694,17 +21694,29 @@ async function sfsCreditRetenu(bienId) {
      frais d'acquisition, et les travaux ne le sont que selon leur nature. En
      meublé au réel, frais et travaux sont amortis avec le bien.
    · Un déficit reporté sur les années suivantes n'est pas compté : il ne paie
-     rien cette année. Il se lit à part (`reporte`).
+     rien cette année. Il se lit à part (`reporte`), comme l'amortissement
+     définitivement perdu (`perdu`).
    · Le crédit compte pour ses INTÉRÊTS et son assurance, jamais pour le capital
      remboursé : sur une mensualité, la différence est grande.
 
    ⚠️ LES RÈGLES VIVENT DANS SF_FISCAL, ET SEULEMENT LÀ. Relevées le 17/11/2026
    sur les sources officielles citées en bas de l'objet (notice 2044 du
-   03/02/2026, brochure IR 2026, BOFiP, Légifrance) ; en changer une, c'est
-   changer une ligne et le test qui la fige (comparateur-fiscal.test.js).
+   03/02/2026, brochure IR 2026, BOFiP, Légifrance), puis relues le 26/12/2026
+   dans le code des impôts en vigueur (base LEGI) et dans les deux budgets pour
+   2027 (THO-192) ; en changer une, c'est changer une ligne et le test qui la
+   fige (comparateur-fiscal.test.js).
    ═══════════════════════════════════════════════════════════════════════════ */
 const SF_FISCAL = {
-  revenus: 2026,
+  // Les revenus de 2027 : un bien acheté aujourd'hui ne se loue pas avant.
+  revenus: 2027,
+  /* LA LOI DE FINANCES POUR 2027 — texte n° 413 de l'Assemblée, considéré comme
+     adopté le 18/12/2026 : le barème (art. 2), le meublé (art. 17), « Relance
+     logement » (art. 23). `publiee` : sa date au Journal officiel, `null` tant
+     qu'elle n'y est pas, et l'écran le dit : le Conseil constitutionnel peut
+     encore en retirer un article. Le jour venu, relire ces trois articles dans
+     le texte publié, puis changer ici la date, le nom et le lien. */
+  loi: { lab: 'budget 2027', publiee: null,
+         url: 'https://www.assemblee-nationale.fr/dyn/17/textes/l17t0413_texte-adopte-provisoire' },
   // Location nue — CGI art. 32 : 15 000 € de loyers bruts par an pour TOUT le
   // foyer (charges non comprises), abattement de 30 % ; option pour le réel
   // irrévocable 3 ans.
@@ -21717,9 +21729,13 @@ const SF_FISCAL = {
   // Les intérêts s'entendent de la ligne 250 de la 2044 : intérêts, frais
   // d'emprunt et assurance du prêt.
   deficitGlobal: 10700,
+  // Même article : la limite monte à 21 400 €, à hauteur des travaux d'énergie
+  // qui font passer un logement de E, F ou G à D au moins, au plus tard le
+  // 31/12/2027. Les travaux ne se comptent pas ici : l'écran le signale.
+  deficitEnergie: { plafond: 21400, classes: ['E', 'F', 'G'], jusquAu: '2027-12-31' },
   // Location meublée de longue durée — CGI art. 50-0 ; BOFiP ACTU-2025-00127 :
-  // 83 600 € de recettes à partir des revenus 2026 (77 700 € pour 2025),
-  // abattement de 50 %, au moins 305 €.
+  // 83 600 € de recettes pour les revenus 2026 à 2028 (seuil revu tous les
+  // trois ans), abattement de 50 %, au moins 305 €.
   microBic: { plafond: 83600, abattement: 0.50, abattementMin: 305 },
   // CGI art. 155, IV : au-delà de 23 000 € de recettes meublées par an pour le
   // foyer, charges comprises (BOFiP BOI-BIC-CHAMP-40-10), et si elles dépassent
@@ -21728,23 +21744,51 @@ const SF_FISCAL = {
   loueurPro: 23000,
   // Prélèvements sociaux — LFSS 2026, art. 12 (brochure IR 2026) : la CSG des
   // revenus du patrimoine passe à 10,6 % dès les revenus 2025, SAUF les
-  // revenus fonciers, restés à 9,2 %. D'où 17,2 % en nu et 18,6 % en meublé.
+  // revenus fonciers, restés à 9,2 % (code de la sécurité sociale, L136-8, I
+  // et IV). D'où 17,2 % en nu et 18,6 % en meublé. Le budget de la Sécurité
+  // sociale pour 2027 (texte n° 412) n'y touche pas.
   prelevements: { nu: 0.172, meuble: 0.186 },
-  // Barème de l'impôt sur le revenu (revenus 2025, brochure IR 2026) : le taux
-  // de chaque tranche et son plafond par part, pour reconnaître la sienne.
+  // Barème de l'impôt sur le revenu — CGI art. 197, loi de finances pour 2027,
+  // art. 2 : le taux de chaque tranche et son plafond par part, pour
+  // reconnaître la sienne. Il vaut pour les revenus de 2026, le dernier connu.
+  bareme: 2026,
   tranches: [
-    { taux: 0,  jusqua: 11600 }, { taux: 11, jusqua: 29579 }, { taux: 30, jusqua: 84577 },
-    { taux: 41, jusqua: 181917 }, { taux: 45, jusqua: null },
+    { taux: 0,  jusqua: 11855 }, { taux: 11, jusqua: 30230 }, { taux: 30, jusqua: 86438 },
+    { taux: 41, jusqua: 185919 }, { taux: 45, jusqua: null },
   ],
-  // HYPOTHÈSES, PAS DES RÈGLES : l'amortissement d'un meublé au réel (CGI art.
-  // 39 C : il ne peut ni créer ni creuser un déficit, l'excédent se reporte).
-  amortissement: { partTerrain: 0.15, dureeBati: 30, dureeMobilier: 7 },
+  /* L'AMORTISSEMENT D'UN MEUBLÉ AU RÉEL, loueur NON PROFESSIONNEL — CGI art.
+     39 C, réécrit par la loi de finances pour 2027 (art. 17) :
+     · I, 2 : 2,5 % par an de la valeur du logement, et 10 000 € par an pour
+       TOUT le foyer ;
+     · II, 2 : jamais plus que ce qui reste des loyers après les autres charges.
+       Il ne crée ni ne creuse un déficit ;
+     · II, 3, b : ce qui n'a pas pu se déduire est PERDU (avant 2027, il se
+       reportait sans limite).
+     HYPOTHÈSES, dites à l'écran :
+     · le terrain ne s'amortit pas ; il compte pour 20 % du prix et des frais.
+       La loi retient cette part pour « Relance logement » (art. 31, I, 1°, j),
+       et le Gouvernement pour ce plafond (amendement n° 1834 : 10 000 € pour un
+       bien de 500 000 €). Les travaux, eux, s'amortissent en entier (rapport de
+       la commission des finances n° 3291, tome II) ;
+     · l'amortissement comptable atteint le plafond : il va de 2,5 à 4,5 % par
+       an en pratique (même rapport).
+     ⚠️ LE MOBILIER N'EST PAS TRANCHÉ. Le texte limite « l'amortissement de ces
+     locaux » : à la lettre, le mobilier s'amortit en plus. L'étude d'impact et
+     l'exemple chiffré du rapport parlent, eux, d'un plafond global. Tant que
+     l'administration n'a rien écrit, on retient la lecture PRUDENTE : rien de
+     plus pour le mobilier. `mobilierEnPlus: true` prend l'autre. */
+  amortissement: { taux: 0.025, plafond: 10000, partTerrain: 0.20, mobilierEnPlus: false, dureeMobilier: 7 },
+  // « Relance logement » dans l'ancien (CGI art. 31, I, 1°, j) : location NUE de
+  // neuf ans, loyer et ressources du locataire plafonnés, immeuble collectif,
+  // travaux d'au moins 30 % du prix, achat jusqu'au 31/12/2028. Pas calculé :
+  // l'écran signale qu'il existe, au bien qui s'y prête, et à lui seulement.
+  relance: { partTravaux: 0.30, ans: 9, jusquAu: '2028-12-31', types: ['Studio', 'T1', 'T2', 'T3', 'T4+', 'Immeuble'] },
   sources: [
     { lab: 'notice 2044', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2044/2026/2044_5487.pdf' },
     { lab: 'brochure de l’impôt sur le revenu 2026', url: 'https://www.impots.gouv.fr/www2/fichiers/documentation/brochure/ir_2026/pdf_integral/Brochure-IR-2026.pdf' },
     { lab: 'BOFiP (micro-BIC)', url: 'https://bofip.impots.gouv.fr/bofip/14765-PGP.html/ACTU-2025-00127' },
     { lab: 'CGI art. 39 C', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000029355753' },
-    { lab: 'CGI art. 150 VB', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051202577' },
+    { lab: 'CGI art. 150 VB', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053544785' },
   ],
 };
 
@@ -21852,12 +21896,22 @@ function sfFiscalEntree(b, { credit = null, tmi = null, saisies = null } = {}) {
     mobilier: sfFiscalValeur(b, 'mobilier', f),
     chargesLoc: num('charges_locataire_etat'),
     copro: num('charge_copro'), assurance: num('assurance_logement'), taxeFonciere: num('taxe_fonciere'),
-    // En propre : la constitution d'une SCI ne fait pas partie du coût.
-    cout: mfMontantAcquisition({ ...b, creation_sci: 0 }),
+    // En propre : la constitution d'une SCI ne fait pas partie du coût. Les
+    // travaux y sont ; on les redit à part, ils s'amortissent sans terrain.
+    cout: mfMontantAcquisition({ ...b, creation_sci: 0 }), travaux: num('travaux'),
     mensualite: credit?.mensualite ?? 0,
     interets: credit ? credit.interets : null,
     assuranceEmprunteur: credit?.assurance ?? 0,
   };
+}
+
+/* Ce qu'un meublé au réel peut amortir dans l'année, avant de regarder ses
+   loyers : la règle et ses hypothèses sont dites dans SF_FISCAL.amortissement. */
+function sfFiscalAmortissement(e) {
+  const A = SF_FISCAL.amortissement;
+  const travaux = Math.min(Math.max(0, Number(e.travaux) || 0), e.cout);
+  const logement = (e.cout - travaux) * (1 - A.partTerrain) + travaux;
+  return Math.min(logement * A.taux, A.plafond) + (A.mobilierEnPlus ? e.mobilier / A.dureeMobilier : 0);
 }
 
 /* LE CALCUL — une année type pour les quatre régimes. Montants annuels.
@@ -21902,7 +21956,7 @@ function sfFiscalCalcul(e) {
       return r;
     }
 
-    let base = 0, impute = 0, reporte = 0;
+    let base = 0, impute = 0, reporte = 0, perdu = 0;
     if (def.cle === 'nu-micro') {
       base = recettesAn * (1 - F.microFoncier.abattement);
     } else if (def.cle === 'meuble-micro') {
@@ -21923,20 +21977,19 @@ function sfFiscalCalcul(e) {
       }
     } else {
       // Meublé au réel : tout ce qui est perçu, moins tout ce qui est payé ;
-      // l'amortissement ne peut ni créer ni creuser un déficit.
-      const A = F.amortissement;
+      // l'amortissement ne peut ni créer ni creuser un déficit. Le déficit des
+      // charges et des intérêts se reporte dix ans (CGI art. 156, I, 1° ter) ;
+      // l'amortissement qui n'a pas pu se déduire est perdu (art. 39 C, II, 3, b).
       const avantAmort = recettesAn - chargesProprioAn - creditAn;
-      const amort = e.cout * (1 - A.partTerrain) / A.dureeBati + e.mobilier / A.dureeMobilier;
-      if (avantAmort <= 0) reporte = -avantAmort + amort;
-      else {
-        const deduit = Math.min(amort, avantAmort);
-        base = avantAmort - deduit;
-        reporte = amort - deduit;
-      }
+      const amort = sfFiscalAmortissement(e);
+      const deduit = Math.min(amort, Math.max(0, avantAmort));
+      base = Math.max(0, avantAmort) - deduit;
+      reporte = Math.max(0, -avantAmort);
+      perdu = amort - deduit;
     }
 
     const taux = e.tmi / 100;
-    r.base = base; r.impute = impute; r.reporte = reporte;
+    r.base = base; r.impute = impute; r.reporte = reporte; r.perdu = perdu;
     // Un déficit imputé baisse l'impôt dû sur vos autres revenus : l'impôt
     // peut être négatif. Les prélèvements sociaux, eux, ne se remboursent pas.
     r.impotRevenu = (base - impute) * taux;
@@ -21990,18 +22043,53 @@ function sfFiscalSigne(v) {
 }
 
 function sfFiscalAideBloc() {
-  const F = SF_FISCAL, A = F.amortissement;
+  const P = SF_FISCAL.prelevements;
   return `Ce que rapporte la première année pleine de location d’un bien détenu en propre et loué à l’année, selon la façon de le louer et de le déclarer. `
-    + `En location nue, les frais d’achat ne se déduisent pas et les travaux ne sont pas comptés ; en meublé au réel, frais, travaux et mobilier s’amortissent `
-    + `(terrain ${sfPctNum(A.partTerrain * 100, 0)}, bâti sur ${A.dureeBati} ans, mobilier sur ${A.dureeMobilier} ans). Un déficit reporté sur les années suivantes n’est pas compté. `
-    + `Les seuils valent pour tout votre foyer : ${sfEur(F.microFoncier.plafond)} de loyers nus par an pour le micro-foncier, ${sfEur(F.deficitGlobal)} de déficit déduit de vos autres revenus ; `
-    + `au-delà de ${sfEur(F.loueurPro)} de recettes meublées par an, vous pouvez devenir loueur professionnel, avec d’autres règles. `
-    + `L’option pour le réel en location nue engage pour ${F.microFoncier.optionReelAns} ans ; à la revente d’un meublé déclaré au réel, les amortissements déduits augmentent la plus-value imposable.`;
+    + `Les prélèvements sociaux sont compris : ${sfPctNum(P.nu * 100, 1)} en location nue, ${sfPctNum(P.meuble * 100, 1)} en meublé.<br>`
+    + `Pas comptés : un déficit reporté, la part de la CSG qui se déduit l’année suivante et, pour un meublé, la cotisation foncière des entreprises (CFE) et les honoraires d’un comptable.`;
+}
+
+/* Le « ? » de chaque régime : sur quoi l'on est imposé, jusqu'où il est ouvert,
+   ce qu'il engage. En quelques phrases, là où la question se pose. */
+function sfFiscalAideRegime(cle) {
+  const F = SF_FISCAL, A = F.amortissement;
+  if (cle === 'nu-micro') return `Vous êtes imposé sur ${sfPctNum((1 - F.microFoncier.abattement) * 100, 0)} des loyers hors charges, sans rien déduire d’autre. `
+    + `Possible jusqu’à ${sfEur(F.microFoncier.plafond)} de loyers nus par an, tous vos biens réunis.`;
+  if (cle === 'nu-reel') return `Vous êtes imposé sur les loyers, moins les charges, la taxe foncière, l’assurance et les intérêts du crédit. `
+    + `Si vos charges dépassent vos loyers, jusqu’à ${sfEur(F.deficitGlobal)} par an se déduisent de vos autres revenus, sans compter les intérêts et à condition de louer encore trois ans. `
+    + `Les frais d’achat ne se déduisent pas, et les travaux ne sont pas comptés ici. Choisi à la place du micro-foncier, ce régime engage pour ${F.microFoncier.optionReelAns} ans.`;
+  if (cle === 'meuble-micro') return `Vous êtes imposé sur ${sfPctNum((1 - F.microBic.abattement) * 100, 0)} de ce que verse le locataire, charges comprises, sans rien déduire d’autre. `
+    + `Possible jusqu’à ${sfEur(F.microBic.plafond)} par an, tous vos meublés réunis.`;
+  return `Vous êtes imposé sur ce que verse le locataire, moins les charges, les intérêts du crédit et l’usure du logement, qu’on appelle l’amortissement. `
+    + `À partir de ${F.revenus}, il est limité à ${sfPctNum(A.taux * 100, 1)} par an de la valeur du logement et des travaux, sans le terrain (compté à ${sfPctNum(A.partTerrain * 100, 0)} du prix et des frais), `
+    + `et à ${sfEur(A.plafond)} par an pour tous vos meublés. Il ne crée pas de déficit, et ce qui dépasse est perdu.<br>`
+    + (A.mobilierEnPlus ? `Le mobilier s’amortit en plus, sur ${A.dureeMobilier} ans. `
+        : `Pour le mobilier, rien n’est ajouté : la loi ne dit pas clairement s’il s’amortit à part, et l’administration ne l’a pas encore précisé. `)
+    + `À la revente, les amortissements déduits augmentent la plus-value imposable.`;
+}
+
+/* CE QUE LE TABLEAU NE COMPTE PAS, et qui peut changer la réponse pour CE bien.
+   Une ligne visible, seulement quand le bien s'y prête : ailleurs, rien. */
+function sfFiscalNotes(b, e) {
+  const F = SF_FISCAL, jour = sfAujourdhuiIso(), notes = [];
+  const recettesMeuble = ((Number(e.loyerMeuble) || 0) + (Number(e.chargesLoc) || 0)) * 12;
+  if (e.loyerMeuble > 0 && recettesMeuble > F.loueurPro) notes.push(
+    `Meublé : au-delà de ${sfEur(F.loueurPro)} de recettes par an, vous devenez loueur professionnel si elles dépassent aussi les salaires, pensions et autres revenus d’activité de votre foyer. `
+    + `D’autres règles s’appliquent alors, que ce tableau ne compte pas.`);
+  const prix = Number(b.prix_affiche) || 0;
+  if (b.statut !== 'Acheté' && F.relance.types.includes(b.type) && prix > 0 && e.travaux >= prix * F.relance.partTravaux && jour <= F.relance.jusquAu) notes.push(
+    `Location nue : avec autant de travaux, ce bien peut ouvrir droit au dispositif « Relance logement », pas compté ici.`
+    + sfAide(`Il permet d’amortir un logement loué nu. Les conditions principales : un immeuble collectif, une rénovation lourde d’au moins ${sfPctNum(F.relance.partTravaux * 100, 0)} du prix, `
+        + `${F.relance.ans} ans de location en résidence principale, un loyer et des ressources du locataire plafonnés. À vérifier avec un comptable avant d’acheter.`, '« Relance logement »'));
+  if (F.deficitEnergie.classes.includes(b.dpe_classe) && e.travaux > 0 && jour <= F.deficitEnergie.jusquAu) notes.push(
+    `Location nue : des travaux d’énergie qui font passer ce logement de la classe ${esc(b.dpe_classe)} à D ou mieux avant la fin de ${F.deficitEnergie.jusquAu.slice(0, 4)} `
+    + `portent à ${sfEur(F.deficitEnergie.plafond)} par an le déficit déductible de vos autres revenus. Ils ne sont pas comptés ici.`);
+  return notes;
 }
 
 // Les sources, citées à l'écran : des liens vers les textes officiels.
 function sfFiscalSourcesHtml() {
-  return SF_FISCAL.sources.map(s => `<a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.lab)}</a>`).join(', ');
+  return [SF_FISCAL.loi, ...SF_FISCAL.sources].map(s => `<a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.lab)}</a>`).join(', ');
 }
 
 function sfFiscalAideTmi() {
@@ -22009,7 +22097,7 @@ function sfFiscalAideTmi() {
   const paliers = t.map((x, i) => x.jusqua
     ? `jusqu’à ${sfEur(x.jusqua)} par part, ${sfPctNum(x.taux, 0)}`
     : `au-delà de ${sfEur(t[i - 1].jusqua)}, ${sfPctNum(x.taux, 0)}`).join(' ; ');
-  return `La tranche la plus haute atteinte par votre revenu imposable divisé par votre nombre de parts : ${paliers} (barème des revenus 2025). Elle est gardée dans vos préférences.`;
+  return `La tranche la plus haute atteinte par votre revenu imposable divisé par votre nombre de parts : ${paliers} (barème des revenus ${SF_FISCAL.bareme}). Elle est gardée dans vos préférences.`;
 }
 
 // Un champ de montant, dessiné comme ceux de la fiche (unité lue, erreur sous le champ).
@@ -22044,7 +22132,7 @@ function sfFiscalCreditHtml(c) {
 }
 
 function sfFiscalLigneHtml(r, meilleur) {
-  const tete = `<div class="sfcf-c sfcf-c--l" role="rowheader"><span class="sfcf-reg">${esc(r.lab)}</span>`
+  const tete = `<div class="sfcf-c sfcf-c--l" role="rowheader"><span class="sf-tete"><span class="sfcf-reg">${esc(r.lab)}</span>${sfAide(sfFiscalAideRegime(r.cle), r.lab)}</span>`
     + (r.cle === meilleur ? `<span class="sf-pill sfcf-best">${sfAccIcon('ok', 12)} Le plus favorable</span>` : '') + '</div>';
   if (r.statut !== 'ok') {
     const texte = r.statut === 'non-applicable' ? 'Non applicable' : 'Non disponible';
@@ -22088,7 +22176,7 @@ function sfFiscalContenuHtml(b, ctx = {}) {
       </div>
     </div>
     <div id="sfcf-resultats">${sfFiscalResultatsHtml(b, ctx)}</div>
-    <p class="sfcf-pied"><em class="sf-source">Règles fiscales des revenus ${SF_FISCAL.revenus} : ${sfFiscalSourcesHtml()}. Estimation à valider avec un comptable.</em></p>`;
+    <p class="sfcf-pied"><em class="sf-source">Règles fiscales des revenus ${SF_FISCAL.revenus} : ${sfFiscalSourcesHtml()}. ${SF_FISCAL.loi.publiee ? '' : 'Le budget est adopté, pas encore publié : il peut encore changer. '}Estimation à valider avec un comptable.</em></p>`;
 }
 
 /* Ce qui se recalcule à chaque saisie : le crédit et le tableau. Les champs et
@@ -22098,7 +22186,9 @@ function sfFiscalResultatsHtml(b, ctx = {}) {
   const tmi = sfFiscalTmi();
   const saisies = sfFiscalSaisies(b);
   const credit = sfFiscalCredit(b, ctx.sims, ctx.taux);
-  const calcul = sfFiscalCalcul(sfFiscalEntree(b, { credit, tmi, saisies }));
+  const entree = sfFiscalEntree(b, { credit, tmi, saisies });
+  const calcul = sfFiscalCalcul(entree);
+  const notes = sfFiscalNotes(b, entree);
   return `<p class="sfcf-credit">${sfFiscalCreditHtml(credit)}</p>
     <div class="sfcf-table" role="table" aria-label="Le bien après impôt, selon le régime">
       <div class="sfcf-row sfcf-row--tete" role="row">
@@ -22108,7 +22198,8 @@ function sfFiscalResultatsHtml(b, ctx = {}) {
         <span class="sfcf-c" role="columnheader">Rendement après impôt</span>
       </div>
       ${calcul.regimes.map(r => sfFiscalLigneHtml(r, calcul.meilleur)).join('')}
-    </div>`;
+    </div>${notes.length ? `
+    <ul class="sfcf-notes">${notes.map(n => `<li>${n}</li>`).join('')}</ul>` : ''}`;
 }
 
 // Le bloc entier, posé dans l'onglet Finances par renderBienDetail.

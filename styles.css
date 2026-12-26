@@ -4210,6 +4210,9 @@ table.sfb-t{ font-size:clamp(14px, 0.95vw, 16px); }
 .sfcf-v small, .sfcf-c--vide small{ display:block; font-family:var(--sf-font-ui); font-size:var(--sf-font-caption);
   color:var(--sf-text-2); white-space:normal; word-spacing:normal; }
 .sfcf-c--vide{ grid-column:2 / -1; display:flex; flex-direction:column; align-items:flex-end; gap:var(--sf-space-2); }
+/* Ce que le tableau ne compte pas, pour ce bien-là : du texte calme, sous le tableau. */
+.sfcf-notes{ list-style:none; margin:var(--sf-space-6) 0 0; padding:0; display:flex; flex-direction:column; gap:var(--sf-space-4);
+  font-size:var(--sf-font-body-sm); color:var(--sf-text-2); line-height:var(--sf-lh-normal); }
 .sfcf-pied{ margin:var(--sf-space-6) 0 0; }
 .sfcf-pied a{ color:inherit; }
 @media (max-width:700px){

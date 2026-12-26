@@ -1,10 +1,11 @@
-/* LE COMPARATEUR FISCAL (v=108) — un même bien, loué nu ou meublé, déclaré au
-   micro ou au réel, détenu en propre (THO-6, demande de Thomas du 17/11/2026).
+/* LE COMPARATEUR FISCAL (v=108, règles de 2027 depuis la v=128) — un même bien,
+   loué nu ou meublé, déclaré au micro ou au réel, détenu en propre (THO-6,
+   demande de Thomas du 17/11/2026 ; THO-192, 26/12/2026).
 
    Ce qui est gardé ici :
-   · les RÈGLES, relevées le 17/11/2026 sur les sources officielles (notice
-     2044, brochure IR 2026, BOFiP, Légifrance) : elles vivent dans SF_FISCAL
-     et seulement là ;
+   · les RÈGLES, relevées sur les sources officielles (notice 2044, brochure IR
+     2026, BOFiP, code des impôts, budgets pour 2027) : elles vivent dans
+     SF_FISCAL et seulement là ;
    · des CAS DE RÉFÉRENCE chiffrés à la main, régime par régime — dont le
      déficit foncier (imputé sur le revenu global, plafonné, ou reporté quand
      il vient des intérêts) et l'amortissement d'un meublé, qui ne crée jamais
@@ -59,38 +60,55 @@ function dbEnregistreur(ctx, repondre = () => ({ data: [] })) {
 const ecritures = appels => appels.filter(a => a.ops.some(o => ['insert', 'update', 'delete'].includes(o[0])));
 const proche = (a, b, msg, eps = 0.01) => assert.ok(Math.abs(a - b) <= eps, `${msg} : ${a} au lieu de ${b}`);
 const regime = (calcul, cle) => calcul.regimes.find(r => r.cle === cle);
+// Un texte de l'écran, ses espaces insécables remplacées par des ordinaires (typographie.test.js les garde).
+const plat = t => t.replace(/[\u202f\u00a0]/g, ' ');
 
 // Le cas de référence : 700 € en nu, 800 € en meublé, 30 % de tranche.
 const ENTREE = {
   tmi: 30, loyerNu: 700, loyerMeuble: 800, mobilier: 5000, chargesLoc: 50, copro: 100, assurance: 15,
-  taxeFonciere: 70, cout: 180000, mensualite: 900, interets: 5000, assuranceEmprunteur: 300,
+  taxeFonciere: 70, cout: 180000, travaux: 20000, mensualite: 900, interets: 5000, assuranceEmprunteur: 300,
 };
 
 // ─── Les règles ─────────────────────────────────────────────────────────────
 
-test('les règles sont celles des textes officiels lus le 17/11/2026, et vivent à un seul endroit', () => {
+test('les règles sont celles des textes officiels relus le 26/12/2026, et vivent à un seul endroit', () => {
   const F = lire(app(), 'SF_FISCAL');
+  assert.equal(F.revenus, 2027, 'un bien acheté aujourd’hui ne se loue pas avant 2027');
   assert.deepEqual({ ...F.microFoncier }, { plafond: 15000, abattement: 0.30, optionReelAns: 3 }, 'micro-foncier : CGI art. 32, notice 2044');
   assert.deepEqual({ ...F.microBic }, { plafond: 83600, abattement: 0.50, abattementMin: 305 },
-    'micro-BIC d’un meublé de longue durée, revenus 2026 : BOFiP ACTU-2025-00127');
+    'micro-BIC d’un meublé de longue durée, revenus 2026 à 2028 : CGI art. 50-0, BOFiP ACTU-2025-00127');
   assert.equal(F.loueurPro, 23000, 'loueur en meublé professionnel : CGI art. 155, IV');
   assert.equal(F.deficitGlobal, 10700, 'déficit foncier imputable sur le revenu global : CGI art. 156, I-3°');
   assert.equal(F.fraisGestionForfait, 20, 'frais de gestion forfaitaires : notice 2044, ligne 222');
   assert.deepEqual({ ...F.prelevements }, { nu: 0.172, meuble: 0.186 },
     'prélèvements sociaux : 17,2 % sur les revenus fonciers, 18,6 % sur un meublé (LFSS 2026)');
   assert.deepEqual(Array.from(F.tranches, t => t.taux), [0, 11, 30, 41, 45]);
-  assert.deepEqual(Array.from(F.tranches, t => t.jusqua), [11600, 29579, 84577, 181917, null], 'barème des revenus 2025');
+  assert.deepEqual(Array.from(F.tranches, t => t.jusqua), [11855, 30230, 86438, 185919, null],
+    'barème des revenus 2026 : loi de finances pour 2027, art. 2');
+  assert.equal(F.bareme, 2026);
+  assert.deepEqual({ ...F.amortissement }, { taux: 0.025, plafond: 10000, partTerrain: 0.20, mobilierEnPlus: false, dureeMobilier: 7 },
+    'meublé au réel, loueur non professionnel : CGI art. 39 C, loi de finances pour 2027, art. 17');
+  assert.deepEqual(JSON.parse(JSON.stringify(F.deficitEnergie)), { plafond: 21400, classes: ['E', 'F', 'G'], jusquAu: '2027-12-31' },
+    'déficit foncier rehaussé pour des travaux d’énergie : CGI art. 156, I-3°');
+  assert.equal(F.relance.partTravaux, 0.30, '« Relance logement » dans l’ancien : CGI art. 31, I, 1°, j');
+  assert.equal(F.relance.ans, 9);
+  assert.equal(F.relance.jusquAu, '2028-12-31');
   for (const s of F.sources) {
     const hote = new URL(s.url).hostname;
     assert.ok(['www.impots.gouv.fr', 'bofip.impots.gouv.fr', 'www.legifrance.gouv.fr'].includes(hote),
       `source non officielle : ${hote}`);
   }
+  // La loi de finances : le texte adopté tant qu'elle n'est pas publiée ;
+  // publiée, elle se cite chez Légifrance, avec sa date.
+  assert.equal(new URL(F.loi.url).hostname, F.loi.publiee ? 'www.legifrance.gouv.fr' : 'www.assemblee-nationale.fr');
+  if (F.loi.publiee) assert.match(F.loi.publiee, /^\d{4}-\d{2}-\d{2}$/);
   // Une règle écrite deux fois finit par diverger : les fonctions du
   // comparateur lisent SF_FISCAL, elles ne recopient aucun seuil ni aucun taux.
   const bloc = MASQUE.slice(MASQUE.indexOf('const SF_FISCAL = {'), MASQUE.indexOf('const SF_FISCAL_REGIMES'));
   const fonctions = [...MASQUE.matchAll(/^(?:async )?function sfFiscal[A-Za-z]*\s*\([\s\S]*?^\}/gm)].map(m => m[0]);
   assert.ok(fonctions.length >= 10, `témoin : ${fonctions.length} fonctions du comparateur lues`);
-  for (const nombre of ['15000', '83600', '23000', '10700', '0.172', '0.186', '0.30', '0.50', '305']) {
+  for (const nombre of ['15000', '83600', '23000', '10700', '0.172', '0.186', '0.30', '0.50', '305',
+    '0.025', '10000', '0.20', '21400', '2027-12-31', '2028-12-31', '11855', '185919']) {
     assert.ok(bloc.includes(nombre), `témoin : ${nombre} est bien dans SF_FISCAL`);
     const intrus = fonctions.filter(f => f.includes(nombre)).map(f => f.match(/function (\w+)/)[1]);
     assert.deepEqual(intrus, [], `${nombre} recopié hors de SF_FISCAL, dans ${intrus.join(', ')}`);
@@ -170,12 +188,14 @@ test('cas de référence chiffré à la main : les quatre régimes et le plus fa
   proche(mm.cfApresAn, -5298.6, 'cashflow après impôt du micro-BIC');
   proche(mm.rendement, 2.97373, 'le mobilier entre dans le coût du meublé', 0.0001);
   // Meublé, réel : 10 200 € perçus − 2 220 € de charges − 5 300 € de crédit =
-  // 2 680 € avant amortissement ; l'amortissement (5 814 €) l'efface sans
-  // créer de déficit, et son reste se reporte.
+  // 2 680 € avant amortissement. L'amortissement, 2,5 % de 148 000 € (80 % de
+  // 160 000 € et 20 000 € de travaux), soit 3 700 €, l'efface sans créer de
+  // déficit, et ses 1 020 € de trop sont perdus : rien ne se reporte.
   const mr = regime(c, 'meuble-reel');
   assert.equal(mr.base, 0);
   assert.equal(mr.impot, 0);
-  proche(mr.reporte, 3134.29, 'amortissement reporté');
+  assert.equal(mr.reporte, 0, 'l’amortissement de trop ne se reporte plus (CGI art. 39 C, II, 3, b)');
+  proche(mr.perdu, 1020, 'amortissement perdu');
   proche(mr.cfApresAn, -2820, 'cashflow après impôt du meublé au réel');
   assert.equal(c.meilleur, 'meuble-reel');
   for (const r of c.regimes) assert.equal(r.statut, 'ok', `${r.cle} : ${r.statut}`);
@@ -189,7 +209,8 @@ test('en meublé, tout ce qui est perçu se déclare, charges comprises ; en nu,
   const c = ctx.sfFiscalCalcul({ ...ENTREE, chargesLoc: 150 });
   proche(regime(c, 'nu-micro').base, 5880, 'micro-foncier : loyers hors charges');
   proche(regime(c, 'meuble-micro').base, 5700, 'micro-BIC : 11 400 € de recettes, abattement de 50 %');
-  proche(regime(c, 'meuble-reel').reporte, 5814.2857 - 3880, 'meublé au réel : toutes les charges payées se déduisent', 0.001);
+  proche(regime(c, 'meuble-reel').base, 3880 - 3700, 'meublé au réel : toutes les charges payées se déduisent');
+  proche(regime(c, 'meuble-reel').impot, 180 * 0.486, 'et ce qui reste s’impose, prélèvements sociaux compris');
   proche(regime(c, 'nu-reel').base, 8400 - 5300 - (180 + 840) - 20, 'réel foncier : la copropriété remboursée ne se déduit pas');
 });
 
@@ -209,6 +230,82 @@ test('location nue au réel : le déficit des charges s’impute (plafonné), ce
   assert.equal(c.impute, 10700, 'plafond de 10 700 €');
   proche(c.reporte, 1320, 'au-delà du plafond, reporté');
   proche(c.impotRevenu, -3210, 'baisse d’impôt plafonnée');
+});
+
+/* LE MEUBLÉ AU RÉEL EN 2027 (THO-192) — chiffré à la main, puis recoupé avec les
+   deux exemples que donnent les textes eux-mêmes. */
+test('meublé au réel en 2027 : 2,5 % hors terrain, 10 000 € au plus, et le reste est perdu', () => {
+  const ctx = app();
+  const amort = (cout, travaux, mobilier = 5000) => ctx.sfFiscalAmortissement({ cout, travaux, mobilier });
+  proche(amort(200000, 0), 4000, '2,5 % de 80 % de 200 000 €');
+  proche(amort(200000, 50000), 4250, 'les travaux s’amortissent en entier : 2,5 % de (80 % de 150 000 € + 50 000 €)');
+  // Le Gouvernement (amendement n° 1834) : un plafond de 10 000 € « permet
+  // d'exclure les biens […] dont la valeur atteint jusqu'à 500 000 € ».
+  proche(amort(500000, 0), 10000, 'le plafond se touche exactement à 500 000 €');
+  assert.ok(amort(499000, 0) < 10000, 'témoin : en dessous, le plafond ne joue pas');
+  assert.equal(amort(600000, 60000), 10000, 'au-delà, 10 000 € par an et pas un de plus');
+  assert.equal(amort(100000, 900000), 2500, 'des travaux saisis au-delà du coût ne créent pas de valeur');
+
+  // Le rapport de la commission des finances (n° 3291, tome II) : 200 000 €, 6 000 € de
+  // frais, 11 040 € de loyers, 6 000 € de charges, tranche à 30 %. Il amortit 4 150 €
+  // (les frais en entier) et trouve 433 € d'impôt ; ici le terrain pèse aussi sur les
+  // frais : 4 120 €, donc 30 € de base et 14,58 € d'impôt de plus. Jamais moins.
+  const rapport = regime(ctx.sfFiscalCalcul({ tmi: 30, loyerNu: 800, loyerMeuble: 920, mobilier: 5000, chargesLoc: 0, copro: 500,
+    assurance: 0, taxeFonciere: 0, cout: 206000, travaux: 0, mensualite: 0, interets: 0, assuranceEmprunteur: 0 }), 'meuble-reel');
+  proche(rapport.base, 920, 'base imposable : 890 € dans le rapport, plus 30 €');
+  proche(rapport.impot, 447.12, 'impôt : 433 € dans le rapport, plus 14,58 €');
+  assert.equal(rapport.perdu, 0, 'rien de perdu tant que les loyers suffisent');
+
+  // Un immeuble au-dessus du plafond : 57 600 € perçus − 7 440 € − 18 000 € = 32 160 €.
+  const immeuble = { tmi: 30, loyerNu: 4000, loyerMeuble: 4500, mobilier: 30000, chargesLoc: 300, copro: 0, assurance: 200,
+    taxeFonciere: 420, cout: 708000, travaux: 60000, mensualite: 0, interets: 18000, assuranceEmprunteur: 0 };
+  const im = regime(ctx.sfFiscalCalcul(immeuble), 'meuble-reel');
+  proche(im.base, 22160, 'immeuble : 32 160 € − 10 000 €');
+  proche(im.impot, 10769.76, 'immeuble : 48,6 % de la base');
+
+  // Les charges et les intérêts dépassent les loyers : ce déficit-là se reporte dix
+  // ans, l'amortissement n'y entre pas, il est perdu.
+  const deficit = regime(ctx.sfFiscalCalcul({ ...ENTREE, interets: 9000 }), 'meuble-reel');
+  assert.equal(deficit.base, 0);
+  proche(deficit.reporte, 1320, 'déficit des charges et des intérêts : 11 520 € − 10 200 €');
+  proche(deficit.perdu, 3700, 'l’amortissement ne creuse pas le déficit');
+});
+
+test('le mobilier d’un meublé : la lecture prudente, tant que l’administration n’a rien écrit', () => {
+  const ctx = app();
+  const impot = mobilier => regime(ctx.sfFiscalCalcul({ ...ENTREE, chargesLoc: 150, mobilier }), 'meuble-reel').impot;
+  proche(impot(7000), impot(0), 'le mobilier baisse l’impôt sans que la loi le dise clairement');
+  assert.match(ctx.sfFiscalAideRegime('meuble-reel'), /Pour le mobilier, rien n’est ajouté/, 'le choix n’est pas dit à l’écran');
+  // L'autre lecture, en un seul mot à changer : le mobilier en plus, sur 7 ans.
+  lire(ctx, 'SF_FISCAL').amortissement.mobilierEnPlus = true;
+  proche(ctx.sfFiscalAmortissement({ cout: 500000, travaux: 0, mobilier: 7000 }), 11000, '10 000 € de logement et 1 000 € de mobilier');
+  assert.match(ctx.sfFiscalAideRegime('meuble-reel'), /Le mobilier s’amortit en plus, sur 7 ans/);
+});
+
+test('ce que le tableau ne compte pas se dit, et seulement au bien concerné', () => {
+  const ctx = app();
+  const notes = (b = {}, e = {}) => ctx.sfFiscalNotes({ ...BIEN, type: 'T2', ...b }, { ...ENTREE, travaux: b.travaux ?? BIEN.travaux, ...e }).map(plat).join('|');
+  assert.equal(notes(), '', 'un bien ordinaire n’affiche rien de plus');
+  // Loueur professionnel : plus de 23 000 € de recettes, charges comprises.
+  assert.equal(notes({}, { loyerMeuble: 1860, chargesLoc: 50 }), '', '22 920 € : sous le seuil');
+  assert.match(notes({}, { loyerMeuble: 1880, chargesLoc: 50 }), /au-delà de 23 000 € de recettes par an, vous devenez loueur professionnel si elles dépassent aussi/);
+  assert.equal(notes({}, { loyerMeuble: null, chargesLoc: 3000 }), '', 'sans loyer meublé, rien à dire du meublé');
+  // « Relance logement » : 30 % de travaux, dans un immeuble collectif, avant d'acheter.
+  assert.equal(notes({ travaux: 47999 }), '', 'à peine sous 30 % du prix');
+  assert.match(notes({ travaux: 48000 }), /dispositif « Relance logement », pas compté ici/);
+  assert.match(notes({ travaux: 48000 }), /au moins 30 % du prix, 9 ans de location en résidence principale/);
+  assert.match(notes({ travaux: 48000, type: 'Immeuble' }), /Relance logement/);
+  for (const type of ['Maison', 'Parking', 'Autre', null]) assert.equal(notes({ travaux: 48000, type }), '', `${type} : pas un immeuble collectif`);
+  assert.equal(notes({ travaux: 48000, statut: 'Acheté' }), '', 'le bien est acheté : la question ne se pose plus');
+  // Travaux d'énergie : 21 400 € au lieu de 10 700 €, jusqu'à la fin de 2027.
+  assert.match(notes({ dpe_classe: 'F' }), /de la classe F à D ou mieux avant la fin de 2027 portent à 21 400 € par an/);
+  assert.equal(notes({ dpe_classe: 'D' }), '', 'déjà D');
+  assert.equal(notes({ dpe_classe: 'F', travaux: 0 }), '', 'sans travaux, rien à annoncer');
+  // Ces deux règles ont une date de fin : après elle, elles ne se proposent plus.
+  const tard = charger({ maintenant: new Date(2028, 0, 1, 12) });
+  assert.equal(tard.sfFiscalNotes({ ...BIEN, type: 'T2', dpe_classe: 'F' }, { ...ENTREE, travaux: 3800 }).length, 0, 'le 1er janvier 2028, 21 400 € n’existe plus');
+  const apres = charger({ maintenant: new Date(2029, 0, 1, 12) });
+  assert.equal(apres.sfFiscalNotes({ ...BIEN, type: 'T2', travaux: 48000 }, { ...ENTREE, travaux: 48000 }).length, 0, '« Relance logement » s’arrête fin 2028');
 });
 
 test('les seuils des micro-régimes, et l’abattement minimal du micro-BIC', () => {
@@ -254,6 +351,7 @@ test('ce que la fiche dit au comparateur', () => {
   assert.equal(e.loyerNu, 700, 'le loyer nu reprend le loyer estimé de la fiche');
   assert.equal(e.loyerMeuble, null);
   assert.equal(e.cout, 180000, 'en propre, la constitution d’une SCI ne compte pas dans le coût');
+  assert.equal(e.travaux, 3800, 'les travaux, redits à part : ils s’amortissent sans terrain');
   assert.equal(e.interets, 4800);
   const e2 = ctx.sfFiscalEntree(BIEN, { credit, tmi: 25, saisies: { loyer_nu: 680, loyer_meuble: 820, mobilier: 0 } });
   assert.equal(e2.loyerNu, 680, 'une saisie l’emporte sur la proposition');
@@ -304,8 +402,15 @@ test('la fiche rend le bloc « Après impôt » dans l’onglet Finances', async
   assert.equal((finances.match(/Le plus favorable/g) || []).length, 1, 'un seul régime est le plus favorable');
   assert.equal((finances.match(/class="sf-choix__o"/g) || []).length, 5, 'les cinq tranches');
   assert.match(finances, /data-v="30" aria-pressed="true"/, 'votre tranche est cochée');
-  assert.match(finances, /<em class="sf-source">Règles fiscales des revenus 2026 : <a href="https:\/\/www\.impots\.gouv\.fr\//, 'les sources citées à l’écran');
+  assert.match(finances, /<em class="sf-source">Règles fiscales des revenus 2027 : <a href="https:\/\/www\.(assemblee-nationale|legifrance\.gouv)\.fr\//, 'la loi, citée la première');
+  assert.match(finances, /<a href="https:\/\/www\.impots\.gouv\.fr\//, 'les autres sources, citées à l’écran');
   assert.match(finances, /Estimation à valider avec un comptable/);
+  // Chaque régime a son « ? », et aucun ne dit plus ce que la loi ne dit plus.
+  for (const mots of ['70 % des loyers hors charges', 'jusqu’à 10 700 € par an se déduisent de vos autres revenus', '50 % de ce que verse le locataire',
+    'limité à 2,5 % par an de la valeur du logement et des travaux, sans le terrain (compté à 20 % du prix et des frais), et à 10 000 € par an pour tous vos meublés', 'ce qui dépasse est perdu']) {
+    assert.ok(plat(finances).includes(mots), `l’aide ne dit pas : ${mots}`);
+  }
+  assert.doesNotMatch(finances, /bâti sur|excédent/, 'une règle d’avant 2027 est encore à l’écran');
   assert.match(finances, /simulation retenue « &lt;img src=x onerror=alert\(1\)&gt; »/, 'le nom d’une simulation est échappé');
   assert.doesNotMatch(finances, /<img src=x/);
   assert.match(finances, /value="5 000"/, 'le mobilier gardé s’affiche comme il se saisit');
@@ -323,6 +428,17 @@ test('un bien détenu via une SCI : un état vide complet, pas un calcul faux', 
   }
   assert.doesNotMatch(html, /sfcf-row/, 'le calcul d’un bien détenu en propre s’affiche pour une SCI');
   assert.match(ctx.sfFiscalContenuHtml({ ...BIEN, mode_detention: 'propre' }, { sims: [] }), /sfcf-row/, 'témoin');
+});
+
+test('tant que la loi n’est pas publiée, l’écran le dit ; publiée, il se tait', () => {
+  const ctx = app();
+  const pied = () => ctx.sfFiscalContenuHtml({ ...BIEN, mode_detention: 'propre' }, { sims: [] }).match(/<p class="sfcf-pied">[\s\S]*$/)[0];
+  const F = lire(ctx, 'SF_FISCAL');
+  F.loi.publiee = null;
+  assert.match(pied(), /Le budget est adopté, pas encore publié : il peut encore changer\./);
+  F.loi.publiee = '2026-12-31';
+  assert.doesNotMatch(pied(), /pas encore publié/);
+  assert.match(pied(), /Estimation à valider avec un comptable/, 'témoin');
 });
 
 // ─── Ce qui part en base ────────────────────────────────────────────────────
@@ -516,6 +632,6 @@ test('la fiche passe par le comparateur, et le comparateur par un seul calcul', 
   };
   assert.match(corps('renderBienDetail'), /\$\{sfFiscalBlocHtml\(b, \{ sims, taux: null \}\)\}/);
   assert.match(corps('renderBienDetail'), /sfFiscalPreparer\(b, sims\);\n\}/, 'le taux proposé n’est jamais lu pour le comparateur');
-  assert.match(corps('sfFiscalResultatsHtml'), /sfFiscalCalcul\(sfFiscalEntree\(b, \{ credit, tmi, saisies \}\)\)/);
+  assert.match(corps('sfFiscalResultatsHtml'), /const entree = sfFiscalEntree\(b, \{ credit, tmi, saisies \}\);\s*const calcul = sfFiscalCalcul\(entree\);/);
   assert.equal((MASQUE.match(/sfFiscalCalcul\(/g) || []).length, 2, 'un second calcul du comparateur');
 });
