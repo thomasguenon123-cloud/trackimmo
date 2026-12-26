@@ -414,6 +414,10 @@ transcription.
   plafonnés vivent dans `SF_PLAFOND` (neuf décrets, jusqu'au 24/11/2028 ; une commune peut en sortir avant).
   L'édition suivante paraît en décembre : la méthode, ses preuves et la marche à suivre sont dans
   `loyers/LISEZMOI.md`. Garde : `loyer-marche.test.js`, et à l'écran `banc/loyer.mjs`.
+- **« Hors crédit »** (THO-195, choix de Thomas, 26/12) : un cashflow sans mensualité garde son chiffre et dit
+  « hors crédit » à côté, partout (fiche, formulaire, Mes biens, accueil, Suivi financier, SCI, Marché, dossier
+  banque) ; un total dit « dont 2 biens hors crédit ». Vrai aussi pour un achat au comptant : rien de plus à saisir.
+  ⚠️ Un RÉEL qui retranche des intérêts saisis en charge ne l'est pas. Garde : `hors-credit.test.js`, un test par écran.
 - **Portails immobiliers** (v=116, THO-173, demande du 24/12) : `SF_PORTAILS`, une
   carte par plateforme avec son LOGO, servi par le site (`logos/`, provenance dans
   son LISEZMOI) — jamais une image demandée à un tiers. Le favori est une carte de la
@@ -678,6 +682,7 @@ findings hauts de l'audit du 05/08 et des deux générateurs de loyers.
 | Règle | Source unique |
 |---|---|
 | Affichage d'un cashflow (réel / attente / estimé) | `cfDisplayData()` — jamais `computeCF()` seul pour agréger |
+| Ce cashflow est-il hors crédit ? · pour un total · le prévisionnel rappelé sous un réel | `sfHorsCredit()`, lu dans `cfDisplayData().horsCredit` et `.hors_credit` du réel · `sfMentionCredit()` · `sfRappelPrevisionnel()` |
 | Charges d'un bien sur un mois (cashflow réel) · cette charge est-elle déjà dans la mensualité ? · libellé « Charges payées » | `mfChargesDuMois()` / `mfChargesMois()` · `mfChargeDansMensualite()` · `mfLibelleChargesPayees()` |
 | État d'un loyer, retard, impayé | `sfLoyerEtat()` |
 | Jour d'échéance d'un loyer pour un mois donné (un « 30 » tombe le 28 en février) | `sfJourEcheance()` — jamais un plafond fixe à 28 |
