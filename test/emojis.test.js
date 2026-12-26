@@ -214,11 +214,11 @@ test('les caractères tolérés le sont pour une raison écrite', () => {
 
 test('les tables qui associent une clé métier à un dessin portent des CLÉS', () => {
   /* ⚠️ Trois tables associaient une clé métier à un EMOJI : roleIcons de
-     l'annuaire, typeIcons des échéances, et LOC_DOC_TYPES. Remplacer
+     l'annuaire, celle des échéances (SF_ECHEANCE_TYPES), et LOC_DOC_TYPES. Remplacer
      l'affichage sans les toucher aurait laissé la table derrière — c'est
      exactement là que ce genre de lot reste à moitié fait. */
   const propre = sansCommentaires(SRC);
-  for (const nom of ['roleIcons', 'typeIcons']) {
+  for (const nom of ['roleIcons', 'SF_ECHEANCE_TYPES']) {
     const m = propre.match(new RegExp('const ' + nom + '\\s*=\\s*\\{[\\s\\S]*?\\};'));
     assert.ok(m, `table ${nom} introuvable`);
     assert.ok(!PICTO.test(m[0]),
