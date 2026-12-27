@@ -1,7 +1,7 @@
 # Suivi financier
 
 > À lire avant de toucher à : un cashflow, un loyer dû ou reçu, un retard, une charge, un total.
-> Dans le code : `mf*`, `MF_*`, `cf*`, `computeCF*`, `sfLoyer*`, `sfCharge*`, `sfPossede*`, `sfMensualiteMois*`, `sfPoserCharges*`, `sfHorsCredit*`, `sfMentionCredit*`, `sfProrata*`, `autoGenerate*`.
+> Dans le code : `mf*`, `MF_*`, `cf*`, `computeCF*`, `sfLoyer*`, `sfCharge*`, `sfPossede*`, `sfMensualiteMois*`, `sfPoserCharges*`, `sfHorsCredit*`, `sfMentionCredit*`, `sfProrata*`, `autoGenerate*`, `sfInscrire*`, `sfPointer*`, `sfPastille*`.
 > Voir aussi : `loyers.md`, `impots.md`. Règles communes : `CLAUDE.md`. ⚠️ Ce fichier est public.
 
 ## Règles
@@ -16,9 +16,23 @@
   Un mois manquant se compte **charges comprises** dès que rien n'en est rentré ; un mois payé dont les charges n'étaient pas
   suivies ne réclame toujours rien. **Le 1er janvier n'efface rien** : accueil et Locataires lisent `sfLoyersDus()`, toutes
   années, dans la limite des trois ans où un loyer se réclame (loi de 1989, art. 7-1) ; le bouton ouvre l'année du plus ancien.
-  Un acompte versé avant l'échéance est « à venir », pas échu. ⚠️ Rien ne crée les lignes d'une année nouvelle : un mois sans
-  ligne se compte dès que ce bail a été suivi (`sfLoyerSuivi()`). Garde : `loyers-dus.test.js`, et `banc/loyers-dus.mjs`.
-- **« Turnover »** est maintenu par Thomas malgré l'objection de vocabulaire.
+  Un acompte versé avant l'échéance est « à venir », pas échu. Garde : `loyers-dus.test.js`, et `banc/loyers-dus.mjs`.
+- **L'année s'inscrit toute seule** (v=144, THO-199) : au démarrage, au Suivi financier et sur la page Locataires, les loyers qui
+  manquent aux baux en cours se créent « En attente », sans geste ni question ; le bouton « Générer » n'existe plus. **Un seul
+  prédicat décide de créer ET de réclamer**, `sfLoyerSuivi()` : le mois en cours ; sinon ce bail (même locataire, même bien) a une
+  ligne plus ancienne, et ce mois est de l'année en cours ou rien n'est plus récent. Un mois isolé d'une année passée n'en appelle
+  donc aucun autre. Rien pour un bail jamais suivi, ni pour un locataire venu d'un autre logement. ⚠️ Rien tant que les loyers
+  n'ont pas été LUS (`sfLoyersLus`) : une lecture en échec rend une liste vide, et tout paraîtrait manquer.
+- **Pointer est un geste, l'annuler rend ce qui était là** (v=144). `sfPointerLoyer()` est le seul, à l'accueil comme dans la grille.
+  L'état d'avant se garde le temps de la session ; quand il n'est plus connu, ou que la ligne a changé, Stonefolio dit la somme et la
+  date qui vont s'effacer, et demande. Repointer ne reprend l'ancienne date que le même jour. Une ligne qu'un autre appareil vient
+  d'inscrire se montre, elle ne s'écrase pas.
+- **La pastille d'un bien parle comme l'accueil** (v=144) : « Loyer non pointé » (neutre), « Loyer payé en partie », « 2 loyers en
+  retard » (rouge), « Loyer impayé » (sans rouge), « 3 loyers manquants » s'ils diffèrent. Un seul rendu, pour la carte, la grille et la fiche.
+- **Qui doit quoi** (v=144) : un « Candidat » n'a pas de bail, donc pas de dette, et ne masque pas l'occupant ; « Sorti » demande sa date
+  de sortie. L'échéancier des Locataires lit les loyers attendus de l'accueil : il passe le 31 décembre. Garde de ces quatre règles :
+  `gestes-loyers.test.js`, et à l'écran `banc/gestes-loyers.mjs`.
+- **« Turnover »** est maintenu par Thomas malgré l'objection de vocabulaire. Il compte les BAUX, pas les lignes de loyer (v=144).
 - **« Hors crédit »** (v=130, THO-195, choix de Thomas, 26/12) : un cashflow sans mensualité garde son chiffre et dit
   « hors crédit » à côté, partout (fiche, formulaire, Mes biens, accueil, Suivi financier, SCI, Marché, dossier
   banque) ; un total dit « dont 2 biens hors crédit ». Vrai aussi pour un achat au comptant : rien de plus à saisir.
@@ -66,13 +80,15 @@
 | Paiements d'une charge à ce jour · regroupés par charge · « 126 € par mois depuis… » · annuelles à confirmer | `sfChargePaiements()` · `sfChargesParLigne()` · `sfChargeRythme()` · `sfChargesARenouveler()` |
 | Ce que la fiche du bien sait d'une charge, à une fréquence donnée | `sfChargeDeLaFiche()` (`MF_CHARGE_FICHE`) |
 | État d'un loyer, retard, impayé · l'échéance est-elle passée ? · son nom quand il manque | `sfLoyerEtat()` · `sfEcheancePassee()` · `sfLoyerNom()` |
-| Loyers échus qui manquent : toutes années (accueil, Locataires) · un exercice (Suivi financier) · ce qui reste d'un mois, avec ou sans ligne | `sfLoyersDus()` · `mfLoyersNonSoldes()` · `sfResteDuMois()` |
+| Loyers échus qui manquent : toutes années, tous les biens ou un seul · un exercice (Suivi financier) · ce qui reste d'un mois, avec ou sans ligne | `sfLoyersDus(bienId)` · `mfLoyersNonSoldes()` · `sfResteDuMois()` |
 | Jour d'échéance d'un loyer pour un mois donné (un « 30 » tombe le 28 en février) | `sfJourEcheance()` — jamais un plafond fixe à 28 |
 | Dû et encaissé (`charges_encaissees IS NULL` = « non suivi », pas zéro, sauf si rien n'est rentré) | `sfDuEtEncaisse()` |
 | Loyer du bail à une date, révisions comprises (`loyer_bail_hc` = le DERNIER loyer ; v=121) | `sfLoyerBail(loc, mois, annee)`, sans mois : aujourd'hui — jamais `loyer_bail_hc` en direct · ce qu'un mois doit : `sfProrataBail()` · ce que change un congé : `sfCongePlan()` |
 | Loyer RÉEL d'un bien, à proposer à la place de l'estimé (null pour un immeuble, un saisonnier, un bien sans bail) | `sfLoyerDuBail(b)` |
 | Prorata d'un loyer · le mois de l'achat se partage-t-il ? · cette ligne n'est-elle qu'une part ? | `mfLoyerProrata()` · `sfPartAchat()` · `sfLignePartagee()` |
 | Loyers échus qu'un bail va créer · la question à poser | `sfLoyersEchus()` · `sfLoyersPassesTexte()`, dite par `sfDemanderLoyersPasses()` et `bdAcqEchusHtml()` |
-| Génération des loyers | `autoGenerateLoyers()` |
+| Génération des loyers : à l'enregistrement d'un bail · toute seule, d'une année à l'autre · l'écriture commune | `autoGenerateLoyers()` · `sfInscrireLoyers()`, d'après `sfLoyersAInscrire()` · `sfEcrireLoyers()` |
+| Un mois sans ligne est-il suivi ? · pointer ou annuler · loyers attendus, jusqu'à une date | `sfLoyerSuivi()` · `sfPointerLoyer()` · `sfLoyersAttendus(jusqua)` |
+| Pastille d'un bien : ce qu'elle dit · son dessin · était-il loué ce mois-là ? | `mfStatutOccupation()` · `sfPastilleOccupation()` · `sfMoisLoue()` |
 | De l'argent a-t-il été reçu sur cette ligne de loyer ? · un loyer au centime quand il en a | `sfLigneEncaissee()` · `sfEurJuste()` |
 | Redessiner l'onglet Performance après coup | `mfRedessinerPerformance()` — `mf-content` est aussi le conteneur de la page Locataires |

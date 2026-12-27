@@ -2609,7 +2609,7 @@ body:has(.sfn-barre) .sf-topnav__tests{ bottom:calc(84px + env(safe-area-inset-b
    REGLES .bd- CONSERVEES — encore produites ailleurs, verifie :
      .bd-empty-state   → renderBiens (« Mes biens »)
      .bd-note, .bd-steps, .bd-step…, .bd-link → modal de mise en gestion, Marche
-     .bd-loc…, .bd-occ, .bd-hist…, .bd-month… → onglet Locatif de la fiche, qui
+     .bd-loc…, .bd-hist…, .bd-month… → onglet Locatif de la fiche, qui
         reutilise ces composants specialises a l'interieur du nouveau gabarit
    ⚠️ v=104 : cette liste collait un astérisque et une barre oblique entre
    « .bd-step » et « .bd-link » — ce qui FERME un commentaire. La suite, lue
@@ -2915,10 +2915,6 @@ body:has(.sfn-barre) .sf-topnav__tests{ bottom:calc(84px + env(safe-area-inset-b
 .bd-loc-av{width:38px;height:38px;border-radius:50%;background:var(--sf-brand-2);color:var(--sf-text);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex-shrink:0;}
 .bd-loc-name{font-size:14px;font-weight:700;color:var(--c-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .bd-loc-sub{font-size:11.5px;color:var(--c-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.bd-occ{font-size:10.5px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap;flex-shrink:0;}
-.bd-occ.occup{background:var(--sf-gain-wash);color:var(--sf-gain);}
-.bd-occ.vacant{background:var(--sf-alert-wash);color:var(--sf-alert);}
-.bd-occ.impaye{background:var(--sf-loss-wash);color:var(--sf-loss);}
 .bd-hist{margin-top:10px;padding-top:9px;border-top:1px dashed var(--c-border);}
 .bd-hist-row{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:var(--c-muted);padding:4px 2px;cursor:pointer;border-radius:6px;}
 .bd-hist-row:hover{background:var(--sf-surface-2);}

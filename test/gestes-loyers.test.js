@@ -297,3 +297,51 @@ test('la grille : un geste pour payé et en attente, la fenêtre pour le reste, 
   assert.match(sans.mfSuiviCelluleLoyer(bien, 12, 2026), /onclick="sfPointerLoyer\('b',12,2026\)"/);
   assert.match(sans.mfSuiviCelluleLoyer(bien, 6, 2025), /pas suivi dans Stonefolio/);
 });
+
+// ─── La même pastille partout, et l'échéancier ─────────────────────────────
+
+test('la pastille d’un bien dit les mots et le ton de l’accueil', () => {
+  const IMPAYE = { ...RIEN, statut: 'Impayé' }, RETARD = { ...RIEN, statut: 'En retard' };
+  const dit = (sauf, opt) => { const o = app(an(2026).map(l => ({ ...l, ...sauf[l.mois] })), opt).mfStatutOccupation('b'); return [o.type, net(o.label), o.ton]; };
+  assert.deepEqual(dit({}), ['occup', 'Loué', 'gain']);
+  assert.deepEqual(dit({}, { loc: null }), ['vacant', 'Vacant', 'alert']);
+  assert.deepEqual(dit({ 12: RIEN }), ['impaye', 'Loyer non pointé', '']);
+  assert.deepEqual(dit({ 11: RIEN, 12: RIEN }), ['impaye', '2 loyers non pointés', '']);
+  assert.deepEqual(dit({ 12: PARTIEL }), ['impaye', 'Loyer payé en partie', 'loss']);
+  assert.deepEqual(dit({ 11: PARTIEL, 12: PARTIEL })[1], '2 loyers payés en partie');
+  assert.deepEqual(dit({ 11: RETARD, 12: RETARD }), ['impaye', '2 loyers en retard', 'loss']);
+  assert.deepEqual(dit({ 3: IMPAYE }), ['impaye', 'Loyer impayé', 'info'], 'au-delà de trois mois, et sans rouge');
+  assert.deepEqual(dit({ 3: IMPAYE, 12: RIEN }), ['impaye', '2 loyers manquants', '']);
+  assert.deepEqual(dit({ 3: IMPAYE, 11: PARTIEL, 12: RIEN }), ['impaye', '3 loyers manquants', 'loss']);
+});
+
+test('un seul rendu : la carte et la grille montrent cette pastille, et elle seule', () => {
+  const ctx = app(an(2026).map(l => l.mois === 12 ? { ...l, ...PARTIEL } : l)), bien = lire(ctx, 'allBiens')[0];
+  for (const html of [ctx.mfCarteBien(bien, 2026), ctx.mfSuiviLignesBien(bien, 2026)]) {
+    assert.match(html, /<span class="sf-pill sf-pill--loss"><span class="sf-dot"><\/span>Loyer payé en partie<\/span>/);
+    assert.equal(html.match(/class="sf-pill/g).length, 1);
+  }
+});
+
+test('la dette de l’ancien locataire ne se colle pas au nouveau', () => {
+  const ctx = app([...an(2026).slice(0, 5), ligne(6, 2026, { ...RIEN, statut: 'Impayé' }), ...an(2026).slice(6).map(l => ({ ...l, locataire_id: 'n' }))]);
+  injecter(ctx, { allLocataires: [{ ...LOC, statut: 'Sorti', date_sortie: '2026-06-30' }, { ...LOC, id: 'n', date_entree: '2026-07-01' }] });
+  assert.deepEqual(dus(ctx), ['6/2026'], 'témoin : elle existe toujours');
+  assert.equal(ctx.mfStatutOccupation('b').label, 'Loué');
+  // Ni celle qu'il a laissée dans un autre de vos logements.
+  injecter(ctx, { allBiens: [BIEN, { ...BIEN, id: 'x' }], allLocataires: [LOC], allLoyers: [...an(2026), { ...ligne(6, 2026, RIEN), id: 'x6', bien_id: 'x' }] });
+  assert.deepEqual([dus(ctx), ctx.mfStatutOccupation('b').label], [['6/2026'], 'Loué']);
+});
+
+test('en décembre, l’échéancier des Locataires montre janvier et février, comme l’accueil', () => {
+  const lire2 = (lignes, opt) => { const ctx = app(lignes, opt), el = { innerHTML: '' }; ctx.renderMfLocataires(el); return net(el.innerHTML); };
+  const texte = lire2(an(2026));
+  assert.match(texte, /janvier.*850 € attendus.*février.*850 € attendus/i);
+  // Trois mois pleins, pas soixante jours : le 2 novembre, le loyer du 5 janvier y est.
+  assert.match(lire2(an(2026).slice(0, 11), { jour: '2026-11-02' }), /janvier 2027.*850 € attendus/i);
+  // Un acompte déjà versé se retranche ; un loyer reçu d'avance ne s'attend plus.
+  assert.match(lire2([...an(2026), ligne(1, 2027, { ...PARTIEL })]), /janvier.*450 €/i);
+  assert.doesNotMatch(lire2([...an(2026), ligne(1, 2027), ligne(2, 2027)]), /850 € attendus/);
+  // Un loyer échu est « à réclamer », pas « attendu ».
+  assert.match(lire2(an(2026).slice(0, 11)), /décembre 2026 Aucune échéance ce mois-ci/i);
+});
