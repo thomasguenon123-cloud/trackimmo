@@ -2,7 +2,13 @@
 -- MIGRATION-EMPRUNTEUR.sql — THO-197, point 14, 26/12/2026
 -- La situation professionnelle de l'emprunteur en nom propre, pour le dossier banque.
 --
--- STATUT : PAS JOUÉ. Éprouvé sur un PostgreSQL jetable par test/sql/emprunteur.sh.
+-- STATUT : JOUÉ le 27/12/2026, par une session Claude Code et non par Thomas, qui l'a
+-- délégué (migration « emprunteur »). Vérifié en lecture : la colonne présente, vide et sans
+-- valeur par défaut, sa contrainte active, la ligne de la table inchangée (même empreinte avant
+-- et après), les règles d'accès, les déclencheurs et les contraintes d'avant inchangés, le texte
+-- joué identique à ce fichier, l'API au courant de la colonne, `get_my_preferences` qui la rend,
+-- et rien de visible pour un visiteur.
+-- Éprouvé d'abord sur un PostgreSQL jetable par test/sql/emprunteur.sh.
 -- ═══════════════════════════════════════════════════════════════════════════
 --
 -- POURQUOI. Le dossier remis à la banque présente les associés d'une SCI (profession,

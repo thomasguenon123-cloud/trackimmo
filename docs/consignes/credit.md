@@ -72,7 +72,8 @@
 - **Le dossier banque présente l'emprunteur** (v=135) : les associés d'une SCI, ou vous en nom propre, avec la même carte
   (`bkdocPersonne()`). Ce qui n'est pas dit n'y figure pas ; sans rien à dire, pas de page. Votre situation (profession, employeur,
   contrat) se demande dans la fenêtre du dossier et se garde dans `user_preferences.emprunteur`, que vous seul lisez : pas dans
-  `profiles`, qu'un administrateur lit. ⚠️ `MIGRATION-EMPRUNTEUR.sql` n'est PAS joué : sans la colonne, rien ne se demande.
+  `profiles`, qu'un administrateur lit. La colonne vient de
+  `MIGRATION-EMPRUNTEUR.sql` (joué le 27/12/2026) : sans elle, rien ne se demande.
   Garde : `deja-su.test.js`, et à l'écran `banc/deja-su.mjs`.
 
 ## Sources uniques
