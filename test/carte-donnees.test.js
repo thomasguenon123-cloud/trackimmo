@@ -48,10 +48,10 @@ const PENSE_BETE = ['notes', 'adresse'];
 const FACULTATIF = 'facultatif';
 // Saisie sans usage, connue et attendue dans THO-197. Cette liste ne fait que RACCOURCIR.
 const DETTE = 'dette';
-const DETTES_MAX = 1;
+const DETTES_MAX = 0;
 
 const CARTE = {
-  getFormData: { duree_credit_ans: 'sfsPreremplir', source: DETTE, ...tous('renderBienDetail', 'titre ville code_postal type_bien surface_m2 prix_affiche lien_annonce statut balise '
+  getFormData: { duree_credit_ans: 'sfsPreremplir', ...tous('renderBienDetail', 'source titre ville code_postal type_bien surface_m2 prix_affiche lien_annonce statut balise '
     + 'frais_notaire travaux frais_agence creation_sci mensualite_credit charge_copro assurance_logement taxe_fonciere '
     + 'loyer_en_etat charges_locataire_etat loyer_apres_travaux charges_locataire_travaux intermediaire telephone mail notes') },
   sfnAchat: { prix_achat: 'sfPrix', date_achat: 'sfPossede' },

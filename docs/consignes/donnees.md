@@ -1,7 +1,7 @@
 # Les données, de la saisie à l'écran
 
 > À lire avant de toucher à : un champ qu'on ajoute ou qu'on retire, un formulaire qui s'ouvre depuis une fiche, une donnée affichée à deux endroits, la fin d'un parcours.
-> Dans le code : `getFormData*`, `getLocataire*`, `saveLocataire*`, `openLocataire*`, `saveContact*`, `openContact*`, `saveEcheance*`, `openEcheance*`, `toggleEcheance*`, `saveSCI*`, `openSCI*`, `saveVisite*`, `saveSim*`, `mfSaveCharge*`, `mfOpenCharge*`, `sfReprendre*`, `sfFaireSienne*`, `test/carte-donnees.test.js`, `test/deja-su.test.js`.
+> Dans le code : `getFormData*`, `getLocataire*`, `saveLocataire*`, `openLocataire*`, `saveContact*`, `openContact*`, `saveEcheance*`, `openEcheance*`, `toggleEcheance*`, `saveSCI*`, `openSCI*`, `saveVisite*`, `saveSim*`, `mfSaveCharge*`, `mfOpenCharge*`, `sfReprendre*`, `sfFaireSienne*`, `sfCreerSci*`, `sfStatut*`, `sfPasserStatut*`, `sfProposerOffre*`, `test/carte-donnees.test.js`, `test/deja-su.test.js`.
 > Voir aussi : la fiche du sujet, `interface.md`, `pages.md`. Règles communes : `CLAUDE.md`. ⚠️ Ce fichier est public.
 
 ## Règles
@@ -40,21 +40,26 @@ que les erreurs trouvées par le crible ne se refassent pas. Chaque règle vient
   comparateur qui gardait le loyer estimé (v=132, `sfLoyerDuBail()`) ; un prix négocié que l'achat ne demandait pas
   (v=133, `sfPrix()`).
 - **Un écart signalé vient avec le bouton qui le corrige.** Trouvé : deux mensualités comparées à l'achat, sans rien à toucher.
+  Corrigé en v=137 : le bouton NOTE le choix, qui s'écrit avec l'achat ; la fenêtre n'écrit rien avant sa confirmation.
 - **Un parcours commencé ne se perd pas.** S'il manque quelque chose (une SCI, une adresse), on va le créer et on revient où l'on en
   était, saisies comprises (le modèle : `sfAllerLocataire()`). Trouvé : « En créer une » abandonnait l'achat.
+  Depuis la v=137, `sfCreerSci(suite)` ouvre la fenêtre de la SCI PAR-DESSUS ce qu'on faisait et rend son identifiant.
 - **Un geste qui change la situation propose la suite.** « Abandonner » dans une visite, « Offre envoyée » dans un échange : le
-  statut du bien se propose, il ne se devine pas et ne se ressaisit pas.
+  statut du bien se propose, il ne se devine pas et ne se ressaisit pas. Il ne se propose que s'il change quelque chose, et une seule
+  fois ; une intention (« Faire une offre ») ne pose pas de question : elle laisse un bouton sur la lecture, pour le jour venu (v=137).
 - **Deux écrans qui se suivent disent la même chose.** Si l'un annonce que la date et le loyer suffisent, le choix par défaut du
   suivant ne peut pas l'empêcher. Trouvé : un locataire laissé « Candidat », et aucun loyer créé, sans un mot.
   Depuis la v=132 le statut suit la saisie (bien et date d'entrée : « Actif »), l'écran le dit, et un statut CHOISI ne bouge plus.
 - **Une donnée se saisit partout dans la même unité.** Trouvé : la copropriété par an dans le formulaire, par mois sur la fiche.
+  Depuis la v=137, l'année se touche et se lit partout ; la fiche montre à côté la part du mois, qui, elle, ne se touche pas.
 - **Une date technique n'est pas un fait.** `created_at` dit quand une ligne est née dans Stonefolio, rien d'autre. Trouvé : le
   dossier banque l'écrivait comme date de création de la société.
 - **Une modification n'emporte que ce qu'on a changé.** Trouvé : ajouter une note à une échéance faite la remettait « à faire »,
   parce que l'ajout et la modification partageaient le même lot de valeurs.
 
 Corrigé en v=132 et v=133 (lot 1) : `donnees-qui-suivent.test.js`, `achat-et-charges.test.js`, et à l'écran `banc/suite.mjs` ;
-en v=135 (lot 2) : `deja-su.test.js`, et à l'écran `banc/deja-su.mjs`. Le reste se rejoue par `banc/essais/crible.mjs`.
+en v=135 (lot 2) : `deja-su.test.js`, et à l'écran `banc/deja-su.mjs`. en v=137 (lot 3) : `suite-du-geste.test.js`, et à l'écran
+`banc/suite-du-geste.mjs`. Tous les constats du 26/12 sont corrigés ; `banc/essais/crible.mjs` reste le gabarit du prochain crible.
 
 ## Avant de livrer un écran
 

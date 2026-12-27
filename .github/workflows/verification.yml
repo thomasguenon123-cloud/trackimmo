@@ -83,3 +83,5 @@ jobs:
         run: node banc/suite.mjs
       - name: Ce qu'on sait déjà ne se redemande pas
         run: node banc/deja-su.mjs
+      - name: Un parcours ne se coupe plus, un geste propose sa suite
+        run: node banc/suite-du-geste.mjs

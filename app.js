@@ -5733,7 +5733,8 @@ function sfnChamp(c, bien) {
         <option value="">— Non renseignée —</option>
         <option value="propre"${bien?.mode_detention === 'propre' ? ' selected' : ''}>En propre</option>
         ${allSCI.map(s => `<option value="${esc(s.id)}"${bien?.sci_id === s.id ? ' selected' : ''}>Via ${esc(s.nom_sci)}</option>`).join('')}
-      </select>`;
+      </select>
+      <p class="sf-hint"><button type="button" class="bd-acq__lien" onclick="sfnCreerSci()">Créer une SCI</button></p>`;
   } else if (c.k === 'statut') {
     /* Bien acquis : le statut ne se change plus par une liste. Le select est
        désactivé et porte la valeur réelle ; l'aller comme le retour passent
@@ -6873,6 +6874,19 @@ function refreshBienDocs() {
 
    Une seule fonction la fabrique, à partir de la seule valeur que l'écran
    demande. Testée à part, elle ne peut pas produire de paire invalide. */
+// Créée depuis le formulaire, la SCI s'ajoute à la liste et y est choisie ; la saisie n'a pas bougé (v=137).
+function sfnCreerSci() {
+  sfCreerSci(id => {
+    const s = allSCI.find(x => x.id === id), el = document.getElementById('f-sci-id');
+    if (!s || !el) return;
+    const o = document.createElement('option');
+    o.value = s.id; o.textContent = 'Via ' + s.nom_sci;   // du texte, jamais du HTML
+    el.appendChild(o);
+    el.value = s.id;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
 function sfDetentionDepuisChamp(valeur) {
   if (valeur === 'propre') return { mode_detention: 'propre', sci_id: null };
   if (valeur)              return { mode_detention: 'sci',    sci_id: valeur };
@@ -7272,6 +7286,14 @@ function ieEur(bienId, field, brut) {
   return ie(bienId, field, v ? sfEur(v) : '', 'number', null, v || '');
 }
 
+/* La copropriété et la taxe foncière se saisissent PAR AN partout (THO-197, v=137), comme sur l'annonce et
+   l'avis d'impôt ; la base les garde par mois. Type 'annuel' : `data-value` est à l'année, l'écriture divise. */
+const sfParAn = (b, k) => Math.round((parseFloat(b?.[k]) || 0) * 1200) / 100;
+function ieParAn(b, k) {
+  const an = sfParAn(b, k);
+  return ie(b.id, k, an ? sfEur(an) + ' par an' : 'Montant annuel', 'annuel', null, an ? sfValeurChamp(an) : '');
+}
+
 // Sauvegarde en BDD + mise à jour de la cache locale
 async function inlineSaveBienField(span, newValue) {
   const id = span.dataset.id;
@@ -7283,6 +7305,10 @@ async function inlineSaveBienField(span, newValue) {
     const n = parseFloat(String(newValue).replace(',','.'));
     if(!Number.isFinite(n)) { showNotif('Valeur numérique invalide', true); return false; }
     newValue = n;
+  } else if(type === 'annuel') {
+    newValue = sfLireNombre(newValue);
+    if(Number.isNaN(newValue)) { showNotif('Écrivez le montant annuel en chiffres, par exemple 1 200', true); return false; }
+    if(newValue !== null) newValue /= 12;
   } else if(type === 'etage') {
     newValue = sfLireEtage(newValue);
     if(Number.isNaN(newValue)) { showNotif('Écrivez l’étage en chiffres, ou RDC', true); return false; }
@@ -7364,6 +7390,10 @@ function inlineEditField(span) {
     inputEl = document.createElement('select');
     inputEl.className = 'inline-edit-input';
     inputEl.innerHTML = TI_BIENS.options('TYPES', currentValue);
+  } else if(type === 'select-source') {
+    inputEl = document.createElement('select');
+    inputEl.className = 'inline-edit-input';
+    inputEl.innerHTML = TI_BIENS.options('SOURCES', currentValue, '— Non renseignée —');
   } else if(type === 'select-balise') {
     inputEl = document.createElement('select');
     inputEl.className = 'inline-edit-input';
@@ -7375,11 +7405,13 @@ function inlineEditField(span) {
     inputEl.className = 'inline-edit-input';
     inputEl.type = (type === 'number' || type === 'date') ? type : (type === 'tel') ? 'tel' : (type === 'email') ? 'email' : 'text';
     inputEl.value = currentValue;
+    if(type === 'annuel') { inputEl.inputMode = 'decimal'; inputEl.classList.add('sf-montant'); inputEl.setAttribute('aria-label', `${TI_BIENS.champ(span.dataset.field)?.lab || 'Montant'}, en euros par an`); }
     if(span.dataset.field === 'intermediaire') { inputEl.autocomplete = 'off'; inputEl.onfocus = () => sfInterProposer(inputEl); }
   }
 
   span.innerHTML = '';
   span.appendChild(inputEl);
+  if(type === 'annuel') span.insertAdjacentHTML('beforeend', '<span class="ie-unite" aria-hidden="true">€/an</span>');
 
   let closing = false;
   const close = async (commit) => {
@@ -7415,7 +7447,9 @@ function inlineEditField(span) {
             // mis en forme. Voir la mise en garde sur `ie()`.
             span.dataset.value = String(newVal ?? '');
             const moneyFields = ['prix_affiche','prix_achat','frais_notaire','travaux','frais_agence','creation_sci','mensualite_credit','loyer_en_etat','charges_locataire_etat','charge_copro','assurance_logement','taxe_fonciere','loyer_apres_travaux','charges_locataire_travaux'];
-            if(moneyFields.includes(span.dataset.field) && newVal !== '') {
+            if(type === 'annuel') {
+              span.textContent = sfLireNombre(newVal) ? sfEur(sfLireNombre(newVal)) + ' par an' : 'Montant annuel';
+            } else if(moneyFields.includes(span.dataset.field) && newVal !== '') {
               span.textContent = sfEur(parseFloat(newVal));
             } else if(span.dataset.field === 'surface_m2' && newVal !== '') {
               span.textContent = newVal + ' m²';
@@ -7770,6 +7804,14 @@ async function renderBienDetail(el) {
       <span></span>
     </div>`;
 
+  // Saisi à l'année, compté par mois : les deux se lisent, on touche celui qu'on saisit (v=137).
+  const ligneAnnuelle = (lab, k) => `
+    <div class="sff-line">
+      <span class="sff-line__l">${lab} <span class="sff-line__an">${ieParAn(b, k)}</span></span>
+      <span class="sff-line__v">${b[k] > 0 ? sfEur(b[k]) : '—'}</span>
+      <span></span>
+    </div>`;
+
   el.innerHTML = `
   <div class="sff-page">
     <div class="sff-top">
@@ -7890,6 +7932,7 @@ async function renderBienDetail(el) {
                 <div class="sff-f"><div class="sff-f__l">Code postal</div><div class="sff-f__v">${ie(b.id,'code_postal',b.code_postal,'text')}</div></div>
                 ${sfBiensV120() && !['Maison','Immeuble'].includes(b.type_bien) ? `<div class="sff-f"><div class="sff-f__l">Étage</div><div class="sff-f__v">${ie(b.id,'etage',sfEtageTexte(b.etage),'etage',null,b.etage === 0 ? 'RDC' : b.etage)}</div></div>` : ''}
                 ${sfBiensV120() ? `<div class="sff-f"><div class="sff-f__l">Adresse</div><div class="sff-f__v">${ie(b.id,'adresse',b.adresse,'text')}</div></div>` : ''}
+                <div class="sff-f"><div class="sff-f__l">Source</div><div class="sff-f__v">${ie(b.id,'source',b.source || sfSourceDepuisLien(b.lien_annonce),'select-source')}</div></div>
                 <div class="sff-f sff-f--wide">
                   <div class="sff-f__l">Annonce d'origine</div>
                   <div class="sff-f__v">${b.lien_annonce
@@ -8012,11 +8055,11 @@ async function renderBienDetail(el) {
                 </div>
                 ${!loyerHC && sfMarcheGenre(b.type_bien) ? `<div class="sff-cta"><button type="button" class="sf-btn sf-btn--secondary sf-btn--sm" onclick="sfAllerLoyerMarche(${escJs(b.id)})">Proposer un loyer de marché</button></div>` : ''}
 
-                <p class="sff-sep">Composition des charges</p>
+                <p class="sff-sep">Composition des charges, par mois</p>
                 <div class="sff-lines sff-lines--plain">
-                  ${lignePlate('Charges de copropriété','charge_copro')}
+                  ${ligneAnnuelle('Charges de copropriété','charge_copro')}
                   ${lignePlate('Assurance propriétaire non occupant','assurance_logement')}
-                  ${lignePlate('Taxe foncière','taxe_fonciere','lissée sur 12 mois')}
+                  ${ligneAnnuelle('Taxe foncière','taxe_fonciere')}
                 </div>
               </div>
             </div>
@@ -8454,6 +8497,14 @@ function sfConfirmer({ titre, question, detail, ok = 'Confirmer',
             onglet Locatif, tableau de bord). En reprise, on entre directement
             sur 'gestion' et le statut n'est pas touché.               */
 let bdAcq = null;
+/* Créer une SCI sans quitter ce qu'on faisait (achat, formulaire d'un bien) : `suite` reçoit son identifiant
+   quand elle est enregistrée. ⚠️ Posée APRÈS l'ouverture, qui oublie toute suite précédente. */
+let sciSuite = null;
+function sfCreerSci(suite) {
+  openSCIModal(null);
+  sciSuite = suite;
+  document.getElementById('sci-nom')?.focus();
+}
 
 /* Point d'entrée de l'ACQUISITION. Deux gestes volontaires y mènent, et deux
    seulement : le bouton de la fiche et le dépôt dans la colonne « Finalisé »
@@ -8479,21 +8530,37 @@ function bdAcqCreditHtml(b) {
   const c = s ? sfSimDepuisLigne(s) : null;
   const m = parseFloat(b.mensualite_credit) || 0;
   if (c?.calculable) {
-    /* Le Suivi financier lit la mensualité de la FICHE : si elle diffère de
-       celle du crédit retenu, on le dit plutôt que de promettre l'inverse. */
-    const suivi = Math.round(m) === Math.round(c.mens)
+    /* Le Suivi financier lit la mensualité de la FICHE : si elle diffère de celle du crédit retenu, on
+       le dit, et le bouton qui la corrige est là (v=137). Il ne fait que NOTER : la fiche s'écrit avec
+       l'achat, comme le reste de cette fenêtre. */
+    const ecart = Math.round(m) !== Math.round(c.mens), prise = ecart && bdAcq.creditPris;
+    const suivi = !ecart
       ? 'C’est sa mensualité que compte la fiche, et que suivra le Suivi financier.'
-      : m > 0
-        ? `La fiche compte encore <strong>${esc(sfEur(m))}</strong> par mois : c’est ce montant que suivra le Suivi financier, tant que la fiche n’est pas mise à jour depuis la simulation.`
-        : 'La fiche n’a pas encore de mensualité : mettez-la à jour depuis la simulation pour que le Suivi financier la compte.';
-    return `<div class="bd-acq__credit">${sfAccIcon('banque', 16)}
-      <p>Votre crédit : <strong>${esc(sfEur(c.mens))}</strong> par mois${c.assuranceConnue ? ', assurance comprise,' : ''} sur ${esc(String(s.duree_ans))} ans à ${esc(sfPctNum(s.taux_interet, 2))}
-        — la simulation « ${esc(s.nom_simulation || 'retenue')} », retenue pour ce bien. ${suivi}</p></div>`;
+      : prise
+        ? `L’achat confirmé, la fiche et le Suivi financier compteront <strong>${esc(sfEur(c.mens))}</strong> par mois${m > 0 ? `, au lieu de ${esc(sfEur(m))}` : ''}.`
+        : m > 0
+          ? `La fiche compte encore <strong>${esc(sfEur(m))}</strong> par mois : c’est ce montant que suivra le Suivi financier.`
+          : 'La fiche n’a pas encore de mensualité : sans elle, le Suivi financier compte ce bien hors crédit.';
+    const geste = !ecart ? '' : prise
+      ? `<button type="button" class="sf-btn sf-btn--ghost sf-btn--sm" onclick="bdAcqPrendreCredit(false)">${m > 0 ? `Garder ${esc(sfEur(m))}` : 'Ne pas la compter'}</button>`
+      : `<button type="button" class="sf-btn sf-btn--secondary sf-btn--sm" onclick="bdAcqPrendreCredit(true)">Compter ${esc(sfEur(c.mens))} par mois</button>`;
+    return `<div class="bd-acq__credit" id="bd-acq-credit">${sfAccIcon('banque', 16)}
+      <div><p>Votre crédit : <strong>${esc(sfEur(c.mens))}</strong> par mois${c.assuranceConnue ? ', assurance comprise,' : ''} sur ${esc(String(s.duree_ans))} ans à ${esc(sfPctNum(s.taux_interet, 2))}
+        — la simulation « ${esc(s.nom_simulation || 'retenue')} », retenue pour ce bien. ${suivi}</p>${geste}</div></div>`;
   }
   return m > 0
     ? `<div class="bd-acq__credit">${sfAccIcon('banque', 16)}
         <p>La mensualité de la fiche, <strong>${esc(sfEur(m))}</strong> par mois, sera celle du Suivi financier. Une simulation retenue la remplacerait par celle de votre offre.</p></div>`
     : '';
+}
+
+// ⚠️ Seul ce rappel se redessine : le prix et la date en cours de saisie sont juste au-dessus.
+function bdAcqPrendreCredit(oui) {
+  const b = bdAcq && allBiens.find(x => x.id === bdAcq.bienId), bloc = document.getElementById('bd-acq-credit');
+  if(!b || !bloc) return;
+  bdAcq.creditPris = oui;
+  bloc.outerHTML = bdAcqCreditHtml(b);
+  document.querySelector('#bd-acq-credit button')?.focus();
 }
 
 /* LE PRIX PAYÉ ET LE JOUR DE L'ACTE (v=133, THO-197). Le coût restait calculé sur le prix de
@@ -8616,10 +8683,9 @@ function bdAcqVueGestion(b) {
             <span class="bd-choix__t">En nom propre</span>
             <span class="bd-choix__x">Vous le détenez en personne physique</span>
           </button>
-          <button type="button" class="bd-choix${sel(bdAcq.detention,'sci')}" onclick="bdAcqSetDetention('sci')"
-                  ${allSCI.length ? '' : 'disabled'}>
+          <button type="button" class="bd-choix${sel(bdAcq.detention,'sci')}" onclick="${allSCI.length ? "bdAcqSetDetention('sci')" : 'bdAcqCreerSci()'}">
             <span class="bd-choix__t">Via une SCI</span>
-            <span class="bd-choix__x">${allSCI.length ? 'Une société que vous avez créée' : 'Aucune SCI enregistrée'}</span>
+            <span class="bd-choix__x">${allSCI.length ? 'Une société que vous avez créée' : 'Vous la créez maintenant, puis vous revenez ici'}</span>
           </button>
         </div>
         ${bdAcq.detention === 'sci' ? `
@@ -8628,10 +8694,8 @@ function bdAcqVueGestion(b) {
               <option value="">Choisissez la SCI…</option>
               ${allSCI.map(s => `<option value="${s.id}"${s.id===bdAcq.sciId?' selected':''}>${esc(s.nom_sci)}</option>`).join('')}
             </select>
+            <p class="bd-acq__note"><button type="button" class="bd-acq__lien" onclick="bdAcqCreerSci()">Créer une autre SCI</button></p>
           </div>` : ''}
-        ${!allSCI.length ? `
-          <p class="bd-acq__note">Aucune SCI enregistrée.
-            <button class="bd-acq__lien" onclick="bdAcqAnnuler();navigate('administration')">En créer une</button></p>` : ''}
       </section>
 
       <section class="bd-acq__s">
@@ -8755,6 +8819,16 @@ function bdAcqSetDetention(mode) {
   else if(!bdAcq.sciId && allSCI.length === 1) bdAcq.sciId = allSCI[0].id;
   bdAcqRender();
 }
+/* La SCI manque : sa fenêtre s'ouvre PAR-DESSUS l'achat, qui attend dessous avec son prix, sa date et son
+   locataire (THO-197, v=137). « En créer une » abandonnait tout. Créée, elle est choisie ; quittée sans
+   enregistrer, l'achat est resté où il en était. */
+function bdAcqCreerSci() {
+  sfCreerSci(id => {
+    if(!bdAcq) return;
+    bdAcq.detention = 'sci'; bdAcq.sciId = id;
+    bdAcqRender();
+  });
+}
 function bdAcqSetSci(id)   { if(bdAcq) { bdAcq.sciId = id || null; bdAcqRender(); } }
 function bdAcqSetLoc(choix){ if(bdAcq) { bdAcq.locChoix = choix;
                                           if(choix !== 'existant') bdAcq.locId = null;
@@ -8798,6 +8872,11 @@ async function bdAcqConfirmer() {
                                       bdAcq.detention === 'sci' ? bdAcq.sciId : null) };
   if(bdAcq.mode === 'acquisition') {
     patchBien.statut = 'Acheté';
+    const pret = bdAcq.creditPris && bdAcq.credit ? sfSimDepuisLigne(bdAcq.credit) : null;
+    if(pret?.calculable) {
+      patchBien.mensualite_credit = Math.round(pret.mens);
+      patchBien.duree_credit_ans = Number(bdAcq.credit.duree_ans) || 20;
+    }
     if(bdAcq.prix > 0 && bdAcq.date) {
       patchBien.prix_achat = bdAcq.prix; patchBien.date_achat = bdAcq.date;
       // Des frais de notaire estimés suivent le prix payé ; un montant dit se garde.
@@ -8954,6 +9033,7 @@ function editBien(id) {
 let _reopenDetailTab = null;          // onglet à réactiver après rebuild de openDetail
 let editingActionId = null;           // null = création, sinon édition
 let actionModalBienId = null;         // bien rattaché à l'action en cours
+let actionTypeAvant = null;           // son type avant modification : une offre déjà notée ne repose pas la question
 
 /* ⚠️ PAS DE « VISITE » ICI (v=98). Une visite se consigne dans son COMPTE
    RENDU — date, grille, photos, suite à donner —, que la fiche montre dans son
@@ -8961,14 +9041,42 @@ let actionModalBienId = null;         // bien rattaché à l'action en cours
    Négociation : deux endroits pour un même fait, que rien ne reliait. Une
    visite tapée dans « Autre… » est redirigée vers son compte rendu
    (sfEstUneVisite, dans saveAction). */
-const ACTION_TYPES = ['Appel téléphonique','Email envoyé','Offre envoyée','Relance','Rendez-vous','Document reçu','Note libre'];
+/* UN GESTE QUI CHANGE LA SITUATION PROPOSE LE STATUT (THO-197, v=137), il ne le pose pas seul. Une offre
+   envoyée fait entrer en négociation, ou relance celle qu'un refus avait arrêtée. null : le bien en est
+   déjà là, ou plus loin ; la question ne changerait rien, elle ne se pose pas. */
+const SF_OFFRE = 'Offre envoyée';
+function sfStatutApresOffre(b) {
+  if(!b) return null;
+  if(b.statut === 'Abandonné' || !b.statut || PHASE_MAP[b.statut] === 'prospection') return '1ère offre - Envoyée';
+  return ['1ère offre - Refusée', 'Contre offre - Refusée'].includes(b.statut) ? 'Contre offre - Envoyée' : null;
+}
+const sfPeutAbandonner = b => !!b && !sfDetenu(b) && b.statut !== 'Abandonné';
+async function sfPasserStatut(b, statut) {
+  if(!b || sfDetenu(b) || !TI_BIENS.STATUTS_SAISISSABLES.includes(statut)) return false;
+  const { data, error } = await db.from('biens').update({ statut }).eq('id', b.id).eq('user_id', currentUser.id).select('id');
+  if(error || !data?.length) { showNotif('Le statut n’a pas pu changer. Réessayez depuis la fiche.', true); return false; }
+  // Relu ici : la liste a pu être rechargée pendant la question.
+  Object.assign(allBiens.find(x => x.id === b.id) || b, { statut });
+  showNotif(`Statut du bien : ${statut}`);
+  return true;
+}
+async function sfProposerOffre(bienId) {
+  const b = allBiens.find(x => x.id === bienId), statut = sfStatutApresOffre(b);
+  if(!statut) return false;
+  if(!(await sfConfirmer({ titre: 'Statut du bien', question: `Passer ce bien en « ${statut} » ?`,
+    detail: `Il est encore en « ${esc(b.statut || 'Renseignements Web')} ».`, ok: 'Changer le statut', annuler: 'Garder le statut' }))) return false;
+  if(!(await sfPasserStatut(b, statut))) return false;
+  if(currentBienId === bienId) bdRefresh();
+  return true;
+}
+const ACTION_TYPES = ['Appel téléphonique','Email envoyé',SF_OFFRE,'Relance','Rendez-vous','Document reçu','Note libre'];
 
 // « Visite », « 2e visite », « contre-visite »… : un fait qui a son compte rendu.
 function sfEstUneVisite(type) {
   return /\bvisites?\b/.test(tiNormTexte(type));
 }
 
-async function openActionModal(bienId, actionId) {
+async function openActionModal(bienId, actionId, typeVoulu = '') {
   actionModalBienId = bienId;
   editingActionId = actionId || null;
   let a = null;
@@ -8978,7 +9086,8 @@ async function openActionModal(bienId, actionId) {
     a = data || null;
   }
   const today = sfAujourdhuiIso();
-  const curType = a?.type_action || '';
+  const curType = a?.type_action || typeVoulu;
+  actionTypeAvant = a?.type_action || null;
   // Si le type existant n'est pas dans la liste prédéfinie → mode "Autre" pré-rempli
   const isCustom = curType && !ACTION_TYPES.includes(curType);
 
@@ -9072,6 +9181,8 @@ async function saveAction() {
        Négociation, depuis au moins le 14/08 (v=98). */
     _reopenDetailTab = 'nego';
     openDetail(actionModalBienId);
+    // L'enregistrement est fini : il n'attend pas la réponse.
+    if(type === SF_OFFRE && actionTypeAvant !== SF_OFFRE) sfProposerOffre(actionModalBienId);
   } catch(e) {
     showNotif('Erreur : ' + e.message, true);
   } finally {
@@ -10463,17 +10574,18 @@ function sfLoyerDuBail(b) {
 }
 /* CE QU'UN NOUVEAU BAIL REPREND (THO-197, v=135) : le dernier bail de ce logement, sinon le loyer
    estimé de la fiche, ou celui du meublé quand le bail l'est et qu'on l'a chiffré (« Après impôt »).
-   Son origine se dit. null pour un immeuble (sa fiche porte tous ses logements) et quand on ne sait
-   rien. `sauf` : le locataire dont on remplit la fiche. */
+   Son origine se dit, y compris quand ce bail-là n'était pas du même genre. null pour un immeuble (sa
+   fiche porte tous ses logements), pour un saisonnier (il n'a pas de loyer au mois) et quand on ne sait rien. `sauf` : le locataire dont on remplit la fiche. */
 function sfLoyerAttendu(b, sauf = null, typeBail = '') {
-  if (!b || b.type_bien === 'Immeuble') return null;
+  if (!b || b.type_bien === 'Immeuble' || typeBail === 'Saisonnier') return null;
   const baux = allLocataires.filter(l => l.bien_id === b.id && l.id !== sauf && l.type_bail !== 'Saisonnier'
     && l.statut !== 'Candidat' && sfLoyerBail(l) > 0);
   const fin = l => sfEstOccupant(l) ? '9999' : String(l.date_sortie || l.date_entree || '');
   const meuble = t => t === 'Meublé' || t === 'Bail mobilité', chiffre = meuble(typeBail) ? parseFloat(b.fiscalite?.loyer_meuble) || 0 : 0;
   const l = baux.sort((x, y) => fin(x) < fin(y) ? 1 : -1)[0];
   if (l && (!chiffre || meuble(l.type_bail))) {
-    const origine = sfEstOccupant(l) ? 'Comme le bail en cours' : 'Comme le bail précédent';
+    const autre = !typeBail || !l.type_bail || meuble(typeBail) === meuble(l.type_bail) ? '' : meuble(l.type_bail) ? ', qui est meublé' : ', qui est vide';
+    const origine = (sfEstOccupant(l) ? 'Comme le bail en cours' : 'Comme le bail précédent') + (sfEstOccupant(l) ? autre : autre.replace('est', 'était'));
     return { loyer: sfLoyerBail(l), charges: parseFloat(l.charges_bail) || 0, origine, origineCharges: origine };
   }
   const loyer = chiffre || parseFloat(b.loyer_en_etat) || 0;
@@ -20658,6 +20770,7 @@ async function sfcRenderLecture(el, v, grilleDispo, jeton) {
           <p class="sff-sub">${esc(sfcDateLongue(v.date_visite))}${v.biens?.titre ? ` · ${esc(v.biens.titre)}${v.biens.ville ? ', ' + esc(v.biens.ville) : ''}` : ''}${rue ? ` · ${esc(rue)}` : ''}</p>
         </div>
         <div class="sff-acts">
+          ${sfcSuiteBouton(v, bien)}
           ${sfcEcarts(v, bien).length ? `<button class="sf-btn sf-btn--secondary sf-btn--sm" type="button" onclick="sfcReporterIci()">${sfAccIcon('echange', 15)} Mettre la fiche à jour</button>` : ''}
           ${/* Venu de la fiche de ce bien, « ← » y ramène déjà : pas de second chemin. */''}
           ${v.bien_id && allBiens.find(b => b.id === v.bien_id) && !(sfcEtat.retour.page === 'bien-detail' && sfcEtat.retour.id === v.bien_id)
@@ -20796,8 +20909,27 @@ async function sfcReporter(v, neufs = null) {
 }
 // L'enregistrement est fini : il n'attend pas la réponse à ces fenêtres.
 async function sfcApresEnregistrement(v, neufs, etat) {
+  // Abandonné, le bien n'a plus besoin de ce que la visite a relevé : le bouton de la lecture le reporte encore.
+  if (neufs.includes('suite') && v.grille?.suite === 'abandonner' && await sfcAbandonner(v, etat)) return;
   if (await sfcReporter(v, neufs) && currentPage === 'compte-rendu' && sfcEtat === etat) navigate('compte-rendu');
   if (neufs.includes('dpe')) await sfcProposerDpe(v);
+}
+async function sfcAbandonner(v, etat = sfcEtat) {
+  const b = allBiens.find(x => x.id === v?.bien_id);
+  if (!sfPeutAbandonner(b)) return false;
+  if (!(await sfConfirmer({ titre: 'Abandonner ce bien', question: `Passer « ${b.titre || 'ce bien'} » en « Abandonné » ?`,
+    detail: `Il est encore en « ${esc(b.statut || 'Renseignements Web')} ». Sa fiche et ses comptes rendus restent, et son statut se change à tout moment.`,
+    ok: 'Abandonner ce bien', annuler: 'Garder le statut' }))) return false;
+  if (!(await sfPasserStatut(b, 'Abandonné'))) return false;
+  if (currentPage === 'compte-rendu' && sfcEtat === etat) navigate('compte-rendu');
+  return true;
+}
+// La suite notée pendant la visite, et le geste qui la réalise, tant qu'il reste à faire.
+function sfcSuiteBouton(v, b) {
+  const suite = v.type_visite === 'achat' && b ? sfGrilleNormaliser(v.grille)?.suite : null;
+  if (suite === 'offre' && sfStatutApresOffre(b)) return `<button class="sf-btn sf-btn--secondary sf-btn--sm" type="button" onclick="openActionModal(${escJs(b.id)}, null, SF_OFFRE)">${sfAccIcon('echange', 15)} Noter l’offre envoyée</button>`;
+  if (suite === 'abandonner' && sfPeutAbandonner(b)) return `<button class="sf-btn sf-btn--secondary sf-btn--sm" type="button" onclick="sfcAbandonner(sfcVisite)">Abandonner ce bien</button>`;
+  return '';
 }
 async function sfcReporterIci() {
   const v = sfcVisite;
@@ -21147,7 +21279,7 @@ async function saveVisite() {
     navigate('compte-rendu');
     // Ce qui était déjà là avant cette modification, pour ce bien, ne se propose pas de nouveau.
     const deja = avant?.bien_id === payload.bien_id ? { adresse: avant.adresse, ...sfGrilleNormaliser(avant.grille) } : {};
-    const dit = { adresse: payload.adresse, ...payload.grille }, neufs = ['adresse', ...Object.keys(SFC_FICHE)].filter(k => dit[k] && dit[k] !== deja[k]);
+    const dit = { adresse: payload.adresse, ...payload.grille }, neufs = ['adresse', 'suite', ...Object.keys(SFC_FICHE)].filter(k => dit[k] && dit[k] !== deja[k]);
     sfcApresEnregistrement(payload, neufs, etat);
   } catch (error) {
     showNotif('Erreur : ' + error.message, true);
@@ -23787,6 +23919,7 @@ async function loadSCIList() {
 // ── Ouvrir modal SCI (null = nouvelle, id = édition) ──
 function openSCIModal(id) {
   closeSettings();
+  sciSuite = null;
   currentSCIId = id;
   sciAssocies = [];
   sciDocsPending = [];
@@ -23826,6 +23959,7 @@ function openSCIModal(id) {
 
 function closeSCIModal() {
   document.getElementById('sci-modal-overlay').classList.remove('open');
+  sciSuite = null;
   currentSCIId = null;
   sciAssocies = [];
 }
@@ -23982,9 +24116,12 @@ async function saveSCI() {
       sciDocsPending = [];
     }
     showNotif(currentSCIId ? 'SCI mise à jour' : 'SCI créée');
+    const suite = sciSuite;
     closeSCIModal();
     await loadAdminData();
-    switchAdminTab('sci');
+    // Une relecture en échec ne perd pas la société qu'on vient d'écrire.
+    if (suite && !allSCI.some(s => s.id === sciId)) allSCI = [...allSCI, { ...payload, id: sciId }];
+    if (suite) suite(sciId); else switchAdminTab('sci');
   } catch(e) {
     console.error('saveSCI:', e);
     showNotif('Erreur : ' + e.message, true);
