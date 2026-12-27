@@ -185,6 +185,19 @@ test('« Sorti » demande sa date de sortie, comme « Préavis » (THO-199, v=14
   }
 });
 
+test('un bail qui commence l’an prochain dit quand ses loyers commencent (THO-199, v=144)', async () => {
+  const dit = async entree => {
+    const { ctx, notifs } = app({ champs: { ...FENETRE, 'loc-nom': 'Essai', 'loc-date-entree': entree } });
+    ctx.document.querySelector = () => ({ value: 'Actif' }); ctx.loadLocataires = async () => {};
+    ctx.autoGenerateLoyers = async () => 0;
+    await ctx.saveLocataire();
+    return notifs.map(n => n[0]).join(' | ');
+  };
+  const an = new Date().getFullYear();
+  assert.match(await dit(`${an + 1}-02-01`), new RegExp(`ses loyers commenceront en février ${an + 1}$`));
+  assert.match(await dit(`${an}-01-01`), /aucun nouveau loyer à générer$/);
+});
+
 // ─── 11. La visite et la fiche ─────────────────────────────────────────────
 
 test('la ville retirée d’une adresse, jamais un nom de rue', () => {

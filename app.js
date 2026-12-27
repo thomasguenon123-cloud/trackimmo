@@ -18172,6 +18172,8 @@ async function saveLocataire() {
     const attenduDesLoyers = sfEstOccupant(data) && data.bien_id;
     const suffixe = loyersGenes
       ? ` · ${loyersGenes} loyer${loyersGenes>1?'s':''} généré${loyersGenes>1?'s':''}`
+      : attenduDesLoyers && Number(String(data.date_entree).slice(0, 4)) > new Date().getFullYear()
+        ? ` · ses loyers commenceront en ${sfMoisDits([{ mois: Number(data.date_entree.slice(5, 7)), annee: Number(data.date_entree.slice(0, 4)) }])}`
       : attenduDesLoyers ? ' · aucun nouveau loyer à générer'
       : data.statut === 'Candidat' && data.bien_id && data.date_entree ? ' · aucun loyer créé tant qu’il est « Candidat »' : '';
     showNotif(`Locataire ${editingLocataireId ? 'mis à jour' : 'créé'}${suffixe}`);
@@ -18449,8 +18451,8 @@ function sfLoyersAInscrire() {
     const loc = bien.statut === 'Acheté' ? sfLocataireEnPlace(bien.id) : null;
     if(!loc) continue;
     const siennes = allLoyers.filter(l => l.locataire_id === loc.id), ici = siennes.filter(l => l.bien_id === bien.id);
-    // Un bail enregistré l'an dernier pour cette année : il n'avait encore rien à inscrire.
-    const neuf = !siennes.length && String(loc.date_entree || '').slice(0, 4) === String(an);
+    // Un bail enregistré l'an dernier pour cette année : tous ses mois depuis l'entrée, même si l'agenda en a déjà pointé un d'avance.
+    const neuf = siennes.length === ici.length && String(loc.date_entree || '').slice(0, 4) === String(an);
     if(!ici.length && !neuf) continue;
     for(let a = neuf ? an : Math.min(...ici.map(l => Number(l.annee))); a <= an; a++)
       out.push(...sfLignesAGenerer(loc, a, sfMoisDebutGeneration(loc, a, bien), 'En attente', bien)

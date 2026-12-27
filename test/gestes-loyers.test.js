@@ -136,6 +136,7 @@ test('ce qui s’inscrit : ni une année jamais suivie, ni un mois isolé, ni un
   assert.deepEqual(j(an(2025)), [...DOUZE(2026), ...DOUZE(2027)], 'une année entière sans ouvrir Stonefolio');
   assert.deepEqual(j([]), [], 'jamais suivi');
   assert.deepEqual(j([], { loc: { date_entree: '2027-02-15' } }), DOUZE(2027).slice(1), 'enregistré avant son début');
+  assert.deepEqual(j([ligne(2, 2027)], { loc: { date_entree: '2027-01-01' }, jour: '2027-02-08' }), DOUZE(2027).filter(m => m !== '2/2027'), 'février pointé d’avance n’efface pas janvier');
   assert.deepEqual(j(an(2026).map(l => ({ ...l, bien_id: 'autre' })), { loc: { date_entree: '2027-02-15' } }), [], 'venu d’un autre logement');
   assert.deepEqual(j(an(2026), { loc: { statut: 'Sorti', date_sortie: '2027-03-31' } }), []);
   assert.deepEqual(j(an(2026), { loc: { statut: 'Préavis', date_sortie: '2027-02-10' } }), ['1/2027', '2/2027'], 'jusqu’à son départ');
