@@ -62,7 +62,7 @@ test('« Oui » et « Pas encore » : octobre à votre part, novembre entier, d�
 test('acheté ce mois-ci : seul le loyer dû avant l’achat est déjà échu', () => {
   const vu = (date, loc = {}) => { const a = app({ achat: { date }, loc }); return json(a.ctx.bdAcqEchus(a.b()).map(court)); };
   assert.deepEqual(vu('2026-12-12'), [[12, 'Payé', 516, 39, 516, 39]]);
-  assert.match(plat(app({ achat: { date: '2026-12-12' } }).vue()), /du 12\/12\/2026 : un loyer de ce bail est déjà échu \(décembre 2026\)\..* L’avez-vous encaissé \?/);
+  assert.match(plat(app({ achat: { date: '2026-12-12' } }).vue()), /du 12\/12\/2026 : un loyer de ce bail est déjà échu \(décembre 2026\)\..* L’avez-vous encaissé \?.*Oui, déjà encaissé .*L’accueil vous le signalera/);
   for (const [date, loc] of [['2026-12-03'], ['2026-12-05'], ['2026-12-01'], ['2026-12-12', { jour_paiement: 20 }]])
     assert.deepEqual(vu(date, loc), [], `${date} ${JSON.stringify(loc)} : payé à l’acheteur, ou pas encore dû`);
   const sans = app({ achat: { date: '2026-12-03' } });
@@ -92,6 +92,12 @@ test('la fiche d’un locataire pose la même question, avec la même part', asy
   const d = app({ bien: { statut: 'Acheté', date_achat: '2026-12-12' } });
   await d.ctx.sfDemanderLoyersPasses(loc, 2026, 12);
   assert.doesNotMatch(d.questions[0].detail, /Le mois en cours reste/, 'ce mois-ci est celui dont on parle');
+  // Un seul loyer se dit au singulier jusqu'au bout, bouton compris ; plusieurs, au pluriel (v=140).
+  assert.match(plat(d.questions[0].detail), /L’avez-vous encaissé&nbsp;\? Oui — il est enregistré comme payé.*Pas encore — il reste à encaisser, et l’accueil vous le signalera\./);
+  assert.match(plat(a.questions[0].detail), /Oui — ils sont enregistrés comme payés.*Pas encore — ils restent à encaisser, et l’accueil vous les signalera\./);
+  assert.deepEqual([d.questions[0].ok, a.questions[0].ok], ['Oui, déjà encaissé', 'Oui, déjà encaissés']);
+  assert.match(a.questions[0].question, /2\u00a0loyers/, 'un nombre ne quitte pas son nom en fin de ligne');
+  assert.match(a.questions[0].detail, /<\/em><br>Les avez-vous/, 'une seule ligne vide derrière la source');
   // Acheté une année d'avant, sans date, ou entré après l'achat : la question d'origine, sans vendeur.
   for (const [date_achat, date_entree, attendu] of [['2024-05-02', '2023-03-15', /^Ce bail court depuis le 15\/03\/2023 : 11 loyers de 2026/], [null, '2023-03-15', /^Ce bail court depuis le 15\/03\/2023 : 11/], ['2026-02-10', '2026-04-01', /^Ce bail court depuis le 01\/04\/2026 : 8/]]) {
     const x = app({ bien: { statut: 'Acheté', date_achat } }), l = { ...loc, date_entree };

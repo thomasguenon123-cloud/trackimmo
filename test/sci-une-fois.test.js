@@ -90,3 +90,25 @@ test('quittée après l’échec, la société existe : l’achat la reçoit, Ad
   b.ctx.openSCIModal(null);
   assert.equal(lire(b.ctx, 'sciCreee'), null, 'une ouverture oublie la précédente');
 });
+
+test('pendant l’envoi, la fenêtre ne se quitte pas : deux sociétés ne mêlent pas leurs documents (v=140)', async () => {
+  /* Fermée en plein envoi, puis rouverte pour une autre société : le document de la seconde partait dans le
+     dossier de la première, et ceux qui restaient à la première disparaissaient, sans un mot. */
+  const a = app(), rendus = [], portes = [], demandes = [], storage = lire(a.ctx, 'TI_STORAGE'), normal = storage.uploadDataURL;
+  const tour = () => new Promise(r => setTimeout(r, 0)), occupee = ['Enregistrement en cours, un instant.', false];
+  storage.uploadDataURL = (...x) => new Promise(r => portes.push(() => r(normal(...x))));
+  a.ctx.sfConfirmer = async q => { demandes.push(q); return true; };
+  a.ctx.sfCreerSci(id => rendus.push(id));
+  a.els['sci-nom'].value = 'SCI Un'; a.joindre('statuts.pdf', 'kbis.pdf');
+  const fini = a.ctx.saveSCI(); await tour();
+  assert.equal(portes.length, 1, 'témoin : un envoi est en route');
+  a.ctx.closeSCIModal();
+  await a.ctx.deleteSCI();
+  assert.deepEqual([rendus, demandes, lire(a.ctx, 'currentSCIId'), a.notifs], [[], [], 'neuve', [occupee, occupee]], 'ni quittée, ni supprimée');
+  while (portes.length) { portes.shift()(); await tour(); }
+  await fini;
+  assert.deepEqual([a.envois, rendus], [[['neuve', 'statuts.pdf'], ['neuve', 'kbis.pdf']], ['neuve']], 'tout part au bon endroit, et l’achat la reçoit');
+  // Et la main est rendue : la fenêtre suivante s'ouvre, se quitte et s'enregistre.
+  a.ctx.openSCIModal(null); a.ctx.closeSCIModal();
+  assert.deepEqual([lire(a.ctx, 'currentSCIId'), a.notifs.at(-1)[0]], [null, 'SCI créée']);
+});

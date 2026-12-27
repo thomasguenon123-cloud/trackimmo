@@ -10,7 +10,8 @@
   ce qui l'a fait choisir (onglets de la fiche, section des Paramètres sous
   leur sommaire) est amené à l'écran par `sfAmenerDansLeChamp()` ; une barre
   d'onglets qui défile en largeur garde l'onglet ouvert visible
-  (`sfOngletDansLeChamp()`). Sur grand écran, rien ne bouge.
+  (`sfOngletDansLeChamp()`). Sur grand écran, rien ne bouge. Dans une fenêtre qui défile, on montre d'un minimum de
+  mouvement, sans cacher le choix qu'on vient de faire (`bdAcqMontrer()`, v=140, gardé par `banc/achat-loue.mjs`).
 - **Chiffres clés sur téléphone** (v=99) : deux colonnes sous 560 px
   (`.sff-kpis`, `.sfb-kpis`, `.mfx-kpis`, `.acc-kpis`), le dernier impair sur
   toute la largeur. Garde : `mise-en-page.test.js`.

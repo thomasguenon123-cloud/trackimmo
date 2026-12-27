@@ -2825,7 +2825,8 @@ body:has(.sfn-barre) .sf-topnav__tests{ bottom:calc(84px + env(safe-area-inset-b
   transition:border-color var(--sf-dur) var(--sf-ease),
              background-color var(--sf-dur) var(--sf-ease);
 }
-.bd-choix:hover:not(:disabled){ border-color:var(--sf-border-strong); background:var(--sf-surface-3); }
+/* Sous la souris, le choix retenu garde sa bordure : c'est elle qui le dit (v=140). */
+.bd-choix:hover:not(:disabled,.est-choisi){ border-color:var(--sf-border-strong); background:var(--sf-surface-3); }
 .bd-choix:focus-visible{ outline:var(--sf-focus-width) solid var(--sf-focus);
   outline-offset:var(--sf-focus-offset); }
 .bd-choix:disabled{ opacity:.45; cursor:not-allowed; }
