@@ -107,9 +107,9 @@ test('un mois sans occupation ne crée aucune ligne', async () => {
   const vus = [];
   const avant = app.showNotif;
   app.showNotif = t => vus.push(t);
-  await app.mfCreateLoyerLine(IMMEUBLE.id, LOCATAIRE.id, 5, 2025);
+  await app.sfPointerLoyer(IMMEUBLE.id, 5, 2025);
   app.showNotif = avant;
-  assert.deepEqual(vus, ['Pas d\'occupation ce mois']);
+  assert.deepEqual(vus, ['Aucun bail actif sur ce mois']);
   assert.equal(lire(app, 'allLoyers').length, 0);
 });
 
