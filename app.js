@@ -6874,6 +6874,11 @@ function refreshBienDocs() {
 
    Une seule fonction la fabrique, à partir de la seule valeur que l'écran
    demande. Testée à part, elle ne peut pas produire de paire invalide. */
+function sfDetentionDepuisChamp(valeur) {
+  if (valeur === 'propre') return { mode_detention: 'propre', sci_id: null };
+  if (valeur)              return { mode_detention: 'sci',    sci_id: valeur };
+  return { mode_detention: null, sci_id: null };
+}
 // Créée depuis le formulaire, la SCI s'ajoute à la liste et y est choisie ; la saisie n'a pas bougé (v=137).
 function sfnCreerSci() {
   sfCreerSci(id => {
@@ -6886,11 +6891,6 @@ function sfnCreerSci() {
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
   });
-}
-function sfDetentionDepuisChamp(valeur) {
-  if (valeur === 'propre') return { mode_detention: 'propre', sci_id: null };
-  if (valeur)              return { mode_detention: 'sci',    sci_id: valeur };
-  return { mode_detention: null, sci_id: null };
 }
 
 function getFormData() {
@@ -9035,12 +9035,6 @@ let editingActionId = null;           // null = création, sinon édition
 let actionModalBienId = null;         // bien rattaché à l'action en cours
 let actionTypeAvant = null;           // son type avant modification : une offre déjà notée ne repose pas la question
 
-/* ⚠️ PAS DE « VISITE » ICI (v=98). Une visite se consigne dans son COMPTE
-   RENDU — date, grille, photos, suite à donner —, que la fiche montre dans son
-   onglet du même nom. Elle se saisissait aussi comme un « échange » de la
-   Négociation : deux endroits pour un même fait, que rien ne reliait. Une
-   visite tapée dans « Autre… » est redirigée vers son compte rendu
-   (sfEstUneVisite, dans saveAction). */
 /* UN GESTE QUI CHANGE LA SITUATION PROPOSE LE STATUT (THO-197, v=137), il ne le pose pas seul. Une offre
    envoyée fait entrer en négociation, ou relance celle qu'un refus avait arrêtée. null : le bien en est
    déjà là, ou plus loin ; la question ne changerait rien, elle ne se pose pas. */
@@ -9069,6 +9063,12 @@ async function sfProposerOffre(bienId) {
   if(currentBienId === bienId) bdRefresh();
   return true;
 }
+/* ⚠️ PAS DE « VISITE » ICI (v=98). Une visite se consigne dans son COMPTE
+   RENDU — date, grille, photos, suite à donner —, que la fiche montre dans son
+   onglet du même nom. Elle se saisissait aussi comme un « échange » de la
+   Négociation : deux endroits pour un même fait, que rien ne reliait. Une
+   visite tapée dans « Autre… » est redirigée vers son compte rendu
+   (sfEstUneVisite, dans saveAction). */
 const ACTION_TYPES = ['Appel téléphonique','Email envoyé',SF_OFFRE,'Relance','Rendez-vous','Document reçu','Note libre'];
 
 // « Visite », « 2e visite », « contre-visite »… : un fait qui a son compte rendu.

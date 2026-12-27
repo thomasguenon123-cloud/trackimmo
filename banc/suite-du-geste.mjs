@@ -99,8 +99,16 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
     const source = p.locator('[data-field="source"]');
     egal(nu(await source.innerText()), 'Réseau agence', 'la source');
     await source.scrollIntoViewIfNeeded(); await photo('8-source');
-    await p.evaluate(() => openActionModal('bien-nice'));
-    await choisir('act-type', 'Offre envoyée');
+    // « Faire une offre », pendant la visite, est une intention : aucune question, un bouton sur la lecture.
+    await p.evaluate(() => openNouvelleVisite('bien-nice', { type: 'achat' }));
+    await p.locator('[data-grille="suite"] button', { hasText: 'Faire une offre' }).click();
+    await p.click('#v-enregistrer');
+    const noter = p.locator('.sff-acts button', { hasText: 'Noter l’offre envoyée' });
+    await noter.waitFor(); await p.waitForTimeout(250);
+    attendre(await boite.count() === 0, 'une intention pose une question');
+    await photo('8b-offre-a-noter'); await deborde('la lecture d’une visite à suivre d’une offre');
+    await noter.click();
+    egal(await p.inputValue('#act-type'), 'Offre envoyée', 'l’échange n’est pas déjà choisi');
     await p.click('#adm-modal-save');
     await boite.waitFor();
     attendre(/Passer ce bien en « 1ère offre - Envoyée »/.test(nu(await boite.innerText())), 'le statut proposé : ' + nu(await boite.innerText()));
