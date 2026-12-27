@@ -8997,8 +8997,11 @@ async function bdAcqReprendreLoyers(loc, echus, b) {
   const lignes = sfLignesAGenerer(loc, new Date().getFullYear(), 1, bdAcq.passes, b);
   for(const l of allLoyers.filter(x => echus.some(e => sfMemeMois(x, e)))) {
     const { loyer_du, charges_dues, statut, montant_encaisse, charges_encaissees, notes } = lignes.find(x => sfMemeMois(l, x));
+    // Ce qu'on a écrit à la main reste ; la note d'un ancien prorata, elle, cède la place à la nouvelle.
+    const aLaMain = /^(Prorata loi 1989|Votre part depuis)/.test(l.notes || '') ? null : l.notes;
     const { error } = await db.from('loyers_mensuels')
-      .update({ locataire_id: loc.id, loyer_du, charges_dues, statut, montant_encaisse, charges_encaissees, notes }).eq('id', l.id);
+      .update({ locataire_id: loc.id, loyer_du, charges_dues, statut, montant_encaisse, charges_encaissees,
+                notes: [aLaMain, notes].filter(Boolean).join(' · ') || null }).eq('id', l.id);
     if(error) throw error;
   }
 }

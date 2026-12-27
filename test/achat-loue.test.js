@@ -113,6 +113,16 @@ test('un loyer inscrit avant l’achat et jamais pointé suit la réponse ; un l
   await a.ctx.bdAcqConfirmer();
   const maj = a.ecrits.filter(e => e[0] === 'update' && e[1] === 'loyers_mensuels');
   assert.deepEqual(maj.map(e => [e[3], ...court({ mois: 10, ...e[2] })]), [['oct', 10, 'Payé', 516, 39, 516, 39]]);
+  // Une note écrite à la main survit à la reprise ; celle d'un ancien prorata ne contredit pas la nouvelle (v=140).
+  const notes = async (passes, note) => {
+    const x = app({ loc: { bien_id: 'b' }, achat: { passes }, loyers: [l('oct', 10, { notes: note }), l('nov', 11, { notes: note })] });
+    await x.ctx.bdAcqConfirmer();
+    return x.ecrits.filter(e => e[0] === 'update' && e[1] === 'loyers_mensuels').map(e => e[2].notes);
+  };
+  const part = 'Votre part depuis l’achat : 20/31 jours';
+  assert.deepEqual(await notes('En attente', 'Chèque promis'), [`Chèque promis · ${part}`, 'Chèque promis']);
+  assert.deepEqual(await notes('En attente', 'Prorata loi 1989 : 30/31 jours'), [part, null]);
+  assert.match((await notes('Payé', 'Chèque promis'))[1], /^Chèque promis · Encaissé avant la mise en service/);
   // En reprise, le bien était déjà à vous : ses loyers en attente restent ce qu'ils sont.
   const r = app({ bien: { statut: 'Acheté' }, loc: { bien_id: 'b' }, achat: { mode: 'reprise', date: undefined }, loyers: Array.from({ length: 12 }, (_, i) => l('m' + i, i + 1)) });
   assert.equal(r.ctx.bdAcqEchus(r.b()).length, 0);
