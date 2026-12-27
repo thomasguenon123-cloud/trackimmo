@@ -43,12 +43,12 @@ test('RÉGRESSION — un mois de début nul ne produit aucune ligne', () => {
 // ── Le comptage qui décide s'il faut poser la question ─────────────────────
 
 test('un bail ancien a huit mois échus au 5 septembre', () => {
-  assert.equal(app.sfMoisEchusAGenerer(BAIL_ANCIEN, 2026, 1), 8);
+  assert.equal(app.sfLoyersEchus(BAIL_ANCIEN, 2026, 1).length, 8);
 });
 
 test('un bail entré ce mois-ci n’a rien d’échu — donc aucune question', () => {
   const loc = { ...BAIL_ANCIEN, date_entree: '2026-09-01' };
-  assert.equal(app.sfMoisEchusAGenerer(loc, 2026, 9), 0);
+  assert.equal(app.sfLoyersEchus(loc, 2026, 9).length, 0);
 });
 
 // ── Ce que la réponse produit ──────────────────────────────────────────────
@@ -126,11 +126,11 @@ test('RÉGRESSION — aucune question si les lignes existent déjà', () => {
      L'écran aurait promis l'inverse de ce qui se passe. */
   const existantes = [];
   for (let m = 1; m <= 8; m++) existantes.push({ bien_id: 'b1', mois: m, annee: 2026 });
-  assert.equal(app.sfMoisEchusAGenerer(BAIL_ANCIEN, 2026, 1, existantes), 0);
+  assert.equal(app.sfLoyersEchus(BAIL_ANCIEN, 2026, 1, existantes).length, 0);
 
   // Trois mois manquants sur les huit échus : trois à créer, donc on demande.
   const partielles = existantes.filter(l => l.mois > 3);
-  assert.equal(app.sfMoisEchusAGenerer(BAIL_ANCIEN, 2026, 1, partielles), 3);
+  assert.equal(app.sfLoyersEchus(BAIL_ANCIEN, 2026, 1, partielles).length, 3);
 });
 
 test('RÉGRESSION — le formulaire est refermé avant que la question s’ouvre', () => {

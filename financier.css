@@ -587,6 +587,7 @@
 .mfx-prorata{ display:flex; gap:var(--sf-space-4); align-items:flex-start;
   font-size:var(--sf-font-caption); color:var(--sf-text-3); margin-bottom:var(--sf-space-5);
   line-height:var(--sf-lh-normal); }
+.mfx-prorata svg{ flex:none; }
 .mfx-prorata b{ color:var(--sf-text); font-weight:var(--sf-weight-semibold); }
 .mfx-popup__x{ margin-left:auto; width:26px; height:26px; display:inline-flex;
   align-items:center; justify-content:center; background:transparent; border:0;
@@ -616,6 +617,7 @@
    fait que la sortir du flux et la placer au-dessus du reste. */
 #mfs-popup.mfx-popup{ position:fixed; z-index:calc(var(--sf-z-modal) + 10);
   width:min(420px, calc(100vw - 20px)); opacity:0; transform:translateY(-6px);
+  max-height:calc(100vh - 20px); max-height:calc(100dvh - 20px); overflow-y:auto;
   transition:opacity var(--sf-dur) var(--sf-ease), transform var(--sf-dur) var(--sf-ease); }
 #mfs-popup.mfx-popup.open{ opacity:1; transform:none; }
 #mfs-popup-backdrop{ position:fixed; inset:0; background:rgba(0,0,0,.45);
