@@ -74,3 +74,117 @@ test('un mois jamais suivi n’est pas peint en rouge dans la grille', () => {
   const trou = app(an(2026).filter(l => l.mois !== 6));
   assert.match(trou.mfSuiviCelluleLoyer(bien, 6, 2026), rouge, 'témoin : celui-là est réclamé');
 });
+
+// ─── L'année s'inscrit toute seule ─────────────────────────────────────────
+
+// Une table de loyers qui garde ce qu'on écrit, et se tient à une ligne par bien et par mois. `panne` : elle refuse.
+function base(ctx, lignes = [], { panne = {}, pause } = {}) {
+  const t = lignes.map(l => ({ user_id: 'u', ...l })), ecrits = [], notifs = [];
+  lire(ctx, 'db').from = table => {
+    const e = { op: 'select', filtres: [], opt: {} };
+    const jouer = async () => {
+      if (pause) await pause();
+      if (table !== 'loyers_mensuels') return { data: [], error: null };
+      if (e.op !== 'select') ecrits.push([e.op, JSON.parse(JSON.stringify(e.v))]);
+      if (panne[e.op]) return { data: null, error: { message: 'panne' } };
+      const vises = t.filter(r => e.filtres.every(([k, v]) => r[k] === v)), rend = l => ({ data: e.un ? l[0] || null : l.map(x => ({ ...x })), error: null });
+      if (e.op === 'select') return rend(vises);
+      if (e.op === 'update') { vises.forEach(r => Object.assign(r, e.v)); return rend(vises); }
+      const poses = [];
+      for (const v of [].concat(e.v)) {
+        const la = t.find(r => r.bien_id === v.bien_id && r.mois === v.mois && r.annee === v.annee);
+        if (la) { if (!e.opt.ignoreDuplicates) { Object.assign(la, v); poses.push(la); } continue; }
+        t.push({ id: `n-${v.annee}-${v.mois}`, ...v }); poses.push(t[t.length - 1]);
+      }
+      return rend(poses);
+    };
+    const q = new Proxy(function () {}, { get: (_, p) => {
+      if (p === 'then') return (ok, ko) => jouer().then(ok, ko);
+      return (...a) => {
+        if (['update', 'upsert', 'insert', 'delete'].includes(p)) Object.assign(e, { op: p, v: a[0], opt: a[1] || {} });
+        else if (p === 'eq') e.filtres.push(a); else if (p === 'maybeSingle' || p === 'single') e.un = true;
+        return q;
+      };
+    } });
+    return q;
+  };
+  ctx.showNotif = (m, rouge) => notifs.push([m, !!rouge]);
+  injecter(ctx, { sfLoyersLus: true, sfBiensCharges: true });
+  return { t, ecrits, notifs };
+}
+const aInscrire = ctx => Array.from(ctx.sfLoyersAInscrire(), r => `${r.mois}/${r.annee}`);
+const DOUZE = a => Array.from({ length: 12 }, (_, i) => `${i + 1}/${a}`);
+
+test('en janvier, les loyers de l’année s’inscrivent seuls, une seule fois', async () => {
+  const ctx = app(an(2026), { jour: '2027-01-03' }), b = base(ctx, an(2026));
+  // Deux pages s'ouvrent ensemble : une seule écriture.
+  assert.deepEqual(await Promise.all([ctx.sfInscrireLoyers(), ctx.sfInscrireLoyers()]), [12, 12]);
+  const nees = b.t.filter(l => l.annee === 2027);
+  assert.deepEqual(nees.map(l => [l.mois, l.locataire_id, l.loyer_du, l.charges_dues, l.statut, l.montant_encaisse])[0], [1, 'l', 700, 150, 'En attente', null]);
+  assert.equal(nees.length, 12);
+  assert.equal(b.ecrits.length, 1);
+  assert.equal(lire(ctx, 'allLoyers').length, 24, 'elles sont en mémoire');
+  assert.equal(await ctx.sfInscrireLoyers(), 0);
+  assert.equal(b.ecrits.length, 1, 'rien à refaire');
+  assert.deepEqual(b.notifs, [], 'personne n’a rien demandé');
+});
+
+test('ce qui s’inscrit : ni une année jamais suivie, ni un mois isolé, ni un bail sans suivi', () => {
+  const j = (lignes, opt) => aInscrire(app(lignes, { jour: '2027-01-03', ...opt }));
+  assert.deepEqual(j(an(2026)), DOUZE(2027), 'témoin');
+  assert.deepEqual(j([ligne(3, 2024), ...an(2026)]), DOUZE(2027), 'un mois isolé de 2024 n’en appelle aucun autre');
+  assert.deepEqual(j(an(2025)), [...DOUZE(2026), ...DOUZE(2027)], 'une année entière sans ouvrir Stonefolio');
+  assert.deepEqual(j([]), [], 'jamais suivi');
+  assert.deepEqual(j([], { loc: { date_entree: '2027-02-15' } }), DOUZE(2027).slice(1), 'enregistré avant son début');
+  assert.deepEqual(j(an(2026).map(l => ({ ...l, bien_id: 'autre' })), { loc: { date_entree: '2027-02-15' } }), [], 'venu d’un autre logement');
+  assert.deepEqual(j(an(2026), { loc: { statut: 'Sorti', date_sortie: '2027-03-31' } }), []);
+  assert.deepEqual(j(an(2026), { loc: { statut: 'Préavis', date_sortie: '2027-02-10' } }), ['1/2027', '2/2027'], 'jusqu’à son départ');
+  assert.deepEqual(j(an(2026), { bien: { statut: 'Compromis signé' } }), []);
+  assert.deepEqual(j(an(2026), { bien: { is_test: true } }), [], 'un bien de test ne compte pas');
+  assert.deepEqual(j([ligne(3, 2027)], { bien: { date_achat: '2027-03-20' } }), DOUZE(2027).slice(3), 'rien d’avant l’achat');
+});
+
+test('rien ne s’inscrit sur une lecture en échec, et un refus reste discret', async () => {
+  const ctx = app(an(2026), { jour: '2027-01-03' }), b = base(ctx, an(2026));
+  ctx.sfPrendreFinances({ data: null, error: { message: 'panne' } }, { data: [], error: null });
+  injecter(ctx, { allLoyers: an(2026) });
+  assert.equal(await ctx.sfInscrireLoyers(), 0);
+  assert.equal(b.ecrits.length, 0);
+  ctx.sfPrendreFinances({ data: an(2026), error: null }, { data: [], error: null });
+  assert.equal(await ctx.sfInscrireLoyers(), 12, 'témoin : relus, ils s’inscrivent');
+
+  const non = app(an(2026), { jour: '2027-01-03' }), n = base(non, an(2026), { panne: { upsert: true } });
+  non.console = { error() {}, warn() {} };
+  const vrai = console.error; console.error = () => {};
+  try { assert.equal(await non.sfInscrireLoyers(), 0); } finally { console.error = vrai; }
+  assert.deepEqual(n.notifs, []);
+  assert.deepEqual(dus(app(an(2026), { jour: '2027-02-10' })), ['1/2027', '2/2027'], 'et l’écran dit quand même ce qui est dû');
+});
+
+test('un autre appareil est passé avant : rien n’est réécrit, on relit', async () => {
+  const faits = an(2027, { ...RIEN }); Object.assign(faits[0], { statut: 'Payé', montant_encaisse: 700, charges_encaissees: 150 });
+  const ctx = app(an(2026), { jour: '2027-01-08' }), b = base(ctx, [...an(2026), ...faits]);
+  await ctx.sfInscrireLoyers();
+  assert.equal(b.t.length, 24);
+  const janvier = lire(ctx, 'allLoyers').find(l => l.annee === 2027 && l.mois === 1);
+  assert.deepEqual([janvier.statut, janvier.montant_encaisse], ['Payé', 700]);
+});
+
+test('une révision enregistrée d’avance : chaque mois naît à son loyer, et une révision ultérieure les rattrape', () => {
+  const avance = { loyer_bail_hc: 720, revisions: [{ premier_mois: '2027-03', date_revision: '2027-03-01', loyer_avant: 700 }] };
+  const ctx = app(an(2026), { jour: '2027-01-03', loc: avance });
+  assert.deepEqual(Array.from(ctx.sfLoyersAInscrire(), r => r.loyer_du).slice(0, 4), [700, 700, 720, 720]);
+  // Révisé après coup : les lignes nées en janvier à l'ancien loyer suivent.
+  const sans = app(an(2026), { jour: '2027-01-03' }), lignes = Array.from(sans.sfLoyersAInscrire());
+  const p = sans.sfRevisionReprise(lignes, LOC, { ...LOC, ...avance });
+  assert.deepEqual(Array.from(p.aChanger, x => [x.ligne.mois, x.nouveau])[0], [3, 720]);
+  assert.equal(p.aChanger.length, 10);
+});
+
+test('annuler en janvier un congé de l’an passé rend aussi les mois de l’an passé', async () => {
+  const lignes = an(2026).filter(l => l.mois < 11), ctx = app(lignes, { jour: '2027-01-10', loc: { statut: 'Préavis', date_sortie: '2026-10-31' } }), b = base(ctx, lignes);
+  ctx.sfConfirmer = async () => true; ctx.loadLocataires = async () => {};
+  await ctx.sfCongeRevoquer('l');
+  assert.deepEqual(b.t.filter(l => l.annee === 2026).length, 12);
+  assert.deepEqual(b.t.filter(l => l.annee === 2027).length, 12);
+});

@@ -1783,6 +1783,8 @@ async function loadAndStart(chargement) {
   } else {
     navigate('accueil');
   }
+  // Sans attendre : l'accueil s'affiche, et se redessine si l'année vient de s'inscrire.
+  sfInscrireLoyers().then(n => { if (n) sfRafraichirAccueil(); });
 }
 
 // Réagir aux changements de hash (navigation profonde / bouton retour)
@@ -11233,6 +11235,7 @@ async function renderModuleFinancier(el) {
   // allSCI alimente la « Déclaration fiscale » de l'onglet Performance
   await Promise.all([loadLocataires(), loadMfFinancialData(), mfLirePrets(),
                      allSCI.length ? null : loadSCIList(), mfLoadBilans()]);
+  await sfInscrireLoyers();
   if (currentPage !== 'module-financier') return;   // on a quitté la page entre-temps
 
   mfRenderShell();
@@ -11352,6 +11355,7 @@ async function renderLocatairesPage(el) {
   </div></div>`;
   if(!allBiens.length && currentUser) await loadBiens();
   await Promise.all([loadLocataires(), loadMfFinancialData()]);
+  await sfInscrireLoyers();
   if (currentPage !== 'locataires') return;   // on a quitté la page entre-temps
   el.innerHTML = `
   <div class="mf-page"><div class="mfx-wrap">
@@ -12341,8 +12345,6 @@ function renderMfSuivi(c) {
       <div class="sff-block__h">
         <p class="sff-block__t">Loyers et charges, mois par mois</p>
         <div class="sff-block__a">
-          <button class="sf-btn sf-btn--secondary sf-btn--sm" onclick="mfGenerateMissingLoyers(${annee})"
-            title="Crée les lignes de loyer manquantes pour ${annee}, prorata loi 1989 compris">Générer les loyers ${annee}</button>
           <button class="sf-btn sf-btn--secondary sf-btn--sm" onclick="exportLoyersCSV(${annee})"
             title="Exporte les lignes de loyer ${annee} au format CSV">${sfAccIcon('doc', 15)} Loyers</button>
           <button class="sf-btn sf-btn--secondary sf-btn--sm" onclick="exportChargesCSV(${annee})"
@@ -12683,51 +12685,6 @@ async function mfCreateLoyerLine(bienId, locataireId, mois, annee) {
   } catch(e) {
     showNotif('Erreur : ' + e.message, true);
   }
-}
-
-// ── Génération massive des loyers manquants pour une année ──
-async function mfGenerateMissingLoyers(annee) {
-  if(!(await sfConfirmer({ titre: 'Générer les loyers manquants',
-    question: `Générer toutes les lignes de loyer manquantes pour ${annee} ?`,
-    detail: "Le prorata de la loi de 1989 s'applique aux mois d'entrée et de sortie.",
-    ok: 'Générer' }))) return;
-
-  let created = 0, skipped = 0;
-  const biens = sfBiensComptes().filter(b => b.statut === 'Acheté');
-  for(const b of biens) {
-    for(let m = 1; m <= 12; m++) {
-      const loc = mfLocataireForBienMonth(b.id, m, annee);
-      if(!loc || !sfPossede(b, m, annee)) { skipped++; continue; }
-      const existing = mfFindLoyer(b.id, m, annee);
-      if(existing) { skipped++; continue; }
-
-      const prorata = sfProrataBail(loc, m, annee);
-      // ⚠️ `jours` et non `loyer` : un bail à loyer nul — charges seules, cas
-      // d'un logement de fonction — doit quand même produire sa ligne.
-      if(prorata.jours === 0) { skipped++; continue; }
-
-      try {
-        const { data, error } = await db.from('loyers_mensuels').insert({
-          user_id: currentUser.id,
-          bien_id: b.id,
-          locataire_id: loc.id,
-          mois: m, annee,
-          loyer_du: prorata.loyer,
-          charges_dues: prorata.charges,
-          statut: 'En attente',
-          notes: sfNoteProrata(prorata)
-        }).select().maybeSingle();
-        if(error) throw error;
-        if(data) { allLoyers.push(data); created++; }
-      } catch(e) {
-        console.error('[mfGenerateMissingLoyers]', b.id, m, e);
-      }
-    }
-  }
-  showNotif(`${created} ligne(s) créée(s), ${skipped} déjà présente(s) ou sans locataire`);
-  const c = document.getElementById('mf-content');
-  if(c) renderMfSuivi(c);
-    mfMajBadges();
 }
 
 // ── Popup encaissement (clic sur ••• d'une cellule loyer) ──
@@ -14612,19 +14569,14 @@ async function sfCongeRevoquer(locId) {
   const nom = [loc.prenom, loc.nom].filter(Boolean).join(' ') || 'ce locataire';
   const sortie = loc.date_sortie;                       // avant d'être effacée
   const anneeEnCours = new Date().getFullYear();
-  // ⚠️ `autoGenerateLoyers` ne régénère QUE l'année en cours. Une échéance
-  // supprimée sur une année ultérieure ne revient donc pas toute seule : on
-  // le dit AVANT, au lieu de le laisser découvrir.
-  const auDela = !!sortie && parseInt(sortie.slice(0, 4), 10) > anneeEnCours;
+  // Une sortie prévue l'an prochain : ses loyers s'inscriront l'an prochain, tout seuls (v=144).
 
   const ok = await sfConfirmer({
     titre: 'Annuler le congé',
     question: `Annuler le congé de ${nom} ?`,
     detail: `Le locataire redevient <strong>actif</strong>, sa date de sortie est effacée, le mois
              de sortie repasse au <strong>loyer plein</strong> et les échéances de ${anneeEnCours}
-             sont régénérées. Les encaissements déjà pointés sont conservés.
-             ${auDela ? `<br><br>${sfAccIcon('alerte',13)} Les échéances de <strong>${sortie.slice(0,4)}</strong> supprimées par
-             le congé ne sont pas restaurées ici : elles se regénèrent depuis le Suivi mensuel.` : ''}`,
+             sont régénérées. Les encaissements déjà pointés sont conservés.`,
     ok: 'Annuler le congé', annuler: 'Ne rien changer' });
   if(!ok) return;
 
@@ -14660,7 +14612,8 @@ async function sfCongeRevoquer(locId) {
     }
   }
 
-  const gen = await autoGenerateLoyers(loc);
+  // D'abord les mois d'une année passée que le congé avait retirés : ceux de l'année en cours les diraient « jamais suivis ».
+  const gen = await sfInscrireLoyers() + await autoGenerateLoyers(loc);
   showNotif(`Congé annulé${rendu ? ` · ${MOIS_LONGS[rendu.mois - 1].toLowerCase()} remis à ${sfEur(rendu.montant)}` : ''}`
           + `${gen ? ` · ${gen} loyer${gen > 1 ? 's' : ''} régénéré${gen > 1 ? 's' : ''}` : ''}`);
   if(typeof loadMfFinancialData === 'function') await loadMfFinancialData();
@@ -17175,6 +17128,7 @@ function sfLireCharges() {
 function sfPrendreFinances(loyersRes, chargesRes) {
   if(loyersRes.error)  showNotif('Erreur loyers : '+loyersRes.error.message, true);
   if(chargesRes.error) showNotif('Erreur charges : '+chargesRes.error.message, true);
+  sfLoyersLus = !loyersRes.error;
   allLoyers  = sfLoyersAVous(sfLignesComptees(loyersRes.data  || []));
   sfPoserCharges(sfLignesComptees(chargesRes.data || []));
 }
@@ -18513,22 +18467,65 @@ async function autoGenerateLoyers(loc, statutPasses = 'En attente') {
      ⚠️ Si la sélection ne rend rien d'exploitable, on annonce ZÉRO : sous-
      estimer fait dire « aucun nouveau loyer », ce qui est au pire incomplet.
      Sur-estimer fait affirmer une création qui n'a pas eu lieu. */
+  const { nb, error } = await sfEcrireLoyers(rows);
+  if(error) {
+    console.error('autoGenerateLoyers', error);
+    showNotif('Loyers : '+error.message, true);
+  }
+  return nb;
+}
+// Une ligne existante n'est jamais réécrite. Rend le nombre de lignes RÉELLEMENT créées.
+async function sfEcrireLoyers(rows) {
   const { data, error } = await db.from('loyers_mensuels').upsert(rows, {
     onConflict: 'user_id,bien_id,mois,annee',
     ignoreDuplicates: true,
   }).select();
-  if(error) {
-    console.error('autoGenerateLoyers', error);
-    showNotif('Loyers : '+error.message, true);
-    return 0;
-  }
+  if(error || !Array.isArray(data)) return { nb: 0, error };
   /* Les lignes créées entrent en mémoire : sans cela, le Suivi mensuel et les
      compteurs ne les voient qu'au prochain rechargement complet — un écran qui
      annonce « 3 loyers générés » et n'en montre aucun. */
-  if(Array.isArray(data)) {
-    for(const l of sfLignesComptees(data)) if(!allLoyers.some(x => x.id === l.id)) allLoyers.push(l);
+  for(const l of sfLignesComptees(data)) if(!allLoyers.some(x => x.id === l.id)) allLoyers.push(l);
+  return { nb: data.length, error: null };
+}
+
+/* L'ANNÉE S'INSCRIT TOUTE SEULE (THO-199, v=144). Au 1er janvier, les loyers de l'année n'existaient pas : il
+   fallait trouver « Générer les loyers 2027 ». Le bail les fait naître ; ils s'inscrivent donc à la lecture, sans
+   geste ni question, « En attente ». Rien n'est déclaré payé, et une ligne existante ne bouge jamais.
+   Fonction pure : les lignes qui manquent aux baux en cours. Le même prédicat décide de créer et de réclamer.
+   ⚠️ Rien pour un bail jamais suivi (la fiche du locataire a posé la question des loyers passés), ni pour un
+   locataire venu d'un autre logement, dont on ne sait pas depuis quand il est ici (v=139). */
+function sfLoyersAInscrire() {
+  const an = new Date().getFullYear(), out = [];
+  for(const bien of sfBiensComptes()) {
+    const loc = bien.statut === 'Acheté' ? sfLocataireEnPlace(bien.id) : null;
+    if(!loc) continue;
+    const siennes = allLoyers.filter(l => l.locataire_id === loc.id), ici = siennes.filter(l => l.bien_id === bien.id);
+    // Un bail enregistré l'an dernier pour cette année : il n'avait encore rien à inscrire.
+    const neuf = !siennes.length && String(loc.date_entree || '').slice(0, 4) === String(an);
+    if(!ici.length && !neuf) continue;
+    for(let a = neuf ? an : Math.min(...ici.map(l => Number(l.annee))); a <= an; a++)
+      out.push(...sfLignesAGenerer(loc, a, sfMoisDebutGeneration(loc, a, bien), 'En attente', bien)
+        .filter(r => (neuf || sfLoyerSuivi(loc, r.mois, a)) && !allLoyers.some(x => sfMemeMois(x, r))));
   }
-  return Array.isArray(data) ? data.length : 0;
+  return out;
+}
+/* Deux pages qui s'ouvrent ensemble attendent la même écriture. ⚠️ Rien tant que les loyers n'ont pas été LUS : une
+   lecture en échec rend une liste vide, et tout paraîtrait manquer. Un échec reste dans la console : personne n'a
+   rien demandé, et les écrans savent lire un mois sans ligne. */
+let sfLoyersLus = false, sfInscription = null;
+function sfInscrireLoyers() {
+  if(!sfInscription) sfInscription = sfInscrireLoyersManquants()
+    .catch(e => { console.error('sfInscrireLoyers', e?.message); return 0; })
+    .finally(() => { sfInscription = null; });
+  return sfInscription;
+}
+async function sfInscrireLoyersManquants() {
+  const rows = currentUser && sfLoyersLus ? sfLoyersAInscrire() : [];
+  if(!rows.length) return 0;
+  const { nb, error } = await sfEcrireLoyers(rows);
+  if(error) throw error;
+  if(nb < rows.length) await loadMfFinancialData();   // un autre appareil est passé avant : on relit
+  return nb;
 }
 
 // ══════════════════════════════════════════════════════
