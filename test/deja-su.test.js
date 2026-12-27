@@ -174,6 +174,17 @@ test('un revenu illisible, dans la section fermée, se montre', async () => {
   assert.deepEqual([details.ouvert, els['loc-revenus'].foyer, ecrits.length], ['open', true, 0]);
 });
 
+test('« Sorti » demande sa date de sortie, comme « Préavis » (THO-199, v=144)', async () => {
+  for (const statut of ['Sorti', 'Préavis']) {
+    const { ctx, els, ecrits } = app({ champs: { ...FENETRE, 'loc-nom': 'Essai', 'loc-bien': '', 'loc-date-sortie': '' } }), dits = [];
+    ctx.document.querySelector = () => ({ value: statut });
+    ctx.showNotif = t => dits.push(t);
+    await ctx.saveLocataire();
+    assert.deepEqual([els['loc-date-sortie'].foyer, ecrits.length], [true, 0], statut);
+    assert.match(dits[0], /^Renseignez la date de sortie/);
+  }
+});
+
 // ─── 11. La visite et la fiche ─────────────────────────────────────────────
 
 test('la ville retirée d’une adresse, jamais un nom de rue', () => {

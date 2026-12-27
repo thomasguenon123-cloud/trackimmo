@@ -3147,12 +3147,13 @@ function renderAccueil(el) {
 
   // Temps loue, en BIEN-MOIS sur 12 mois glissants : un bien loue 6 mois sur
   // 12 ne vaut pas un bien loue toute l'annee, ce qu'un comptage a l'instant t
-  // ne saurait pas dire. Une ligne de loyer n'existe que pour un bail actif.
+  // ne saurait pas dire. Compté sur les BAUX (v=144) : les lignes de loyer ne
+  // disent que ce qui a été suivi, et un bail de 2024 paraissait vide.
   const mois12 = mf12LastMonths();
   let bmLoues = 0;
   for (const b of acquis)
     for (const m of mois12)
-      if (sfPossede(b, m.mois, m.annee) && allLoyers.some(l => l.bien_id === b.id && l.mois === m.mois && l.annee === m.annee)) bmLoues++;
+      if (sfMoisLoue(b, m.mois, m.annee)) bmLoues++;
   const tauxLoue = bmTotal ? Math.round((bmLoues / bmTotal) * 100) : null;
 
   const sansLoyerProsp = prospection.filter(b => !((parseFloat(b.loyer_en_etat) || 0) > 0)).length;
@@ -11044,8 +11045,11 @@ function sfLocataireEnPlace(bienId, locataires) {
    ⚠️ Sans locataire identifié, on ne juge pas : une ligne orpheline reste
    visible. Cacher une donnée qu'on ne sait pas interpréter est pire que de la
    montrer.                                                                  */
+// Un candidat n'a pas encore de bail : sa date d'entrée est un projet, pas une dette (v=144).
+function sfBailCommence(loc) { return loc?.statut !== 'Candidat'; }
 function sfBailCouvre(loc, mois, annee) {
   if(!loc) return true;
+  if(!sfBailCommence(loc)) return false;
   // Un locataire déjà en place : ses loyers d'avant l'achat étaient ceux du vendeur (v=133).
   if(!sfPossede(allBiens.find(b => b.id === loc.bien_id), mois, annee)) return false;
   return mfDaysOccupiedInMonth(mois, annee, loc.date_entree, loc.date_sortie) > 0;
@@ -11155,7 +11159,6 @@ function mfLoyersNonSoldes(annee, bienId) {
     if (bien.statut !== 'Acheté') continue;
     if (bienId && bien.id !== bienId) continue;
     if (!sfBienCompte(bien)) continue;
-    const suivi = mfDansLePerimetre(bien, annee);
     for (let m = 1; m <= 12; m++) {
       const l   = mfFindLoyer(bien.id, m, annee);
       const loc = sfLocataireDuLoyer(l, bien.id, m, annee);
@@ -11169,7 +11172,7 @@ function mfLoyersNonSoldes(annee, bienId) {
       if (etat !== 'ko' && etat !== 'part' && !manquante) continue;
       // Un acompte versé avant l'échéance n'est pas un loyer échu : le reste est « à venir ».
       if (!sfEcheancePassee(m, annee, loc)) continue;
-      if (!l && !suivi && !sfLoyerSuivi(loc, m, annee)) continue;
+      if (!l && !sfLoyerSuivi(loc, m, annee)) continue;
       const { du, reste, charges } = sfResteDuMois(l, loc, m, annee);
       if (reste <= 0) continue;
       out.push({ ligne: l || null, bien, locataire: loc, mois: m, annee, du, charges, mot: sfLoyerNom(l),
@@ -11179,12 +11182,17 @@ function mfLoyersNonSoldes(annee, bienId) {
   return out.sort((a, b) => (a.mois - b.mois) || String(a.bien.id).localeCompare(String(b.bien.id)));
 }
 
-/* Un exercice sans aucune ligne (rien ne les crée au 1er janvier) n'est écarté que si ce bail n'a jamais été
-   suivi : une ligne plus ancienne, ou le mois en cours, suffit pour qu'un mois sans ligne se dise. */
+/* CE MOIS EST-IL SUIVI ? (THO-199, v=144) SOURCE UNIQUE, pour créer une ligne de loyer comme pour réclamer un mois
+   qui n'en a pas. Le mois en cours : oui. Sinon, ce bail (même locataire, même bien) a une ligne plus ancienne, et ce
+   mois est de l'année en cours ou aucune ligne n'est plus récente. Sans cette fin, pointer un seul mois d'une année
+   jamais suivie faisait réclamer les onze autres. */
+const sfRangLigne = l => Number(l.annee) * 12 + Number(l.mois);
 function sfLoyerSuivi(loc, mois, annee) {
-  const rang = annee * 12 + mois, auj = new Date();
-  return rang === auj.getFullYear() * 12 + auj.getMonth() + 1
-      || allLoyers.some(l => l.locataire_id === loc?.id && Number(l.annee) * 12 + Number(l.mois) < rang);
+  const rang = annee * 12 + mois, auj = new Date(), an = auj.getFullYear();
+  if (rang === an * 12 + auj.getMonth() + 1) return true;
+  if (!loc) return false;
+  const rangs = allLoyers.filter(l => l.locataire_id === loc.id && l.bien_id === loc.bien_id).map(sfRangLigne);
+  return rangs.some(r => r < rang) && (annee === an || !rangs.some(r => r > rang));
 }
 /* TOUS les loyers échus qui manquent, du plus ancien au plus récent (THO-198, v=142) : l'exercice est un choix
    d'affichage, une dette ne s'efface pas le 1er janvier. Bornés aux trois ans pendant lesquels un loyer peut se
@@ -11203,6 +11211,13 @@ function sfLoyersDus() {
    « trois de vos trois biens sont vacants » pour une année où deux étaient
    loués. `mfLocataireForBienMonth` fait déjà le bon calcul, par chevauchement
    des dates de bail. */
+// Ce mois-là, ce bien était-il loué ? Un loyer reçu d'un locataire depuis supprimé le dit aussi (v=144).
+function sfMoisLoue(bien, mois, annee) {
+  if (!sfPossede(bien, mois, annee)) return false;
+  if (mfLocataireForBienMonth(bien.id, mois, annee)) return true;
+  const l = mfFindLoyer(bien.id, mois, annee);
+  return !!l && !allLocataires.some(x => x.id === l.locataire_id) && sfLigneEncaissee(l);
+}
 function mfLoueSurExercice(bien, annee) {
   const nb = mfMoisEcoules(annee) || 12;
   for (let m = 1; m <= nb; m++) if (sfPossede(bien, m, annee) && mfLocataireForBienMonth(bien.id, m, annee)) return true;
@@ -12208,7 +12223,9 @@ function mfLocataireForBienMonth(bienId, mois, annee) {
   const lastDay = new Date(annee, mois - 1, mfDaysInMonth(mois, annee));
   return allLocataires.find(l => {
     if(l.bien_id !== bienId) return false;
-    if(!l.date_entree) return false;
+    if(!l.date_entree || !sfBailCommence(l)) return false;
+    // Parti sans date de sortie : on ne sait plus quels mois étaient les siens. Sa fiche la demande (v=144).
+    if(l.statut === 'Sorti' && !l.date_sortie) return false;
     const entry = new Date(l.date_entree + 'T00:00:00');
     if(entry > lastDay) return false;
     if(l.date_sortie) {
@@ -12457,7 +12474,9 @@ function mfSuiviCelluleLoyer(b, mois, annee) {
   if (!l && loc) {
     const p = sfProrataBail(loc, mois, annee);
     const etat = sfLoyerEtat(null, mois, annee, loc);
-    return `<td class="mfx-cell ${etat === 'avenir' ? 'mfx-cell--avenir' : 'mfx-cell--ko'}"
+    // Un mois que personne n'a jamais suivi n'est réclamé nulle part : il ne s'affiche pas en rouge (v=144).
+    const suivi = etat === 'avenir' || sfLoyerSuivi(loc, mois, annee);
+    return `<td class="mfx-cell ${etat === 'avenir' || !suivi ? 'mfx-cell--avenir' : 'mfx-cell--ko'}"
       onclick="mfCreateLoyerLine('${b.id}','${loc.id}',${mois},${annee})"
       title="${titreMois} : ligne à générer${p.prorata ? ` · prorata ${p.jours}/${p.joursMois} jours` : ''}">${fmt(p.loyer)}<span class="mfx-cell__more" onclick="event.stopPropagation();mfOpenEncaissementPopup(event,'${b.id}',${mois},${annee})" title="Encaissement détaillé">•••</span></td>`;
   }
@@ -18074,8 +18093,10 @@ async function saveLocataire() {
      statut à lui seul n'a aucun effet : `mfEcheancesBail` ne produit l'échéance
      de départ que si `date_sortie` existe, et le prorata du dernier mois en
      découle. On le dit au lieu de laisser croire qu'un congé est enregistré. */
-  if(data.statut === 'Préavis' && !data.date_sortie) {
-    showNotif('Renseignez la date de sortie : un préavis sans date de départ ne déclenche rien', true);
+  // « Sorti » non plus : sans sa date, on réclamerait encore son loyer, ou on perdrait ceux qu'il devait (v=144).
+  if((data.statut === 'Préavis' || data.statut === 'Sorti') && !data.date_sortie) {
+    showNotif(data.statut === 'Sorti' ? 'Renseignez la date de sortie : elle arrête ses loyers'
+      : 'Renseignez la date de sortie : un préavis sans date de départ ne déclenche rien', true);
     document.getElementById('loc-date-sortie')?.focus();
     return;
   }

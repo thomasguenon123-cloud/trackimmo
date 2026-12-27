@@ -99,13 +99,13 @@ test('une charge lissée ne compte pas pour les mois du vendeur, une charge pay�
 });
 
 test('un bien acheté avec son locataire : rien d’avant l’achat n’est dû, ni généré', () => {
-  const a = app({ bien: { date_achat: '2026-10-12' }, loyers: [loyer(11, 'En attente')], locataires: [{ ...BAIL }] });
+  const a = app({ bien: { date_achat: '2026-10-12' }, loyers: [loyer(10, 'En attente')], locataires: [{ ...BAIL }] });
   assert.equal(a.ctx.sfMoisDebutGeneration(BAIL), 10);
   assert.equal(a.ctx.sfMoisDebutGeneration(BAIL, 2025), null);
   assert.deepEqual(Array.from(a.ctx.mfLoyersNonSoldes(2026), x => x.mois), [10, 11, 12]);
   assert.match(a.ctx.mfSuiviCelluleLoyer(a.bien(), 9, 2026), /avant votre achat/);
   assert.doesNotMatch(a.ctx.mfSuiviCelluleLoyer(a.bien(), 10, 2026), /avant votre achat/);
-  const sans = app({ loyers: [loyer(11, 'En attente')], locataires: [{ ...BAIL }] });
+  const sans = app({ loyers: [loyer(1, 'En attente')], locataires: [{ ...BAIL }] });
   assert.equal(sans.ctx.sfMoisDebutGeneration(BAIL), 1, 'témoin : sans date d’achat, toute l’année');
   assert.equal(sans.ctx.mfLoyersNonSoldes(2026).length, 12);
 });
