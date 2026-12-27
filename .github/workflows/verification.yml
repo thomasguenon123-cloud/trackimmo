@@ -90,3 +90,5 @@ jobs:
         run: node banc/achat-loue.mjs
       - name: Les loyers qui manquent, sous leur vrai nom, d'une année sur l'autre
         run: node banc/loyers-dus.mjs
+      - name: Pointer un loyer, l'annuler, et l'année qui s'inscrit seule
+        run: node banc/gestes-loyers.mjs

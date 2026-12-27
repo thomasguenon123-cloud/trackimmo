@@ -2953,11 +2953,12 @@ function sfLoyerEtat(ligne, mois, annee, locataire) {
 // oublie disparaissait donc de l'agenda le lendemain de son echeance, au moment
 // precis ou il devenait interessant. On ne retire desormais une echeance passee
 // que si elle a effectivement ete pointee.
-function sfLoyersAttendus() {
+// `jusqua` : l'horizon. 60 jours à l'accueil, la fin du troisième mois pour l'échéancier des Locataires.
+function sfLoyersAttendus(jusqua) {
   const out = [];
   const now = new Date();
   const aujourdhui = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const fin = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 60);
+  const fin = jusqua || new Date(now.getFullYear(), now.getMonth(), now.getDate() + SF_AGENDA_JOURS);
 
   for (const loc of allLocataires) {
     // Preavis compris : le conge donne ne suspend pas le loyer, il en annonce
@@ -2967,8 +2968,9 @@ function sfLoyersAttendus() {
     const bien = allBiens.find(b => b.id === loc.bien_id);
     const jourBail = Math.min(Math.max(parseInt(loc.jour_paiement, 10) || 5, 1), 31);
 
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; ; i++) {
       const premier = new Date(now.getFullYear(), now.getMonth() + i, 1);
+      if (premier > fin) break;
       const mois = premier.getMonth() + 1, annee = premier.getFullYear();
       const jour = sfJourEcheance(loc, mois, annee);
       const d = new Date(annee, mois - 1, jour);
@@ -8266,7 +8268,7 @@ async function renderBienDetail(el) {
                       <div class="bd-loc-name">${esc([locActif.prenom,locActif.nom].filter(Boolean).join(' ')||'—')}</div>
                       <div class="bd-loc-sub">${esc(locActif.email||locActif.telephone||'')}${sfLoyerBail(locActif)?` · ${sfEurJuste(sfLoyerBail(locActif))} /mois HC`:''}</div>
                     </div>
-                    <span class="bd-occ ${occupation.type}">${occupation.label}</span>
+                    ${sfPastilleOccupation(occupation)}
                   </div>` : `
                   <p class="sff-inline">Aucun locataire actif
                     <button class="sff-add" onclick="openLocataireModal(null)">${sfAccIcon('plus',13)} Ajouter</button>
@@ -11233,9 +11235,9 @@ function sfLoyerSuivi(loc, mois, annee) {
    d'affichage, une dette ne s'efface pas le 1er janvier. Bornés aux trois ans pendant lesquels un loyer peut se
    réclamer (loi du 6 juillet 1989, art. 7-1) : au-delà, l'alerte ne mènerait plus à rien. */
 const SF_LOYER_DU_ANS = 3;
-function sfLoyersDus() {
+function sfLoyersDus(bienId) {
   const auj = new Date(), an = auj.getFullYear(), limite = (an - SF_LOYER_DU_ANS) * 12 + auj.getMonth() + 1, out = [];
-  for (let a = an - SF_LOYER_DU_ANS; a <= an; a++) out.push(...mfLoyersNonSoldes(a).filter(x => a * 12 + x.mois >= limite));
+  for (let a = an - SF_LOYER_DU_ANS; a <= an; a++) out.push(...mfLoyersNonSoldes(a, bienId).filter(x => a * 12 + x.mois >= limite));
   return out;
 }
 
@@ -12102,7 +12104,7 @@ function renderMfPortefeuille(c) {
     ['all',      'Tous',          jeux.all.length],
     ['occupied', 'Loués',         jeux.occupied.length],
     ['vacant',   'Vacants',       jeux.vacant.length],
-    ['unpaid',   'Avec impayés',  jeux.unpaid.length],
+    ['unpaid',   'Loyer manquant', jeux.unpaid.length],
   ];
   const tris = [
     ['cf-desc',        'Cashflow décroissant'],
@@ -12150,11 +12152,7 @@ function mfCarteBien(b, annee) {
     && new Date(x.date_charge).getFullYear() === annee
     && (new Date(x.date_charge).getMonth() + 1) <= r.mois)).length;
 
-  const pastille = occ.type === 'vacant'
-    ? `<span class="sf-pill sf-pill--alert"><span class="sf-dot"></span>Vacant</span>`
-    : occ.type === 'impaye'
-      ? `<span class="sf-pill sf-pill--loss"><span class="sf-dot"></span>Impayés</span>`
-      : `<span class="sf-pill sf-pill--gain"><span class="sf-dot"></span>Loué</span>`;
+  const pastille = sfPastilleOccupation(occ);
 
   const entree = loc?.date_entree
     ? new Date(loc.date_entree).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })
@@ -12466,11 +12464,7 @@ function mfSuiviLignesBien(b, annee) {
     totalCharges += mfSumChargesMonth(b.id, m, annee);
   }
   const occ = mfStatutOccupation(b.id);
-  const pastille = occ.type === 'vacant'
-    ? `<span class="sf-pill sf-pill--alert"><span class="sf-dot"></span>Vacant</span>`
-    : occ.type === 'impaye'
-      ? `<span class="sf-pill sf-pill--loss"><span class="sf-dot"></span>Impayés</span>`
-      : `<span class="sf-pill sf-pill--gain"><span class="sf-dot"></span>Loué</span>`;
+  const pastille = sfPastilleOccupation(occ);
 
   return `
     <tr data-bien-id="${b.id}">
@@ -13414,8 +13408,7 @@ function mfEcheancesBail(loc, bien) {
 
 function renderMfLocataires(c) {
   // v=103 : les locataires ont leur propre page, hors du Suivi financier et de
-  // son sélecteur d'exercice : on y suit l'année en cours.
-  const annee = new Date().getFullYear();
+  // son sélecteur d'exercice.
   const cnt = { all: allLocataires.length };
   LOC_STATUTS.forEach(s => cnt[s] = allLocataires.filter(l => l.statut === s).length);
   /* Le filtre par statut est mort avec les pastilles : le kanban montre les
@@ -13463,20 +13456,13 @@ function renderMfLocataires(c) {
   const horizon = finDeJournee(new Date(auj.getFullYear(), auj.getMonth() + 3, 0));
   const echeances = [];
 
-  for (const l of allLoyers) {
-    if (l.annee !== annee) continue;
-    const loc = sfLocataireDuLoyer(l, l.bien_id, l.mois, annee);
-    if (sfLoyerEtat(l, l.mois, annee, loc) !== 'avenir') continue;
-    // ⚠️ Une ligne existe ≠ un loyer est dû. Après la date de sortie, le bail
-    // ne couvre plus le mois : l'annoncer « attendu » promet un encaissement
-    // sur un logement vide, et le fait entrer dans le total du mois.
-    if (!sfBailCouvre(loc, l.mois, annee)) continue;
-    const d = new Date(annee, l.mois - 1, sfJourEcheance(loc, l.mois, annee));
-    if (d < auj || d > horizon) continue;
-    echeances.push({ d, type: 'loyer', loc, bien: allBiens.find(b => b.id === l.bien_id),
+  // Les mêmes loyers que l'accueil : lus dans les lignes de l'année, ils s'arrêtaient au 31 décembre (v=144).
+  for (const x of sfLoyersAttendus(horizon)) {
+    if (x.enRetard || x.pointe) continue;     // l'un est « à réclamer », juste au-dessus ; l'autre est reçu
+    const loc = allLocataires.find(l => l.id === x.locataireId);
+    echeances.push({ d: new Date(x.tri), type: 'loyer', loc, bien: allBiens.find(b => b.id === x.bienId),
                      libelle: [loc?.prenom, loc?.nom].filter(Boolean).join(' ') || 'Locataire',
-                     detail: null,
-                     montant: (parseFloat(l.loyer_du) || 0) + (parseFloat(l.charges_dues) || 0) });
+                     detail: null, montant: x.montant });
   }
 
   for (const loc of allLocataires) {
@@ -17473,27 +17459,22 @@ function mfBiensExercice(annee) {
    depart annonce se raconte dans la section qui lui est dediee. */
 function mfStatutOccupation(bienId) {
   const locataireActif = sfLocataireEnPlace(bienId);
-  if(!locataireActif) return { type: 'vacant', label: 'Vacant', locataire: null };
+  if(!locataireActif) return { type: 'vacant', label: 'Vacant', ton: 'alert', locataire: null };
 
-  // Impayés sur les 3 derniers mois.
-  //
-  // ⚠️ FND-002 : ce test cherchait les statuts 'Impayé' et 'En retard'. Or
-  // l'application ne les écrit JAMAIS d'elle-même — `bdGenererLoyers` et le
-  // pointage créent toutes leurs lignes en 'En attente', et ces deux libellés
-  // ne sont posables qu'à la main par la fenêtre d'encaissement. Le badge
-  // affichait donc « Occupé » alors que la matrice, juste à côté sur le même
-  // écran, montrait un mois échu en rouge.
-  // L'impayé se déduit de l'ÉCHÉANCE, pas du libellé : `sfLoyerEtat` applique
-  // la règle de l'agenda (un loyer dû le 5 n'est en retard que le 6).
-  const months = mf12LastMonths().slice(-3);
-  const hasImpaye = allLoyers.some(l =>
-    l.bien_id === bienId && l.locataire_id === locataireActif.id
-    && months.some(m => m.mois === l.mois && m.annee === l.annee)
-    && sfLoyerEtat(l, l.mois, l.annee, locataireActif) === 'ko'
-  );
-  if(hasImpaye) return { type: 'impaye', label: 'Impayé en cours', locataire: locataireActif };
-
-  return { type: 'occup', label: 'Occupé', locataire: locataireActif };
+  /* Ce qui manque, avec les mots et le ton de l'accueil (THO-199, v=144). La pastille ne regardait que trois mois,
+     ignorait un paiement partiel, et disait « Impayés » en rouge d'un loyer que l'accueil disait « non pointé ». */
+  const dus = sfLoyersDus(bienId).filter(x => x.locataire?.id === locataireActif.id), n = dus.length;
+  if(!n) return { type: 'occup', label: 'Loué', ton: 'gain', locataire: locataireActif };
+  const noms = new Set(dus.map(x => x.mot)), [mot] = noms, pl = n > 1 ? 's' : '';
+  const accorde = { 'en retard': 'en retard', 'payé en partie': `payé${pl} en partie` }[mot] || mot + pl;
+  return { type: 'impaye', locataire: locataireActif,
+    label: `${n > 1 ? n + '\u00a0loyers' : 'Loyer'} ${noms.size > 1 ? 'manquants' : accorde}`,
+    // Rouge : on sait qu'il manque de l'argent. « Non pointé » attend un geste, « impayé » garde une trace (Thomas, 27/12).
+    ton: noms.has('en retard') || noms.has('payé en partie') ? 'loss' : noms.has('non pointé') ? '' : 'info' };
+}
+// La pastille d'un bien, la même sur la carte, la grille et la fiche.
+function sfPastilleOccupation(occ) {
+  return `<span class="sf-pill${occ.ton ? ' sf-pill--' + occ.ton : ''}"><span class="sf-dot"></span>${occ.label}</span>`;
 }
 
 // ─── Helpers documents (forward-compatible Storage) ───
