@@ -8778,7 +8778,7 @@ function bdAcqEchusHtml(b, echus) {
             <p class="bd-acq__note"><strong>${echus.length > 1 ? 'Les avez-vous encaissés' : 'L’avez-vous encaissé'} ?</strong></p>
             <div class="bd-acq__choix">
               ${choix('Payé', 'Oui, déjà encaissé' + (echus.length > 1 ? 's' : ''), 'Votre historique est juste dès le premier jour')}
-              ${choix('En attente', 'Pas encore', 'L’accueil vous les signalera')}
+              ${choix('En attente', 'Pas encore', `L’accueil vous ${echus.length > 1 ? 'les' : 'le'} signalera`)}
             </div>
           </div>`;
 }
@@ -8877,13 +8877,15 @@ function bdAcqCreerSci() {
 function bdAcqSetSci(id)   { if(bdAcq) { bdAcq.sciId = id || null; bdAcqRender(); } }
 function bdAcqSetLoc(choix){ if(bdAcq) { bdAcq.locChoix = choix;
                                           if(choix !== 'existant') bdAcq.locId = bdAcq.passes = null;
-                                          bdAcqRender(); } }
+                                          bdAcqRender(); bdAcqMontrer(); } }
+// Ce qu'un choix vient d'ouvrir se voit : la liste des locataires, puis la question ou la note posée dessous.
+const bdAcqMontrer = () => document.getElementById('mg-loc')?.closest('.bd-acq__sous')?.lastElementChild?.scrollIntoView({ block: 'nearest' });
 // La question suit le locataire choisi : une réponse donnée pour un autre ne vaut pas pour lui.
 function bdAcqSetLocId(id) {
   if(!bdAcq) return;
   bdAcq.locId = id || null; bdAcq.passes = null;
   bdAcqRender();
-  document.getElementById('bd-acq-echus')?.scrollIntoView({ block: 'nearest' });
+  bdAcqMontrer();
 }
 function bdAcqSetPasses(v) {
   if(!bdAcq) return;
@@ -18289,16 +18291,17 @@ async function sfDemanderLoyersPasses(loc, annee, moisDebut) {
   const bien = allBiens.find(b => b.id === loc.bien_id);
   const echus = moisDebut ? sfLoyersEchus(loc, annee, moisDebut, null, bien) : [];
   if(!echus.length) return 'En attente';   // rien d'échu : aucune question à poser
-  const { question, partage } = sfLoyersPassesTexte(loc, echus, bien);
+  const { question, partage } = sfLoyersPassesTexte(loc, echus, bien), pl = echus.length > 1;
 
   const ok = await sfConfirmer({
     titre: 'Les loyers déjà passés',
     question,
-    detail: `${partage ? partage + '<br><br>' : ''}${echus.length > 1 ? 'Les avez-vous encaissés' : 'L’avez-vous encaissé'}&nbsp;?<br><br>`
-          + `<strong>Oui</strong> — ils sont enregistrés comme payés, et votre historique est juste dès le premier jour.<br>`
-          + `<strong>Pas encore</strong> — ils restent à encaisser, et le tableau de bord vous les signalera.<br><br>`
+    // La source est un bloc : un seul retour derrière elle suffit à laisser une ligne vide.
+    detail: `${partage ? partage + '<br>' : ''}${pl ? 'Les avez-vous encaissés' : 'L’avez-vous encaissé'}&nbsp;?<br><br>`
+          + `<strong>Oui</strong> — ${pl ? 'ils sont enregistrés comme payés' : 'il est enregistré comme payé'}, et votre historique est juste dès le premier jour.<br>`
+          + `<strong>Pas encore</strong> — ${pl ? 'ils restent à encaisser, et l’accueil vous les signalera' : 'il reste à encaisser, et l’accueil vous le signalera'}.<br><br>`
           + (echus.some(l => !sfEstMoisPasse(l.mois, l.annee)) ? '' : `<em>Le mois en cours reste à encaisser dans les deux cas : lui seul dépend de votre jour de paiement.</em>`),
-    ok: 'Oui, déjà encaissés',
+    ok: `Oui, déjà encaissé${pl ? 's' : ''}`,
     annuler: 'Pas encore',
   });
   return ok ? 'Payé' : 'En attente';
@@ -18311,8 +18314,8 @@ function sfLoyersPassesTexte(loc, echus, bien) {
   const n = echus.length, annee = echus[0].annee, fr = iso => iso.split('-').reverse().join('/');
   const entree = /^\d{4}-\d{2}-\d{2}/.exec(loc.date_entree || '')?.[0], achat = String(bien?.date_achat || '').slice(0, 10);
   const question = achat.startsWith(`${annee}-`) && !(entree >= achat)
-    ? `Votre achat date du ${fr(achat)} : ${n > 1 ? `${n} loyers de ce bail sont déjà échus` : 'un loyer de ce bail est déjà échu'} (${sfMoisDits(echus)}).`
-    : `Ce bail court ${entree ? `depuis le ${fr(entree)}` : 'déjà'} : ${n} loyer${n > 1 ? 's' : ''} de ${annee} ${n > 1 ? 'sont' : 'est'} déjà échu${n > 1 ? 's' : ''}.`;
+    ? `Votre achat date du ${fr(achat)} : ${n > 1 ? `${n}\u00a0loyers de ce bail sont déjà échus` : 'un loyer de ce bail est déjà échu'} (${sfMoisDits(echus)}).`
+    : `Ce bail court ${entree ? `depuis le ${fr(entree)}` : 'déjà'} : ${n}\u00a0loyer${n > 1 ? 's' : ''} de ${annee} ${n > 1 ? 'sont' : 'est'} déjà échu${n > 1 ? 's' : ''}.`;
   const p = echus.find(l => sfPartAchat(loc, l.mois, l.annee, bien));
   const partage = p ? `Le loyer ${esc(sfDeMois(`${p.annee}-${String(p.mois).padStart(2, '0')}`))} était dû avant votre achat : il se partage avec le vendeur. Votre part, à partir du ${Number(achat.slice(8))}, est de <strong>${esc(sfEur(p.loyer_du + p.charges_dues))}</strong>${p.charges_dues > 0 ? ', charges comprises' : ''}.`
     + `<em class="sf-source">Code civil, articles 584, 586 et 1614 : les loyers reviennent à l’acheteur à partir du jour de la vente. Si votre acte dit autre chose, corrigez ce mois dans le Suivi mensuel.</em>` : '';
@@ -24103,6 +24106,13 @@ let currentSCIId = null; // null = création, uuid = édition
 /* La société que CETTE fenêtre vient d'écrire (v=139). ⚠️ Elle existe dès l'insertion, même si l'envoi d'un
    document échoue ensuite : la fenêtre restait ouverte, et un second « Enregistrer » en créait une deuxième. */
 let sciCreee = null;
+/* ⚠️ Pendant l'enregistrement, la fenêtre ne se quitte pas (v=140) : fermée en plein envoi puis rouverte pour une
+   autre société, elle rangeait le document de la seconde dans le dossier de la première, et perdait les siens. */
+let sciEnCours = false;
+function sciOccupee() {
+  if (sciEnCours) showNotif('Enregistrement en cours, un instant.');
+  return sciEnCours;
+}
 let sciAssocies = [];    // tableau des associés en cours d'édition
 
 // ── Chargement liste SCI ──────────────────────
@@ -24163,6 +24173,7 @@ function openSCIModal(id) {
 }
 
 function closeSCIModal() {
+  if (sciOccupee()) return;
   document.getElementById('sci-modal-overlay').classList.remove('open');
   const suite = sciSuite, creee = sciCreee;
   sciSuite = sciCreee = null;
@@ -24281,6 +24292,8 @@ async function saveSCI() {
     return;
   }
 
+  if (sciOccupee()) return;
+  sciEnCours = true;
   const btn = document.getElementById('sci-btn-save');
   btn.disabled = true;
   btn.innerHTML = '<span class="sci-spinner"></span>Enregistrement…';
@@ -24337,6 +24350,7 @@ async function saveSCI() {
     showNotif(neuve ? 'SCI créée' : 'SCI mise à jour');
     const suite = sciSuite;
     if (!suite) sciCreee = null;   // la liste se redessine plus bas, relue
+    sciEnCours = false;
     closeSCIModal();
     await loadAdminData();
     if (!suite) switchAdminTab('sci');
@@ -24345,6 +24359,7 @@ async function saveSCI() {
     if (enRoute) showNotif(`${neuve ? 'La SCI est créée' : 'La SCI est enregistrée'}, mais « ${enRoute} » n’a pas pu être envoyé. Réessayez, ou retirez-le de la liste.`, true);
     else showNotif('Erreur : ' + e.message, true);
   } finally {
+    sciEnCours = false;
     btn.disabled = false;
     btn.innerHTML = sfAccIcon("check",14)+' Enregistrer';
   }
@@ -24417,7 +24432,7 @@ function sfPremiereErreur(resultats) {
 
 // ── Suppression SCI ──
 async function deleteSCI() {
-  if (!currentSCIId) return;
+  if (!currentSCIId || sciOccupee()) return;
   const sci = allSCI.find(s => s.id === currentSCIId);
   const nom = sci?.nom_sci || 'cette SCI';
 

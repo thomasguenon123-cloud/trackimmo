@@ -12,6 +12,8 @@ import { jeu } from './donnees.mjs';
 const captures = (process.argv.find(a => a.startsWith('--captures=')) || '').slice(11);
 const { chromium } = createRequire(import.meta.url)('playwright');
 const s = await demarrer(), b = await chromium.launch();
+// Vu en entier dans la partie de la fenêtre qui défile.
+const visible = e => { const r = e.getBoundingClientRect(), c = e.closest('.bd-acq__corps').getBoundingClientRect(); return r.height > 0 && r.top >= c.top - 1 && r.bottom <= c.bottom + 1; };
 const nu = t => String(t).replace(/[\u00a0\u202f]/g, ' ').replace(/\s+/g, ' ').trim();
 let rouges = 0;
 await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(async ([width, height, doigt]) => {
@@ -52,14 +54,18 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
 
     // 1. La question arrive avec le locataire, à l'écran, et l'achat l'attend.
     await acheter('bien-long', '150 000', '2026-10-12');
+    attendre(await p.locator('#mg-loc').evaluate(visible), 'la liste des locataires s’ouvre hors de l’écran');
     await choisir('mg-loc', 'loc-libre');
     await bloc.waitFor();
     attendre(/2 loyers de ce bail sont déjà échus \(octobre, novembre 2026\)\..*Votre part, à partir du 12, est de 555 €, charges comprises.*Les avez-vous encaissés \?/.test(nu(await bloc.innerText())), 'la question : ' + nu(await bloc.innerText()));
-    attendre(await bloc.getByRole('button', { name: /Pas encore/ }).evaluate(e => { const r = e.getBoundingClientRect(), c = e.closest('.bd-acq__corps').getBoundingClientRect(); return r.top >= c.top - 1 && r.bottom <= c.bottom + 1; }), 'la réponse n’est pas à l’écran');
+    attendre(await bloc.getByRole('button', { name: /Pas encore/ }).evaluate(visible), 'la réponse n’est pas à l’écran');
     attendre(await p.locator('#bd-acq-ok').isDisabled(), 'l’achat n’attend pas la réponse');
     await photo('1-question'); await deborde('la question');
     await bloc.getByRole('button', { name: /Oui, déjà encaissés/ }).click();
     attendre(await bloc.getByRole('button', { name: /Oui, déjà encaissés/ }).getAttribute('aria-pressed') === 'true', 'le choix ne se dit pas');
+    await p.waitForTimeout(250);   // la bordure change en fondu
+    const bords = await acq.locator('.bd-choix.est-choisi').evaluateAll(l => l.map(e => getComputedStyle(e).borderTopColor));
+    attendre(bords.length === 3 && new Set(bords).size === 1, 'sous la souris, le choix retenu perd sa bordure : ' + bords);
     egal(await loyers('bien-long'), [], 'un loyer s’écrit avant l’achat');
     await photo('2-reponse');
     await p.click('#bd-acq-ok');
@@ -87,6 +93,7 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
     await p.evaluate(() => { allLocataires.find(l => l.id === 'loc-ailleurs').statut = 'Actif'; bdAcqRender(); });
     await choisir('mg-loc', 'loc-ailleurs');
     await acq.getByText('ceux de son autre logement').waitFor();
+    attendre(await acq.getByText('ceux de son autre logement').evaluate(visible), 'la note du locataire venu d’ailleurs reste hors de l’écran');
     await photo('4-ailleurs'); await deborde('le locataire venu d’ailleurs');
     await p.click('#bd-acq-ok'); await p.locator('#sf-confirm').getByRole('button', { name: 'Déplacer' }).click();
     await acq.getByRole('button', { name: 'Ouvrir sa fiche' }).waitFor();

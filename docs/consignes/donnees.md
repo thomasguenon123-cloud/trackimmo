@@ -76,3 +76,6 @@ Le jouer sur une base qui garde ce qu'on écrit (`vivante`, au banc), et répond
 - **Un nom de champ ne dit pas qui le lit** : `employeur` est lu dans le dossier banque, mais c'est celui d'un associé. Suivre la
   donnée jusqu'à l'écran, pas seulement chercher le mot.
 - **« Personne ne lit ce champ » se vérifie aussi** : le loyer après travaux semblait inutile, il sert au cashflow après travaux.
+- **Une fenêtre fermée pendant son envoi laisse sa liste à la suivante** (v=140, trouvé en relisant la v=139) : `saveSCI()` parcourait
+  `sciDocsPending`, commune à toutes les ouvertures ; le document d'une seconde société partait dans le dossier de la première. Tant
+  que l'enregistrement court, la fenêtre ne se quitte pas, et elle le dit.
