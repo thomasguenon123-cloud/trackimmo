@@ -241,10 +241,9 @@ test('sfBauxQuiSeTerminent — un préavis en cours, avec ce qu’il reste à en
   assert.equal(f[0].jours, 31);
   /* Le jeu de données porte douze lignes de 830 € de loyer, encaissées en
      janvier, mars, avril et mai : restent cinq mois dus jusqu'à la sortie.
-     ⚠️ LE LOYER SEUL — `montant_encaisse` solde `loyer_du` partout ailleurs,
-     l'encaissement des charges n'étant suivi nulle part. Compter les charges
-     ici ferait dire « 490 € encore dus » sur chaque mois pourtant payé. */
-  assert.equal(f[0].reste, 5 * 830);
+     v=142 (THO-198) : charges comprises, puisque rien n'est rentré de ces mois. Les
+     quatre mois payés ne réclament toujours pas leurs charges, jamais suivies. */
+  assert.equal(f[0].reste, 5 * (830 + 490));
 });
 
 test('RÉGRESSION — un dépôt à rendre reste visible quand l’échéance sort des trois mois', () => {
@@ -322,13 +321,13 @@ test('RÉGRESSION — un loyer « Payé » sans montant encaissé est SOLDÉ', (
 test('RÉGRESSION — les mois SANS ligne générée comptent aussi', () => {
   /* `autoGenerateLoyers` s'arrête au 31 décembre : un départ en mars 2027 n'a
      aucune ligne pour janvier à mars. Parcourir `allLoyers` seul les rendait
-     invisibles — 2 490 € dus, annoncés nulle part. */
+     invisibles — trois mois dus, annoncés nulle part. */
   const L = require('./donnees.js').LOCATAIRE;
   const a = charger({ maintenant: new Date('2027-01-10T12:00:00') });
   poser2(inj2, a, { allLoyers: [],
     allLocataires: [{ ...L, statut: 'Préavis', date_sortie: '2027-03-31' }] });
-  // Janvier, février, mars 2027 : trois mois pleins à 830 €.
-  assert.equal(a.sfBauxQuiSeTerminent()[0].reste, 3 * 830);
+  // Janvier, février, mars 2027 : trois mois pleins à 830 €, et 490 € de charges (v=142).
+  assert.equal(a.sfBauxQuiSeTerminent()[0].reste, 3 * (830 + 490));
 });
 
 test('un dépôt oublié depuis plus d’un an ne remonte plus', () => {

@@ -25,6 +25,7 @@
   trois fois « non disponible » : le parcours dit ce qui les fera naître),
   « À traiter » (l'argent passe avant le démarrage), « Pour démarrer »,
   « Actions rapides », puis « Prochaines échéances » et « En prospection ».
+  Les loyers qui manquent y tiennent en trois points au plus (`sfPointsLoyers()`, v=142) ; leurs règles : `suivi.md`.
   « Tout est à jour » ne se dit jamais pendant le démarrage ; le point « À
   traiter » qui promet le prochain geste du parcours s'efface devant lui.
   **Prochaines échéances** (v=104, ex-Agenda) : loyers attendus ET échéances
@@ -68,7 +69,7 @@
 
 | Règle | Source unique |
 |---|---|
-| Où mène une action (accueil et ailleurs) | `sfAllerPointer()`, `sfAllerSaisirCharge()`, `sfAllerAjouterLocataire()`, `sfAllerCompleter()`, `sfAllerMensualite()`, `sfAllerEcheances({ nouvelle })` · `sfOuvrirFiche(id, onglet)` · `sfOuvrirBiens({ onglet, etat })` |
+| Où mène une action (accueil et ailleurs) | `sfAllerPointer(annee)`, `sfAllerSaisirCharge()`, `sfAllerAjouterLocataire()`, `sfAllerCompleter()`, `sfAllerMensualite()`, `sfAllerEcheances({ nouvelle })` · `sfOuvrirFiche(id, onglet)` · `sfOuvrirBiens({ onglet, etat })` |
 | Prochaines échéances de l'accueil · échéances administratives proches | `sfAgenda60j()` · `sfEcheancesProches()` (`SF_AGENDA_JOURS`, `SF_MOIS_COURTS`) |
 | Échéance entrée dans son rappel · la suivante d'une échéance qui se répète, et sa création | `sfEcheanceARappeler()` (`SF_RAPPEL_JOURS`) · `sfEcheanceSuivante()`, `sfEcheanceReconduire()` |
 | Contacts d'une SCI · SCI d'un contact | `admContactsDeSci()` · `admSciDuContact()` |

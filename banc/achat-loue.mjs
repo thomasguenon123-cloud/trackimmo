@@ -72,7 +72,8 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
     await p.locator('.bd-succes__t').waitFor();
     egal(await loyers('bien-long'), [[10, 'Payé', 516, 39, 516], [11, 'Payé', 800, 60, 800], [12, 'En attente', 800, 60, null]], 'les loyers créés');
     await acq.getByRole('button', { name: 'Fermer' }).click();
-    attendre(await p.evaluate(() => sfPointsAttention().filter(x => x.cle === 'loyer').every(x => !/échu/.test(x.titre))), 'l’accueil réclame un loyer encaissé');
+    // Seul décembre n'est pas pointé : octobre et novembre, encaissés, ne se réclament pas.
+    egal(await p.evaluate(() => sfLoyersDus().filter(x => x.bien.id === 'bien-long').map(x => [x.mois, x.reste, x.mot])), [[12, 860, 'non pointé']], 'ce que l’accueil réclame');
 
     // 2. L'acte dit autre chose : le mois se corrige, et rien ne reste à réclamer.
     await p.evaluate(() => { mfTab = 'suivi'; mfSuiviBienFilter = 'bien-long'; navigate('module-financier'); });

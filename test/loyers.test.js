@@ -43,7 +43,7 @@ test('mfLoyersNonSoldes compte les quatre mois échus de la base', () => {
   frais();
   const ns = app.mfLoyersNonSoldes(2026);
   assert.deepEqual(Array.from(ns, x => x.mois), [2, 6, 7, 8]);
-  assert.equal(ns.reduce((s, x) => s + x.reste, 0), 4 * 830);
+  assert.equal(ns.reduce((s, x) => s + x.reste, 0), 4 * (830 + 490), 'rien n’est rentré : charges comprises (v=142)');
 });
 
 test('RÉGRESSION — un loyer dû SANS ligne générée est compté', () => {
@@ -58,7 +58,7 @@ test('RÉGRESSION — un loyer dû SANS ligne générée est compté', () => {
   const ns = app.mfLoyersNonSoldes(2026);
   assert.deepEqual(Array.from(ns, x => x.mois), [2, 3, 6, 7, 8], 'mars doit être compté');
   assert.equal(ns.find(x => x.mois === 3).sansLigne, true);
-  assert.equal(ns.find(x => x.mois === 3).reste, 830, 'mois complet, pas de prorata');
+  assert.equal(ns.find(x => x.mois === 3).reste, 830 + 490, 'mois complet, pas de prorata');
 });
 
 test('un paiement partiel ne compte que le reste dû', () => {

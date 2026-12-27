@@ -52,7 +52,7 @@ test('la page Locataires se rend : son titre, son action, et les baux', async ()
   assert.match(tout, /onclick="sfAllerAjouterLocataire\(\)">[^<]*<svg[\s\S]*?<\/svg> Ajouter un locataire</, 'le bouton dit ce qu’il fait, comme sur l’accueil');
   // Le loyer échu mène au Suivi mensuel par sa destination : `switchMfTab` dessinait
   // le suivi DANS la page Locataires, sans son en-tête.
-  assert.match(contenu.innerHTML, /onclick="sfAllerPointer\(\)">Ouvrir le suivi mensuel/, 'témoin : un loyer échu est signalé');
+  assert.match(contenu.innerHTML, /onclick="sfAllerPointer\(\d{4}\)">Ouvrir le suivi mensuel/, 'témoin : un loyer échu est signalé');
   assert.doesNotMatch(contenu.innerHTML, /switchMfTab\(/, 'un onglet du Suivi financier est demandé depuis la page Locataires');
   // On a quitté la page pendant le chargement : rien n'est écrit par-dessus la suivante.
   const ailleurs = app();

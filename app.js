@@ -2632,9 +2632,9 @@ function sfOuvrirBiens({ onglet = null, etat = null } = {}) {
   sfbEtatDemande = etat;
   navigate('biens');
 }
-function sfAllerPointer() {
+function sfAllerPointer(annee) {
   mfSuiviBienFilter = null;
-  mfExercice = new Date().getFullYear();
+  mfExercice = annee || new Date().getFullYear();   // un loyer de l'an dernier se règle sur son exercice (v=142)
   mfTab = 'suivi';
   navigate('module-financier');
 }
@@ -2717,45 +2717,8 @@ function sfPointsAttention() {
       action: 'Renseigner', cible: `bdOpenMiseEnGestion('${sansMode[0].id}')` });
   }
 
-  // 2. Loyers deja echus mais non pointes : le cashflow reel est fausse.
-  // ⚠️ Ce compteur ne lisait QUE la ligne — statut et mois — sans jamais
-  // demander si un bail couvrait ce mois. Quatre lignes laissees apres une
-  // sortie faisaient donc annoncer sept loyers en retard la ou le Suivi
-  // mensuel, lui garde, en comptait quatre. Le tableau de bord et le module
-  // se contredisaient sur le meme chiffre.
-  const echus = allLoyers.filter(l => {
-    if (l.annee !== annee || l.mois >= moisCourant || l.statut === 'Payé') return false;
-    return sfBailCouvre(sfLocataireDuLoyer(l, l.bien_id, l.mois, annee), l.mois, annee);
-  });
-
-  // Le filtre ci-dessus ecarte le mois EN COURS (`mois < moisCourant`), et il ne
-  // voit que les lignes deja creees en base — or un loyer du mois courant n'a
-  // souvent aucune ligne. Les retards du mois en cours viennent donc des loyers
-  // ATTENDUS, deduits des baux actifs. Pas de double comptage : les deux
-  // ensembles portent sur des mois disjoints.
-  const retards = sfLoyersAttendus().filter(a => a.enRetard);
-  const total = echus.length + retards.length;
-
-  if (total) {
-    const manque = echus.reduce((s, l) => s + (parseFloat(l.loyer_du) || 0), 0)
-                 + retards.reduce((s, a) => s + a.montant, 0);
-    const titre = !echus.length
-      ? `${retards.length} loyer${pl(retards.length,'','s')} en retard`
-      : retards.length
-        ? `${total} loyers non pointés, dont ${retards.length} en retard`
-        : `${echus.length} loyer${pl(echus.length,'','s')} échu${pl(echus.length,'','s')} non pointé${pl(echus.length,'','s')}`;
-    pts.push({
-      // Un loyer en retard passe devant les autres points : c'est de l'argent
-      // attendu qui n'est pas arrive, pas seulement un chiffre fausse.
-      rang: retards.length ? 0.5 : 1,
-      type: retards.length ? 'loss' : '', icone: 'horloge',
-      titre,
-      chiffre: true,
-      enjeu: retards.length
-        ? `<strong class="sf-loss">${fmt(manque)} €</strong> attendus et non encaissés.`
-        : `Votre cashflow est sous-estimé de <strong>${fmt(manque)} €</strong>.`,
-      action: 'Pointer', cible: `sfAllerPointer()`, cle: 'loyer' });
-  }
+  // 2. Les loyers échus qui manquent, sous leur vrai nom (THO-198).
+  pts.push(...sfPointsLoyers());
 
   // 3. Sans charges, le cashflow parait MEILLEUR qu'il n'est — piege inverse
   //    du precedent, et bien plus trompeur.
@@ -2838,14 +2801,60 @@ function sfPointsAttention() {
   return pts.sort((a, b) => a.rang - b.rang);
 }
 
+/* LES LOYERS QUI MANQUENT, À L'ACCUEIL (THO-198, v=142). Ce point refaisait son propre compte : un loyer payé
+   en partie y était « non pointé » pour son montant entier, et tout disparaissait le 1er janvier. Il lit
+   désormais `sfLoyersDus()`, comme la page Locataires.
+   Trois phrases au plus, parce que ce sont trois gestes : pointer ce qu'on n'a pas regardé, suivre ce qui
+   manque, garder la trace d'un impayé. Ce dernier reste, à la demande de Thomas (27/12), sans rouge. */
+function sfPointsLoyers() {
+  const dus = sfLoyersDus(), pl = (n, s, p) => n > 1 ? p : s;
+  const point = (liste, commun, titre, verbe) => {
+    if (!liste.length) return [];
+    const n = liste.length, x = liste[0], quand = { mois: x.mois, annee: x.annee };
+    const total = `<strong>${sfEurJuste(liste.reduce((s, l) => s + l.reste, 0))}</strong>`;
+    // « charges comprises » ne se dit que si chaque montant les compte.
+    const charges = liste.every(l => l.charges) ? ', charges comprises' : '';
+    return [{ icone: 'horloge', chiffre: true, titre: titre(n),
+      enjeu: n > 1 ? `${verbe(total)}${charges}. Le plus ancien : ${sfMoisDits([quand])}.`
+                   : `${verbe(total)} pour ${sfMoisDits([quand])}${charges}.`,
+      cible: `sfAllerPointer(${x.annee})`, ...commun }];
+  };
+  const de = (...noms) => dus.filter(x => noms.includes(x.mot));
+  const suivis = de('en retard', 'payé en partie'), partiels = de('payé en partie').length;
+  return [
+    ...point(suivis, { rang: 0.5, type: 'loss', action: 'Voir' },
+      n => partiels === n ? `${n} loyer${pl(n,'','s')} payé${pl(n,'','s')} en partie`
+         : `${n} loyer${pl(n,'','s')} en retard${partiels ? `, dont ${partiels} payé${pl(partiels,'','s')} en partie` : ''}`,
+      t => `Il manque ${t}`),
+    ...point(de('non pointé'), { rang: 0.6, type: '', action: 'Pointer', cle: 'loyer' },
+      n => `${n} loyer${pl(n,'','s')} échu${pl(n,'','s')} non pointé${pl(n,'','s')}`,
+      t => `${t} attendus`),
+    ...point(de('impayé'), { rang: 1.2, type: 'info', action: 'Voir' },
+      n => `${n} loyer${pl(n,'','s')} impayé${pl(n,'','s')}`,
+      t => `${t} non reçus`),
+  ];
+}
+
 // Loyers attendus des 60 prochains jours, deduits du jour de paiement du bail.
 // Un loyer est POINTE quand il porte le statut « Payé ». Definition volontairement
 // placee ici et nulle part ailleurs : l'agenda, sa case a cocher et le detecteur
 // de retards doivent repondre la meme chose, sinon la case peut se decocher sans
 // que le point a traiter disparaisse.
-// « Partiel » n'est PAS considere comme pointe : il reste un solde du.
+// « Partiel » n'est PAS considere comme pointe, sauf s'il ne reste plus rien à recevoir (v=142).
 function sfLoyerPointe(ligne) {
-  return !!ligne && ligne.statut === 'Payé';
+  if (!ligne) return false;
+  if (ligne.statut !== 'Partiel') return ligne.statut === 'Payé';
+  const { du, encaisse } = sfDuEtEncaisse(ligne);
+  return du > 0 && sfCts(encaisse) >= sfCts(du);
+}
+const sfMajuscule = s => s.charAt(0).toUpperCase() + s.slice(1);
+/* Le nom d'un loyer échu qui manque, SOURCE UNIQUE (v=142) : accueil, agenda, Suivi mensuel, Performance et
+   Locataires disent le même mot. « Non pointé » ne se dit que d'un mois sur lequel personne ne s'est prononcé. */
+function sfLoyerNom(ligne) {
+  const st = ligne?.statut;
+  if (st === 'Impayé') return 'impayé';
+  if (st === 'Partiel' || (parseFloat(ligne?.montant_encaisse) || 0) > 0) return 'payé en partie';
+  return st === 'En retard' ? 'en retard' : 'non pointé';
 }
 
 // État d'une échéance de loyer, pour un mois donné d'une année donnée.
@@ -2874,12 +2883,14 @@ function sfLoyerPointe(ligne) {
    mois que le bailleur tient pour soldés depuis des semaines.
 
    D'où la règle : LES CHARGES N'ENTRENT DANS L'ARITHMÉTIQUE QUE SUR UNE LIGNE
-   QUI LES SUIT. Une ligne d'avant garde exactement son comportement d'avant.  */
+   QUI LES SUIT. Une ligne d'avant garde exactement son comportement d'avant.
+   v=142 (THO-198) : un mois dont RIEN n'est rentré n'a pas ce doute, ses charges manquent aussi. Sans
+   cela, le même mois « devait » 700 € impayé, et 849 € dès qu'un euro était reçu.  */
 function sfDuEtEncaisse(ligne) {
   const nb = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
   const loyerDu = nb(ligne?.loyer_du);
   const loyerEnc = nb(ligne?.montant_encaisse);
-  const suivies = ligne != null && ligne.charges_encaissees != null;
+  const suivies = ligne != null && (ligne.charges_encaissees != null || (ligne.statut !== 'Payé' && loyerEnc <= 0));
   return {
     du:       loyerDu  + (suivies ? nb(ligne.charges_dues) : 0),
     encaisse: loyerEnc + (suivies ? nb(ligne.charges_encaissees) : 0),
@@ -2898,6 +2909,22 @@ function sfJourEcheance(locataire, mois, annee) {
   return Math.min(j, new Date(annee, mois, 0).getDate());
 }
 
+// L'échéance de ce mois est-elle passée ? Un loyer dû le 5 n'est en retard que le 6. Seul endroit où le seuil s'écrit.
+function sfEcheancePassee(mois, annee, locataire) {
+  const aujourdhui = new Date(); aujourdhui.setHours(0, 0, 0, 0);
+  return aujourdhui >= new Date(annee, mois - 1, sfJourEcheance(locataire, mois, annee) + 1);
+}
+// Ce qui reste à recevoir pour un mois, avec ou sans ligne en base : { du, encaisse, reste, charges }.
+function sfResteDuMois(ligne, loc, mois, annee) {
+  if (!ligne) {
+    const p = sfProrataBail(loc, mois, annee), du = p.loyer + p.charges;
+    return { du, encaisse: 0, reste: du, charges: p.charges > 0 };
+  }
+  const { du, encaisse, chargesSuivies } = sfDuEtEncaisse(ligne);
+  return { du, encaisse, reste: Math.max(0, sfCts(du) - sfCts(encaisse)) / 100,
+           charges: chargesSuivies && (parseFloat(ligne.charges_dues) || 0) > 0 };
+}
+
 function sfLoyerEtat(ligne, mois, annee, locataire) {
   /* ⚠️ HORS BAIL — la garde passe AVANT tout le reste, et c'est ici qu'elle
      doit vivre : cette fonction est la source unique de l'état d'un loyer, et
@@ -2912,11 +2939,7 @@ function sfLoyerEtat(ligne, mois, annee, locataire) {
   if (ligne && ligne.statut === 'Partiel') return 'part';
   if (locataire && !sfBailCouvre(locataire, mois, annee)) return 'none';
 
-  const jour = sfJourEcheance(locataire, mois, annee);
-  const aujourdhui = new Date(); aujourdhui.setHours(0, 0, 0, 0);
-  // Même seuil qu'à l'agenda : le lendemain de l'échéance.
-  const limiteRetard = new Date(annee, mois - 1, jour + 1);
-  if (aujourdhui < limiteRetard) return 'avenir';
+  if (!sfEcheancePassee(mois, annee, locataire)) return 'avenir';
 
   return ligne ? 'ko' : 'none';
 }
@@ -2956,16 +2979,13 @@ function sfLoyersAttendus() {
          le calcul calendaire de `mfLoyerProrata`, deja source unique du
          montant du : hors periode d'occupation, rien n'est attendu. */
       if (!sfBailCouvre(loc, mois, annee)) continue;
-      const prorata = sfProrataBail(loc, mois, annee);
 
       const ligne = mfFindLoyer(loc.bien_id, mois, annee) || null;
+      // Déclaré impayé : on ne l'attend plus. « À traiter » en garde la trace (v=142).
+      if (ligne?.statut === 'Impayé') continue;
       const pointe = sfLoyerPointe(ligne);
-
-      // Un jour de grace : un loyer du le 5 n'est en retard que le 6. Le seuil
-      // suit `jour_paiement` au lieu d'etre fixe au 6 du mois, sans quoi un bail
-      // paye le 28 serait declare en retard trois semaines trop tot.
-      const limiteRetard = new Date(annee, mois - 1, jour + 1);
-      const enRetard = !pointe && aujourdhui >= limiteRetard;
+      const enRetard = !pointe && sfEcheancePassee(mois, annee, loc);
+      const { du, reste } = sfResteDuMois(ligne, loc, mois, annee);
 
       // Echeance passee ET pointee : le sujet est clos, on ne l'affiche plus.
       if (d < aujourdhui && !enRetard) continue;
@@ -2980,8 +3000,9 @@ function sfLoyersAttendus() {
         // prorata loi 1989 que le loyer de bail ne reflete pas. Quand elle
         // n'existe pas, on annonce le PRORATA et non le loyer plein : le mois
         // de sortie d'un preavis n'est du qu'au jour du depart.
-        montant: ligne ? (parseFloat(ligne.loyer_du) || 0) : prorata.loyer,
-        ligneId: ligne?.id || null, pointe, enRetard,
+        // Charges comprises, et moins ce qui est déjà reçu (v=142) : c'est le virement qu'on attend.
+        montant: pointe ? du : reste,
+        ligneId: ligne?.id || null, pointe, enRetard, mot: sfLoyerNom(ligne),
       });
     }
   }
@@ -3269,7 +3290,7 @@ function renderAccueil(el) {
                 <div class="sf-ag__body">
                   <p class="sf-ag__title">${esc(a.titre)}</p>
                   <p class="sf-ag__meta">${a.enRetard
-                    ? `<span class="sf-ag__retard">En retard</span> · échu le ${a.jour} ${a.moisCourt}`
+                    ? `<span class="sf-ag__retard">${sfMajuscule(a.mot)}</span> · échu le ${a.jour} ${a.moisCourt}`
                     : a.meta}</p>
                 </div>
                 <span class="sf-ag__amount">${sfEurJuste(a.montant)}</span>
@@ -8259,11 +8280,11 @@ async function renderBienDetail(el) {
                                 : !sfPossede(b, mois, annee) ? `${lab} : avant votre achat`
                                 : !l ? `${lab} : rien de saisi`
                                 : st === 'none' ? `${lab} : hors bail — le bail ne couvre pas ce mois`
-                                : `${lab} : ${esc(l.statut||'')} — ${sfEur(l.montant_encaisse||0)} sur ${sfEur(l.loyer_du||0)} dus`;
+                                : (({ du, encaisse }) => `${lab} : ${st === 'ok' ? 'payé' : sfLoyerNom(l)} — ${sfEurJuste(encaisse)} sur ${sfEurJuste(du)} dus`)(sfDuEtEncaisse(l));
                       return `<div class="bd-month ${st}" title="${tip}"><span>${lab}</span></div>`;
                     }).join('')}
                    </div>
-                   <div class="bd-month-legend"><span><i class="ok"></i>Payé</span><span><i class="part"></i>Partiel</span><span><i class="ko"></i>Impayé</span><span><i class="avenir"></i>À venir</span><span><i class="none"></i>Non saisi</span></div>`}
+                   <div class="bd-month-legend"><span><i class="ok"></i>Payé</span><span><i class="part"></i>Partiel</span><span><i class="ko"></i>Échu, non soldé</span><span><i class="avenir"></i>À venir</span><span><i class="none"></i>Non saisi</span></div>`}
             </div>
           </div>
 
@@ -11133,7 +11154,8 @@ function mfLoyersNonSoldes(annee, bienId) {
   for (const bien of allBiens) {
     if (bien.statut !== 'Acheté') continue;
     if (bienId && bien.id !== bienId) continue;
-    if (!mfDansLePerimetre(bien, annee)) continue;
+    if (!sfBienCompte(bien)) continue;
+    const suivi = mfDansLePerimetre(bien, annee);
     for (let m = 1; m <= 12; m++) {
       const l   = mfFindLoyer(bien.id, m, annee);
       const loc = sfLocataireDuLoyer(l, bien.id, m, annee);
@@ -11145,15 +11167,33 @@ function mfLoyersNonSoldes(annee, bienId) {
       const etat = sfLoyerEtat(l, m, annee, loc);
       const manquante = etat === 'none' && !!loc;     // échéance due, ligne jamais créée
       if (etat !== 'ko' && etat !== 'part' && !manquante) continue;
-      const du = l ? sfDuEtEncaisse(l).du
-                   : sfProrataBail(loc, m, annee).loyer;
-      const enc = l ? sfDuEtEncaisse(l).encaisse : 0;
-      if (du <= enc) continue;
-      out.push({ ligne: l || null, bien, locataire: loc, mois: m,
-                 reste: du - enc, etat: manquante ? 'ko' : etat, sansLigne: !l });
+      // Un acompte versé avant l'échéance n'est pas un loyer échu : le reste est « à venir ».
+      if (!sfEcheancePassee(m, annee, loc)) continue;
+      if (!l && !suivi && !sfLoyerSuivi(loc, m, annee)) continue;
+      const { du, reste, charges } = sfResteDuMois(l, loc, m, annee);
+      if (reste <= 0) continue;
+      out.push({ ligne: l || null, bien, locataire: loc, mois: m, annee, du, charges, mot: sfLoyerNom(l),
+                 reste, etat: manquante ? 'ko' : etat, sansLigne: !l });
     }
   }
   return out.sort((a, b) => (a.mois - b.mois) || String(a.bien.id).localeCompare(String(b.bien.id)));
+}
+
+/* Un exercice sans aucune ligne (rien ne les crée au 1er janvier) n'est écarté que si ce bail n'a jamais été
+   suivi : une ligne plus ancienne, ou le mois en cours, suffit pour qu'un mois sans ligne se dise. */
+function sfLoyerSuivi(loc, mois, annee) {
+  const rang = annee * 12 + mois, auj = new Date();
+  return rang === auj.getFullYear() * 12 + auj.getMonth() + 1
+      || allLoyers.some(l => l.locataire_id === loc?.id && Number(l.annee) * 12 + Number(l.mois) < rang);
+}
+/* TOUS les loyers échus qui manquent, du plus ancien au plus récent (THO-198, v=142) : l'exercice est un choix
+   d'affichage, une dette ne s'efface pas le 1er janvier. Bornés aux trois ans pendant lesquels un loyer peut se
+   réclamer (loi du 6 juillet 1989, art. 7-1) : au-delà, l'alerte ne mènerait plus à rien. */
+const SF_LOYER_DU_ANS = 3;
+function sfLoyersDus() {
+  const auj = new Date(), an = auj.getFullYear(), limite = (an - SF_LOYER_DU_ANS) * 12 + auj.getMonth() + 1, out = [];
+  for (let a = an - SF_LOYER_DU_ANS; a <= an; a++) out.push(...mfLoyersNonSoldes(a).filter(x => a * 12 + x.mois >= limite));
+  return out;
 }
 
 /* Un bien est-il LOUÉ SUR CET EXERCICE ? ⚠️ Défaut trouvé en revue : l'ancien
@@ -11391,7 +11431,11 @@ function renderMfPerformance(c) {
   const previsionnel = ap;
   const nonSoldes = mfLoyersNonSoldes(annee, mfPerfBienId);
   const resteDu = nonSoldes.reduce((s, x) => s + x.reste, 0);
-  const totalDu = perim.reduce((s, b) => s + mfReelExercice(b, annee).loyer_du, 0);
+  // La même base que `resteDu` : charges comprises, mois sans ligne compris. Sinon la part dépassait 100 %.
+  const totalDu = nonSoldes.filter(x => x.sansLigne).reduce((s, x) => s + x.du, 0)
+    + allLoyers.filter(l => l.annee === annee && l.mois <= nb && perim.some(b => b.id === l.bien_id)
+        && sfBailCouvre(sfLocataireDuLoyer(l, l.bien_id, l.mois, annee), l.mois, annee))
+      .reduce((s, l) => s + sfDuEtEncaisse(l).du, 0);
   const vacants = perim.filter(b => !mfLoueSurExercice(b, annee));
   const mensuVacants = vacants.reduce((s, b) => s + mfReelExercice(b, annee).mensualites_credit, 0);
 
@@ -11477,7 +11521,7 @@ function renderMfPerformance(c) {
           <p class="mfx-verdict">
             ${sfAccIcon('alerte', 17)}
             <span>${[
-              vacants.length ? `<b>La vacance de ${sfNombreEnLettres(vacants.length)} bien${vacants.length > 1 ? 's' : ''}</b> pèse ${sfEur(mensuVacants)} de crédit sans loyer en face.` : '',
+              vacants.length ? `<b>La vacance ${vacants.length > 1 ? `de ${sfNombreEnLettres(vacants.length)} biens` : 'd’un bien'}</b> pèse ${sfEur(mensuVacants)} de crédit sans loyer en face.` : '',
               resteDu > 0 ? `<b>${sfNombreEnLettres(nonSoldes.length)} loyer${nonSoldes.length > 1 ? 's' : ''} non soldé${nonSoldes.length > 1 ? 's' : ''}</b> — ${sfEur(resteDu)} manquants.` : '',
             ].filter(Boolean).join(' Puis, ')}</span>
           </p>` : ''}
@@ -11494,7 +11538,7 @@ function renderMfPerformance(c) {
             <button class="mfx-imp" onclick="mfGoToSuiviMois('${x.bien.id}')" title="Ouvrir le suivi mensuel sur ce bien">
               <span class="mfx-imp__m">${MOIS_LONGS[x.mois - 1]} ${annee}</span>
               <span><span class="mfx-imp__l">${x.locataire ? esc([x.locataire.prenom, x.locataire.nom].filter(Boolean).join(' ')) + ' · ' : ''}${esc(x.bien.titre || 'Bien')}</span></span>
-              <span class="sf-pill sf-pill--loss">${x.etat === 'part' ? 'Partiel' : 'Non soldé'}</span>
+              <span class="sf-pill sf-pill--loss">${sfMajuscule(x.mot)}</span>
               <span class="mfx-imp__v sf-loss">${sfEur(-x.reste)}</span>
             </button>`).join('')
           : `<p class="sff-line__l">Aucun loyer échu ne reste à encaisser sur ${annee}.</p>`}
@@ -12249,7 +12293,7 @@ function renderMfSuivi(c) {
   const nonSoldes = mfLoyersNonSoldes(annee, bienFiltre ? bienFiltre.id : null);
   const echusReste = nonSoldes.reduce((s, x) => s + x.reste, 0);
   const echusNb = nonSoldes.length;
-  let avenirDu = 0, avenirNb = 0;
+  let avenirDu = 0, avenirNb = 0, avenirCh = false;
   for (const b of liste) {
     for (let m = 1; m <= 12; m++) {
       const l = mfFindLoyer(b.id, m, annee);
@@ -12258,10 +12302,10 @@ function renderMfSuivi(c) {
       // lequel etre jugee, et repassait en « a venir » sur un logement vide.
       const loc = sfLocataireDuLoyer(l, b.id, m, annee);
       if (!l && !loc) continue;
-      if (sfLoyerEtat(l, m, annee, loc) !== 'avenir') continue;
-      const du = l ? (parseFloat(l.loyer_du) || 0)
-                   : sfProrataBail(loc, m, annee).loyer;
-      if (du > 0) { avenirDu += du; avenirNb++; }
+      const etat = sfLoyerEtat(l, m, annee, loc);
+      if (etat !== 'avenir' && !(etat === 'part' && !sfEcheancePassee(m, annee, loc))) continue;
+      const { reste, charges } = sfResteDuMois(l, loc, m, annee);
+      if (reste > 0) { avenirDu += reste; avenirNb++; avenirCh = avenirCh || charges; }
     }
   }
 
@@ -12339,8 +12383,8 @@ function renderMfSuivi(c) {
         ${(echusNb || avenirNb) ? `
         <p class="sff-sep">Reste à encaisser</p>
         <div class="sff-lines">
-          ${echusNb ? `<div class="sff-line"><span class="sff-line__l">Loyers échus non soldés <small>· ${echusNb} mois</small></span><span class="sff-line__v sf-loss">${sfEur(echusReste)}</span></div>` : ''}
-          ${avenirNb ? `<div class="sff-line"><span class="sff-line__l">Loyers à venir <small>· ${avenirNb} mois</small></span><span class="sff-line__v">${sfEur(avenirDu)}</span></div>` : ''}
+          ${echusNb ? `<div class="sff-line"><span class="sff-line__l">Loyers échus non soldés <small>· ${echusNb} mois${nonSoldes.every(x => x.charges) ? ', charges comprises' : ''}</small></span><span class="sff-line__v sf-loss">${sfEur(echusReste)}</span></div>` : ''}
+          ${avenirNb ? `<div class="sff-line"><span class="sff-line__l">Loyers à venir <small>· ${avenirNb} mois${avenirCh ? ', charges comprises' : ''}</small></span><span class="sff-line__v">${sfEur(avenirDu)}</span></div>` : ''}
         </div>` : ''}
         <div class="mfx-legend">
           <span><i class="gain"></i>Encaissé</span>
@@ -12429,7 +12473,7 @@ function mfSuiviCelluleLoyer(b, mois, annee) {
      peinte en rouge et d'être réclamée. */
   const libelle = (etat === 'none' && l)
     ? 'hors bail — le bail ne couvre pas ce mois'
-    : ({ ok: 'encaissé', part: 'partiellement encaissé', ko: 'échu, non soldé',
+    : ({ ok: 'encaissé', part: 'payé en partie', ko: `échu, ${sfLoyerNom(l)}`,
          avenir: 'à venir', none: 'sans échéance' }[etat] || '');
 
   return `<td class="mfx-cell ${cls}" data-loyer-id="${l.id}"
@@ -13441,12 +13485,13 @@ function renderMfLocataires(c) {
     .reduce((s, l) => s + sfLoyerBail(l) + (parseFloat(l.charges_bail) || 0), 0);
 
   // ── À réclamer : les loyers échus non soldés, regroupés par locataire ──
-  const impayes = mfLoyersNonSoldes(annee);
+  // Toutes années : un loyer de décembre reste dû en janvier (v=142).
+  const impayes = sfLoyersDus();
   const parLoc = new Map();
   for (const x of impayes) {
     const cle = x.locataire?.id || 'sans';
     const e = parLoc.get(cle) || { loc: x.locataire, bien: x.bien, mois: [], total: 0 };
-    e.mois.push(x.mois); e.total += x.reste;
+    e.mois.push(x); e.total += x.reste;
     parLoc.set(cle, e);
   }
   const aReclamer = [...parLoc.values()].sort((a, b) => b.total - a.total);
@@ -13522,10 +13567,10 @@ function renderMfLocataires(c) {
       ${sfAccIcon('alerte', 18)}
       <div>
         <div class="mfx-relance__t"><b>${sfNombreEnLettres(impayes.length, true)} loyer${impayes.length > 1 ? 's' : ''} échu${impayes.length > 1 ? 's' : ''} ${impayes.length > 1 ? 'restent' : 'reste'} à encaisser</b> — ${sfEur(aReclamer.reduce((s, x) => s + x.total, 0))}</div>
-        <div class="mfx-relance__s">${aReclamer.map(x => `${esc([x.loc?.prenom, x.loc?.nom].filter(Boolean).join(' ') || 'Locataire inconnu')} · ${x.mois.map(m => MOIS_LONGS[m - 1].toLowerCase()).join(', ')}`).join(' — ')}</div>
+        <div class="mfx-relance__s">${aReclamer.map(x => `${esc([x.loc?.prenom, x.loc?.nom].filter(Boolean).join(' ') || 'Locataire inconnu')} · ${[...new Set(x.mois.map(m => m.mot))].map(mot => `${sfMoisDits(x.mois.filter(m => m.mot === mot))} (${mot})`).join(', ')}`).join(' — ')}</div>
       </div>
       <span style="margin-left:auto">
-        <button class="sf-btn sf-btn--secondary sf-btn--sm" onclick="sfAllerPointer()">Ouvrir le suivi mensuel</button>
+        <button class="sf-btn sf-btn--secondary sf-btn--sm" onclick="sfAllerPointer(${impayes[0].annee})">Ouvrir le suivi mensuel</button>
       </span>
     </div>` : ''}
 
@@ -13697,13 +13742,13 @@ function mfCarteLocataire(l) {
      muette : deux locataires s'y ressemblaient trait pour trait alors que l'un
      devait trois mois. Il fallait lire l'alerte, retenir les noms, puis les
      retrouver dans l'annuaire. La carte se suffit désormais à elle-même.
-     Même source que l'alerte — `mfLoyersNonSoldes` — pour qu'un écart entre
+     Même source que l'alerte — `sfLoyersDus` — pour qu'un écart entre
      les deux soit impossible. */
   /* ⚠️ Preavis compris. Un locataire qui part en devant trois mois est
      precisement celui qu'il ne faut pas perdre de vue : c'est le dernier
      moment pour reclamer, et le depot de garantie est en face. */
   const impayes = sfEstOccupant(l)
-    ? mfLoyersNonSoldes(mfExercice).filter(x => x.locataire?.id === l.id) : [];
+    ? sfLoyersDus().filter(x => x.locataire?.id === l.id) : [];
   const dus = impayes.reduce((s, x) => s + (x.reste || 0), 0);
   // La révision du loyer : la date quand elle est ouverte, et la fenêtre tant que ce bail peut se réviser.
   const revisable = bien && sfBiensV120() && sfDpeConcerne(bien) && (!l.type_bail || SF_REVISION.baux.includes(l.type_bail));
@@ -14164,10 +14209,7 @@ function sfResteAEncaisser(loc) {
        ce n'est pas un oubli » : c'était vrai tant que l'encaissement des
        charges n'existait nulle part. Il existe. `sfDuEtEncaisse` porte la
        nuance qui évite l'arriéré fantôme sur les lignes d'avant. */
-    const du  = l ? sfDuEtEncaisse(l).du
-                  : sfProrataBail(loc, mm, an).loyer;
-    const enc = l ? sfDuEtEncaisse(l).encaisse : 0;
-    if (du > enc) reste += du - enc;
+    reste += sfResteDuMois(l, loc, mm, an).reste;
   }
   return reste;
 }

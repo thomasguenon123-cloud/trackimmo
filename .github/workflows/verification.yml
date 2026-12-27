@@ -88,3 +88,5 @@ jobs:
 
       - name: Acheter un bien déjà loué
         run: node banc/achat-loue.mjs
+      - name: Les loyers qui manquent, sous leur vrai nom, d'une année sur l'autre
+        run: node banc/loyers-dus.mjs
