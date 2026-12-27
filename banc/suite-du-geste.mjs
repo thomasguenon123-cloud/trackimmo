@@ -65,9 +65,17 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
     await acq.locator('.bd-choix', { hasText: 'Via une SCI' }).click();
     await p.fill('#sci-nom', 'SCI Neuve');
     await photo('4-sci'); await deborde('la fenêtre de la SCI');
+    // Son document ne part pas : la fenêtre reste, le dit, et un second appui ne crée pas une deuxième société.
+    await p.setInputFiles('#sci-doc-file', { name: 'statuts.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
+    await p.locator('#sci-docs-list', { hasText: 'statuts.pdf' }).waitFor();
+    await p.evaluate(() => { const envoi = TI_STORAGE.uploadDataURL; TI_STORAGE.uploadDataURL = async () => { TI_STORAGE.uploadDataURL = envoi; throw new Error('réseau'); }; });
+    await p.click('#sci-btn-save');
+    await p.locator('#notif', { hasText: 'La SCI est créée, mais « statuts.pdf » n’a pas pu être envoyé' }).waitFor();
+    await p.waitForFunction(() => !document.getElementById('sci-btn-save').disabled);
     await p.click('#sci-btn-save');
     await acq.locator('.est-choisi', { hasText: 'Via une SCI' }).waitFor();
     egal(await p.evaluate(() => [allSCI.find(x => x.id === bdAcq.sciId)?.nom_sci, currentPage, document.getElementById('mg-sci').selectedOptions[0].text]), ['SCI Neuve', 'bien-detail', 'SCI Neuve'], 'la SCI créée n’est pas choisie');
+    egal(await p.evaluate(async () => [(await db.from('sci').select('*')).data.length, (await db.from('sci_documents').select('*')).data.map(d => d.nom)]), [1, ['statuts.pdf']], 'une panne d’envoi change le nombre de sociétés ou de documents');
     await p.waitForTimeout(250); await photo('5-retour'); await deborde('le retour à l’achat');
     await p.click('#bd-acq-ok');
     await p.locator('.bd-succes__t').waitFor();

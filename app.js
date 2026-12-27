@@ -23899,6 +23899,9 @@ async function applyAppearanceFromPrefs() {
 
 let allSCI = [];
 let currentSCIId = null; // null = création, uuid = édition
+/* La société que CETTE fenêtre vient d'écrire (v=139). ⚠️ Elle existe dès l'insertion, même si l'envoi d'un
+   document échoue ensuite : la fenêtre restait ouverte, et un second « Enregistrer » en créait une deuxième. */
+let sciCreee = null;
 let sciAssocies = [];    // tableau des associés en cours d'édition
 
 // ── Chargement liste SCI ──────────────────────
@@ -23919,10 +23922,11 @@ async function loadSCIList() {
 // ── Ouvrir modal SCI (null = nouvelle, id = édition) ──
 function openSCIModal(id) {
   closeSettings();
-  sciSuite = null;
+  sciSuite = sciCreee = null;
   currentSCIId = id;
   sciAssocies = [];
   sciDocsPending = [];
+  renderSCIDocsList();   // sinon les documents de la fenêtre précédente restent affichés
 
   const modal = document.getElementById('sci-modal-overlay');
   const title = document.getElementById('sci-modal-title');
@@ -23959,9 +23963,12 @@ function openSCIModal(id) {
 
 function closeSCIModal() {
   document.getElementById('sci-modal-overlay').classList.remove('open');
-  sciSuite = null;
+  const suite = sciSuite, creee = sciCreee;
+  sciSuite = sciCreee = null;
   currentSCIId = null;
   sciAssocies = [];
+  // Quittée sans son document, la société existe quand même : l'achat la reçoit, la liste la montre.
+  if (creee) suite ? suite(creee) : switchAdminTab('sci');
 }
 
 // ── Rendu liste associés dans la modal ──
@@ -24087,6 +24094,7 @@ async function saveSCI() {
     user_id:        currentUser.id
   };
 
+  let enRoute = '', neuve = !!sciCreee;   // le document en cours d'envoi, que l'échec nomme ; créée ici, même à un essai d'avant
   try {
     let error, sciId = currentSCIId;
     if (currentSCIId) {
@@ -24096,12 +24104,20 @@ async function saveSCI() {
       error = res.error; sciId = res.data?.id || null;
     }
     if (error) throw error;
+    // Écrite : un second appui la modifiera, et l'écran qui l'attend la connaît déjà.
+    if (!currentSCIId && sciId) {
+      currentSCIId = sciCreee = sciId; neuve = true;
+      allSCI = [{ ...payload, id: sciId }, ...allSCI];
+    }
 
     // FLX-001 : persistance des documents joints (Storage privé + table sci_documents).
     // Avant ce fix, sciDocsPending était affiché puis silencieusement perdu au save.
     if (sciId && sciDocsPending.length) {
       btn.innerHTML = '<span class="sci-spinner"></span>Envoi des documents…';
-      for (const d of sciDocsPending) {
+      // Chacun quitte la liste une fois rangé : un nouvel essai ne renvoie que ce qui manque.
+      while (sciDocsPending.length) {
+        const d = sciDocsPending[0];
+        enRoute = d.nom || 'le document';
         const up = await TI_STORAGE.uploadDataURL('sci-documents', sciId, d.data, d.nom);
         const { error: docErr } = await db.from('sci_documents').insert({
           sci_id: sciId, nom: d.nom, type_doc: d.type_doc || 'Autre',
@@ -24112,19 +24128,21 @@ async function saveSCI() {
           await TI_STORAGE.remove('sci-documents', up.path);
           throw docErr;
         }
+        sciDocsPending = sciDocsPending.filter(x => x !== d);
+        renderSCIDocsList();
       }
-      sciDocsPending = [];
+      enRoute = '';
     }
-    showNotif(currentSCIId ? 'SCI mise à jour' : 'SCI créée');
+    showNotif(neuve ? 'SCI créée' : 'SCI mise à jour');
     const suite = sciSuite;
+    if (!suite) sciCreee = null;   // la liste se redessine plus bas, relue
     closeSCIModal();
     await loadAdminData();
-    // Une relecture en échec ne perd pas la société qu'on vient d'écrire.
-    if (suite && !allSCI.some(s => s.id === sciId)) allSCI = [...allSCI, { ...payload, id: sciId }];
-    if (suite) suite(sciId); else switchAdminTab('sci');
+    if (!suite) switchAdminTab('sci');
   } catch(e) {
     console.error('saveSCI:', e);
-    showNotif('Erreur : ' + e.message, true);
+    if (enRoute) showNotif(`${neuve ? 'La SCI est créée' : 'La SCI est enregistrée'}, mais « ${enRoute} » n’a pas pu être envoyé. Réessayez, ou retirez-le de la liste.`, true);
+    else showNotif('Erreur : ' + e.message, true);
   } finally {
     btn.disabled = false;
     btn.innerHTML = sfAccIcon("check",14)+' Enregistrer';
