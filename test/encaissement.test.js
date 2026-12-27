@@ -100,13 +100,12 @@ test('« Payé intégralement » solde les charges, et l\'annonce au bon montant
 test('dépointer un loyer libère AUSSI les charges qu\'il portait', () => {
   /* Sinon des provisions encaissées survivent au loyer annulé : la ligne
      repasse « En attente » en gardant 150 € rentrés de nulle part. */
-  for (const fn of ['sfPointerLoyer', 'mfQuickToggleLoyer']) {
-    const c = corps(fn);
-    const annulation = c.match(/statut:\s*'En attente'[^}]*\}/);
-    assert.ok(annulation, `${fn} : branche d'annulation introuvable`);
-    assert.match(annulation[0], /charges_encaissees:\s*null/,
-      `« ${fn} » remet le loyer à zéro sans libérer les charges.`);
-  }
+  const { charger, lire } = require('./charger-app.js'), ctx = charger();
+  // Un seul geste depuis la v=144 : la grille l'appelle, elle ne réécrit pas la règle.
+  assert.deepEqual({ ...lire(ctx, 'SF_LOYER_EN_ATTENTE') }, { statut: 'En attente', montant_encaisse: null, charges_encaissees: null, date_encaissement: null });
+  assert.match(corps('sfPointerLoyer'), /patch = SF_LOYER_EN_ATTENTE/);
+  assert.match(corps('mfQuickToggleLoyer'), /return sfPointerLoyer\(/);
+  assert.doesNotMatch(corps('mfQuickToggleLoyer'), /db\.from/);
 });
 
 test('la déclaration fiscale ne compte TOUJOURS que les loyers', () => {

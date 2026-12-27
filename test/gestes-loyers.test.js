@@ -188,3 +188,112 @@ test('annuler en janvier un congé de l’an passé rend aussi les mois de l’a
   assert.deepEqual(b.t.filter(l => l.annee === 2026).length, 12);
   assert.deepEqual(b.t.filter(l => l.annee === 2027).length, 12);
 });
+
+// ─── Un geste, et son contraire ────────────────────────────────────────────
+
+const PARTIEL = { statut: 'Partiel', montant_encaisse: 400, charges_encaissees: 0, date_encaissement: '2026-12-05' };
+const etat = l => [l.statut, l.montant_encaisse, l.charges_encaissees, l.date_encaissement];
+function pointage(lignes, opt, plus) {
+  const ctx = app(lignes, opt), b = base(ctx, lignes, plus), questions = [];
+  injecter(ctx, { allLoyers: b.t.map(l => ({ ...l })) });
+  ctx.sfConfirmer = async q => { questions.push(q); return ctx.reponse; };
+  return { ctx, ...b, questions, ligne: (mois = 12, annee = 2026) => b.t.find(l => l.mois === mois && l.annee === annee),
+    memoire: (mois = 12, annee = 2026) => ctx.mfFindLoyer('b', mois, annee) };
+}
+const avecDec = plus => [...an(2026).slice(0, 11), ligne(12, 2026, plus)];
+
+test('un mois sans ligne se pointe en un geste, et s’annule', async () => {
+  const p = pointage(an(2026).slice(0, 11));
+  await p.ctx.sfPointerLoyer('b', 12, 2026);
+  assert.deepEqual(etat(p.ligne()), ['Payé', 700, 150, '2026-12-27']);
+  assert.deepEqual(etat(p.memoire()), ['Payé', 700, 150, '2026-12-27']);
+  await p.ctx.sfPointerLoyer('b', 12, 2026);
+  assert.deepEqual(etat(p.ligne()), ['En attente', null, null, null]);
+  assert.equal(p.questions.length, 0, 'il vient d’être pointé : rien à demander');
+  assert.deepEqual(p.notifs.map(n => n[0]), ['Loyer pointé', 'Pointage annulé']);
+});
+
+test('cocher puis décocher un loyer payé en partie rend les 400 € et leur date', async () => {
+  const p = pointage(avecDec(PARTIEL));
+  await p.ctx.sfPointerLoyer('b', 12, 2026);
+  assert.deepEqual(etat(p.ligne()), ['Payé', 700, 150, '2026-12-27'], 'témoin : le mois entier');
+  await p.ctx.sfPointerLoyer('b', 12, 2026);
+  assert.deepEqual(etat(p.ligne()), ['Partiel', 400, 0, '2026-12-05']);
+  assert.equal(net(p.notifs[1][0]), 'Pointage annulé · 400 € déjà reçus, conservés');
+  assert.equal(p.questions.length, 0);
+});
+
+test('un pointage d’un autre jour : il dit ce qui va s’effacer, et demande', async () => {
+  const paye = { date_encaissement: '2026-12-06' }, p = pointage(avecDec(paye));
+  const boite = { checked: false, disabled: false };
+  p.ctx.reponse = false;
+  await p.ctx.sfPointerLoyer('b', 12, 2026, boite);
+  assert.deepEqual(etat(p.ligne()), ['Payé', 700, 150, '2026-12-06'], 'refuser ne change rien');
+  assert.deepEqual([boite.checked, boite.disabled, p.ecrits.length], [true, false, 0], 'et la case se recoche');
+  assert.match(net(p.questions[0].question + ' ' + p.questions[0].detail), /de décembre 2026 .* 850 € enregistrés comme reçus le 6 décembre 2026 seront effacés/);
+  assert.equal(p.questions[0].danger, true);
+  p.ctx.reponse = true;
+  await p.ctx.sfPointerLoyer('b', 12, 2026);
+  assert.deepEqual(etat(p.ligne()), ['En attente', null, null, null]);
+  // Repointer le jour même : c'était une erreur, la vraie date revient.
+  await p.ctx.sfPointerLoyer('b', 12, 2026);
+  assert.deepEqual(etat(p.ligne()), ['Payé', 700, 150, '2026-12-06']);
+  assert.equal(p.questions.length, 2);
+});
+
+test('repointer le lendemain porte la date du lendemain', async () => {
+  const p = pointage(avecDec({ date_encaissement: '2026-12-06' }));
+  p.ctx.reponse = true;
+  await p.ctx.sfPointerLoyer('b', 12, 2026);
+  p.ctx.sfAujourdhuiIso = () => '2026-12-28';
+  await p.ctx.sfPointerLoyer('b', 12, 2026);
+  assert.deepEqual(etat(p.ligne()), ['Payé', 700, 150, '2026-12-28']);
+});
+
+test('modifié entre-temps dans la fenêtre : la mémoire ne vaut plus, on demande', async () => {
+  const p = pointage(avecDec(PARTIEL));
+  await p.ctx.sfPointerLoyer('b', 12, 2026);
+  Object.assign(p.memoire(), { date_encaissement: '2026-12-20' });
+  p.ctx.reponse = false;
+  await p.ctx.sfPointerLoyer('b', 12, 2026);
+  assert.equal(p.questions.length, 1);
+  assert.equal(p.ligne().statut, 'Payé');
+});
+
+test('un double appui ne pointe qu’une fois, et un refus de la base rend la case', async () => {
+  const p = pointage(an(2026).slice(0, 11));
+  await Promise.all([p.ctx.sfPointerLoyer('b', 12, 2026), p.ctx.sfPointerLoyer('b', 12, 2026)]);
+  assert.equal(p.ligne().statut, 'Payé');
+  assert.deepEqual(p.notifs, [['Loyer pointé', false]]);
+  const r = pointage(avecDec(RIEN), {}, { panne: { update: true } }), boite = { checked: true, disabled: false };
+  await r.ctx.sfPointerLoyer('b', 12, 2026, boite);
+  assert.deepEqual([boite.checked, boite.disabled, r.notifs[0]], [false, false, ['Erreur : panne', true]]);
+  assert.equal(r.memoire().statut, 'En attente');
+  await r.ctx.sfPointerLoyer('b', 12, 2026, boite);
+  assert.equal(r.notifs.length, 2, 'on peut réessayer');
+});
+
+test('déjà inscrit sur un autre appareil : on montre, on n’écrase pas ses 400 €', async () => {
+  const p = pointage(avecDec(PARTIEL));
+  injecter(p.ctx, { allLoyers: an(2026).slice(0, 11) });
+  await p.ctx.sfPointerLoyer('b', 12, 2026);
+  assert.deepEqual(etat(p.ligne()), etat({ ...PARTIEL }));
+  assert.equal(p.memoire().statut, 'Partiel', 'relu');
+  assert.match(p.notifs[0][0], /autre appareil/);
+});
+
+test('la grille : un geste pour payé et en attente, la fenêtre pour le reste, et des mots justes', async () => {
+  const p = pointage(avecDec(RIEN)), bien = lire(p.ctx, 'allBiens')[0], ouvertes = [], titre = () => net(/title="([^"]*)"/.exec(p.ctx.mfSuiviCelluleLoyer(bien, 12, 2026))[1]);
+  p.ctx.mfOpenEncaissementPopup = (_, ...a) => ouvertes.push(a);
+  assert.match(titre(), /échu, non pointé — toucher pour le marquer payé/);
+  await p.ctx.mfQuickToggleLoyer(null, p.memoire().id);
+  assert.equal(p.ligne().statut, 'Payé');
+  assert.match(titre(), /encaissé — toucher pour annuler le pointage/);
+  Object.assign(p.memoire(), PARTIEL);
+  assert.match(titre(), /payé en partie — toucher pour modifier son encaissement/);
+  await p.ctx.mfQuickToggleLoyer(null, p.memoire().id);
+  assert.deepEqual([ouvertes, p.ligne().statut], [[['b', 12, 2026]], 'Payé']);
+  const sans = app(an(2026).slice(0, 11));
+  assert.match(sans.mfSuiviCelluleLoyer(bien, 12, 2026), /onclick="sfPointerLoyer\('b',12,2026\)"/);
+  assert.match(sans.mfSuiviCelluleLoyer(bien, 6, 2025), /pas suivi dans Stonefolio/);
+});

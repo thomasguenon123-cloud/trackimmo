@@ -3070,65 +3070,98 @@ function sfAgenda60j() {
 // pouvoir la creer, et pas seulement basculer un statut — sinon la case reste
 // sans effet sur les mois jamais generes, ce qui est le cas courant.
 //
-// La creation passe par le meme upsert que le Suivi mensuel, avec la meme
-// contrainte `user_id,bien_id,mois,annee` et le meme prorata loi 1989 : deux
-// chemins d'ecriture divergents finiraient par produire deux montants dus
-// differents pour le meme mois.
+// La creation passe par la meme ecriture que l'inscription de l'annee
+// (sfEcrireLoyers) et le meme prorata loi 1989 : deux chemins divergents
+// finiraient par produire deux montants dus differents pour le meme mois.
+/* UN GESTE, ET SON CONTRAIRE (THO-199, v=144). Pointer un mois se faisait en un geste à l'accueil et en deux au
+   Suivi mensuel, et cocher puis décocher un loyer payé en partie effaçait les 400 € reçus et leur date. C'est
+   désormais LE geste, le même partout. Son contraire rend exactement l'état d'avant, gardé le temps de la session ;
+   quand Stonefolio ne le connaît plus, il dit ce qui va s'effacer et demande.
+   ⚠️ Repointer ne reprend l'état gardé que le même jour : le lendemain, c'est un paiement d'aujourd'hui. */
+const SF_ETAT_LOYER = ['statut', 'montant_encaisse', 'charges_encaissees', 'date_encaissement'];
+const sfEtatLoyer = l => Object.fromEntries(SF_ETAT_LOYER.map(k => [k, l?.[k] ?? null]));
+const sfMemeEtatLoyer = (a, b) => SF_ETAT_LOYER.every(k => String(a[k] ?? '') === String(b[k] ?? ''));
+const sfPointages = new Map(), sfPointagesEnCours = new Set();
+const SF_LOYER_EN_ATTENTE = { statut: 'En attente', montant_encaisse: null, charges_encaissees: null, date_encaissement: null };
+
 async function sfPointerLoyer(bienId, mois, annee, boite) {
+  const cle = [bienId, mois, annee].join('|'), rendre = () => { if (boite) { boite.checked = !boite.checked; boite.disabled = false; } };
+  if (sfPointagesEnCours.has(cle)) return;
+  sfPointagesEnCours.add(cle);
   if (boite) boite.disabled = true;
-  const today = sfAujourdhuiIso();
-
   try {
-    const ligne = mfFindLoyer(bienId, mois, annee);
+    if (sfInscription) await sfInscription;   // l'année est peut-être en train de s'inscrire
+    const today = sfAujourdhuiIso();
+    let ligne = mfFindLoyer(bienId, mois, annee);
 
-    if (ligne) {
-      /* ⚠️ UN POINTAGE RAPIDE SOLDE LE MOIS ENTIER, charges comprises. Dire
-         « Payé » puis ne solder que le loyer laisserait le reste dû en
-         silence — c'est exactement le défaut corrigé le 27/09/2026. Et
-         dépointer remet les DEUX à nul, sinon des charges encaissées
-         survivraient à l'annulation du loyer qui les portait. */
-      const patch = sfLoyerPointe(ligne)
-        ? { statut: 'En attente', montant_encaisse: null, charges_encaissees: null, date_encaissement: null }
-        : { statut: 'Payé', montant_encaisse: ligne.loyer_du, date_encaissement: today,
-            charges_encaissees: (parseFloat(ligne.charges_dues) || 0) > 0 ? ligne.charges_dues : null };
-      const { data, error } = await db.from('loyers_mensuels')
-        .update(patch).eq('id', ligne.id).eq('user_id', currentUser.id)
-        .select().maybeSingle();
-      if (error) throw error;
-      if (data) Object.assign(ligne, data);
-      showNotif(patch.statut === 'Payé' ? 'Loyer pointé' : 'Pointage annulé');
-
-    } else {
+    if (!ligne) {
       const loc = mfLocataireForBienMonth(bienId, mois, annee);
-      if (!loc) { showNotif('Aucun bail actif sur ce mois', true); return; }
+      if (!loc) { showNotif('Aucun bail actif sur ce mois', true); rendre(); return; }
       const prorata = sfProrataBail(loc, mois, annee);
-      if (prorata.jours === 0) { showNotif('Pas d\'occupation ce mois', true); return; }
-
-      const { data, error } = await db.from('loyers_mensuels').upsert({
-        user_id: currentUser.id, bien_id: bienId, locataire_id: loc.id,
-        mois, annee,
-        loyer_du: prorata.loyer,
-        charges_dues: prorata.charges,
-        statut: 'Payé', montant_encaisse: prorata.loyer, date_encaissement: today,
-        charges_encaissees: prorata.charges > 0 ? prorata.charges : null,
-        notes: sfNoteProrata(prorata)
-      }, { onConflict: 'user_id,bien_id,mois,annee' }).select().maybeSingle();
+      if (prorata.jours === 0) { showNotif('Pas d\'occupation ce mois', true); rendre(); return; }
+      const { nb, error } = await sfEcrireLoyers([{
+        user_id: currentUser.id, bien_id: bienId, locataire_id: loc.id, mois, annee,
+        loyer_du: prorata.loyer, charges_dues: prorata.charges, notes: sfNoteProrata(prorata), ...SF_LOYER_EN_ATTENTE }]);
       if (error) throw error;
-      if (data) {
-        const i = allLoyers.findIndex(l => l.id === data.id);
-        if (i >= 0) allLoyers[i] = data; else allLoyers.push(data);
+      ligne = mfFindLoyer(bienId, mois, annee);
+      if (!nb || !ligne) {
+        // Inscrit entre-temps par un autre appareil, et peut-être déjà pointé : on montre, on n'écrase pas.
+        await loadMfFinancialData();
+        showNotif('Ce loyer vient d’être inscrit sur un autre appareil. Vérifiez-le avant de le pointer.', true);
+        rendre(); sfRedessinerLoyers(); return;
       }
-      showNotif('Loyer pointé');
     }
 
-    // Le pointage change le verdict, le compte des points a traiter et les KPI
-    // de patrimoine : on redessine l'ecran entier plutot que la seule ligne.
-    if (currentPage === 'accueil') renderAccueil(document.getElementById('content'));
+    const avant = sfEtatLoyer(ligne), garde = sfPointages.get(ligne.id), connu = garde && sfMemeEtatLoyer(avant, garde.apres);
+    let patch;
+    if (sfLoyerPointe(ligne)) {
+      if (connu) patch = garde.avant;
+      else {
+        const recu = (parseFloat(ligne.montant_encaisse) || 0) + (parseFloat(ligne.charges_encaissees) || 0);
+        const le = ligne.date_encaissement ? ` le ${sfJourLong(String(ligne.date_encaissement).slice(0, 10))}` : '';
+        const ok = await sfConfirmer({ titre: 'Annuler ce pointage', danger: true,
+          question: `Le loyer ${sfDeMois(`${annee}-${String(mois).padStart(2, '0')}`)} redevient « non pointé ».`,
+          detail: recu > 0 ? `<strong>${sfEurJuste(recu)}</strong> enregistrés comme reçus${le} seront effacés.` : '',
+          ok: 'Annuler le pointage', annuler: 'Garder' });
+        if (!ok) { rendre(); return; }
+        patch = SF_LOYER_EN_ATTENTE;
+      }
+    } else if (connu && garde.jour === today) patch = garde.avant;
+    /* ⚠️ UN POINTAGE RAPIDE SOLDE LE MOIS ENTIER, charges comprises. Dire
+       « Payé » puis ne solder que le loyer laisserait le reste dû en
+       silence — c'est exactement le défaut corrigé le 27/09/2026. */
+    else patch = { statut: 'Payé', montant_encaisse: ligne.loyer_du, date_encaissement: today,
+                   charges_encaissees: (parseFloat(ligne.charges_dues) || 0) > 0 ? ligne.charges_dues : null };
+
+    const { data, error } = await db.from('loyers_mensuels')
+      .update(patch).eq('id', ligne.id).eq('user_id', currentUser.id)
+      .select().maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error('ce loyer n’existe plus. Rechargez la page.');
+    // La mémoire a pu être relue pendant l'écriture : c'est la ligne d'aujourd'hui qu'on met à jour.
+    Object.assign(allLoyers.find(l => l.id === ligne.id) || ligne, data);
+    sfPointages.set(ligne.id, { avant, apres: sfEtatLoyer(data), jour: today });
+    const reste = (parseFloat(data.montant_encaisse) || 0) + (parseFloat(data.charges_encaissees) || 0);
+    showNotif(sfLoyerPointe(data) ? 'Loyer pointé'
+      : `Pointage annulé${reste > 0 ? ` · ${sfEurJuste(reste)} déjà reçus, conservés` : ''}`);
+    sfRedessinerLoyers();
 
   } catch (e) {
     showNotif('Erreur : ' + e.message, true);
-    if (boite) { boite.checked = !boite.checked; boite.disabled = false; }
-  }
+    rendre();
+  } finally { sfPointagesEnCours.delete(cle); }
+}
+/* Après un pointage : l'accueil change ses points à traiter et ses chiffres, le Suivi mensuel sa grille, ses totaux
+   et le compteur de son onglet. La grille garde sa position : sur téléphone, pointer décembre la ramenait à janvier. */
+function sfRedessinerLoyers() {
+  sfRafraichirAccueil();
+  const c = currentPage === 'module-financier' && mfTab === 'suivi' ? document.getElementById('mf-content') : null;
+  if (!c) return;
+  const x = c.querySelector('.mfx-tw')?.scrollLeft || 0;
+  renderMfSuivi(c);
+  const g = c.querySelector('.mfx-tw');
+  if (g) g.scrollLeft = x;
+  mfMajBadges();
 }
 
 function renderAccueil(el) {
@@ -10593,7 +10626,7 @@ function mfDaysOccupiedInMonth(mois, annee, dateEntree, dateSortie) {
      plancher rendait 29, soit 30 jours au lieu de 31.
      Conséquence mesurée : un loyer de 830 € était généré à **803 €** chaque
      mois de mars — un prorata appliqué à un mois entier — et cette valeur
-     partait EN BASE via `mfCreateLoyerLine` et `mfGenerateMissingLoyers`.
+     partait EN BASE par deux générateurs de lignes, disparus en v=144.
      On compare désormais des dates CALENDAIRES via `Date.UTC`, qui ignore les
      décalages horaires par construction. */
   const jourCalendaire = d => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
@@ -12472,15 +12505,15 @@ function mfSuiviCelluleLoyer(b, mois, annee) {
   }
   if (!l && !sfPossede(b, mois, annee)) return `<td class="mfx-cell mfx-cell--none" title="${titreMois} : avant votre achat">—</td>`;
 
-  // Locataire sans ligne : la ligne reste à générer, au prorata loi 1989.
+  // Locataire sans ligne : un mois jamais suivi, ou une inscription qui n'a pas abouti. Le même geste le pointe.
   if (!l && loc) {
     const p = sfProrataBail(loc, mois, annee);
     const etat = sfLoyerEtat(null, mois, annee, loc);
     // Un mois que personne n'a jamais suivi n'est réclamé nulle part : il ne s'affiche pas en rouge (v=144).
     const suivi = etat === 'avenir' || sfLoyerSuivi(loc, mois, annee);
     return `<td class="mfx-cell ${etat === 'avenir' || !suivi ? 'mfx-cell--avenir' : 'mfx-cell--ko'}"
-      onclick="mfCreateLoyerLine('${b.id}','${loc.id}',${mois},${annee})"
-      title="${titreMois} : ligne à générer${p.prorata ? ` · prorata ${p.jours}/${p.joursMois} jours` : ''}">${fmt(p.loyer)}<span class="mfx-cell__more" onclick="event.stopPropagation();mfOpenEncaissementPopup(event,'${b.id}',${mois},${annee})" title="Encaissement détaillé">•••</span></td>`;
+      onclick="sfPointerLoyer('${b.id}',${mois},${annee})"
+      title="${titreMois} : ${etat === 'avenir' ? 'à venir' : suivi ? 'échu, non pointé' : 'pas suivi dans Stonefolio'} — toucher pour le marquer payé${p.prorata ? ` · prorata ${p.jours}/${p.joursMois} jours` : ''}">${fmt(p.loyer)}<span class="mfx-cell__more" onclick="event.stopPropagation();mfOpenEncaissementPopup(event,'${b.id}',${mois},${annee})" title="Encaissement détaillé">•••</span></td>`;
   }
 
   const etat = sfLoyerEtat(l, mois, annee, loc);
@@ -12500,7 +12533,7 @@ function mfSuiviCelluleLoyer(b, mois, annee) {
   return `<td class="mfx-cell ${cls}" data-loyer-id="${l.id}"
     onclick="mfQuickToggleLoyer(this,'${l.id}')"
     oncontextmenu="event.preventDefault();mfOpenEncaissementPopup(event,'${b.id}',${mois},${annee});"
-    title="${titreMois} : ${libelle} — clic pour ${etat === 'ok' ? 'annuler le pointage' : 'marquer payé'}">${etat === 'ok' ? `<span class="mfx-cell__ic">${sfAccIcon('check', 11)}</span>` : ''}${fmt(montant)}<span class="mfx-cell__more" onclick="event.stopPropagation();mfOpenEncaissementPopup(event,'${b.id}',${mois},${annee})" title="Encaissement détaillé">•••</span></td>`;
+    title="${titreMois} : ${libelle} — toucher pour ${{ 'Payé': 'annuler le pointage', 'En attente': 'le marquer payé' }[l.statut] || 'modifier son encaissement'}">${etat === 'ok' ? `<span class="mfx-cell__ic">${sfAccIcon('check', 11)}</span>` : ''}${fmt(montant)}<span class="mfx-cell__more" onclick="event.stopPropagation();mfOpenEncaissementPopup(event,'${b.id}',${mois},${annee})" title="Encaissement détaillé">•••</span></td>`;
 }
 
 /* Une cellule de charge. ⚠️ Le « + » est un VRAI BOUTON, visible au repos.
@@ -12614,77 +12647,12 @@ function mfSetChargesFilter(f) {
     mfMajBadges();
 }
 
-// ── Clic simple sur cellule loyer : toggle rapide Payé/En attente ──
-async function mfQuickToggleLoyer(cellEl, loyerId) {
+// ── Toucher une case de loyer : le même geste qu'à l'accueil. Un paiement partiel, un retard ou un impayé ouvrent la fenêtre. ──
+function mfQuickToggleLoyer(cellEl, loyerId) {
   const l = allLoyers.find(x => x.id === loyerId);
   if(!l) return;
-
-  let newPatch;
-  if(l.statut === 'Payé') {
-    // Annule : remet en attente — les DEUX montants repartent, sinon des
-    // charges encaissées survivraient au loyer qui les portait.
-    newPatch = { statut: 'En attente', montant_encaisse: null, charges_encaissees: null, date_encaissement: null };
-  } else if(l.statut === 'En attente') {
-    // Marque payé intégralement (montant prévu)
-    const today = sfAujourdhuiIso();
-    newPatch = { statut: 'Payé', montant_encaisse: l.loyer_du, date_encaissement: today,
-                 charges_encaissees: (parseFloat(l.charges_dues) || 0) > 0 ? l.charges_dues : null };
-  } else {
-    // Partiel/Impayé/En retard : ouvre le popup pour gestion fine (pas de toggle direct)
-    mfOpenEncaissementPopup({clientX: 0, clientY: 0, target: cellEl}, l.bien_id, l.mois, l.annee);
-    return;
-  }
-
-  try {
-    const { data, error } = await db.from('loyers_mensuels')
-      .update(newPatch).eq('id', loyerId).eq('user_id', currentUser.id).select().maybeSingle();
-    if(error) throw error;
-    if(data) {
-      Object.assign(l, data);
-      cellEl.classList.add('pulse');
-      setTimeout(() => cellEl.classList.remove('pulse'), 450);
-    }
-    const c = document.getElementById('mf-content');
-    if(c) renderMfSuivi(c);
-    mfMajBadges();
-  } catch(e) {
-    showNotif('Erreur : ' + e.message, true);
-  }
-}
-
-// ── Génération automatique d'une ligne loyer manquante (clic sur cellule "à générer") ──
-async function mfCreateLoyerLine(bienId, locataireId, mois, annee) {
-  const loc = allLocataires.find(l => l.id === locataireId);
-  if(!loc) return;
-  const prorata = sfProrataBail(loc, mois, annee);
-  if(prorata.jours === 0) {
-    showNotif('Pas d\'occupation ce mois', true);
-    return;
-  }
-  try {
-    const { data, error } = await db.from('loyers_mensuels').upsert({
-      user_id: currentUser.id,
-      bien_id: bienId,
-      locataire_id: locataireId,
-      mois, annee,
-      loyer_du: prorata.loyer,
-      charges_dues: prorata.charges,
-      statut: 'En attente',
-      notes: sfNoteProrata(prorata)
-    }, { onConflict: 'user_id,bien_id,mois,annee' })
-      .select().maybeSingle();
-    if(error) throw error;
-    if(data) {
-      const existing = allLoyers.findIndex(l => l.id === data.id);
-      if(existing >= 0) allLoyers[existing] = data; else allLoyers.push(data);
-    }
-    showNotif('Ligne loyer générée');
-    const c = document.getElementById('mf-content');
-    if(c) renderMfSuivi(c);
-    mfMajBadges();
-  } catch(e) {
-    showNotif('Erreur : ' + e.message, true);
-  }
+  if(l.statut === 'Payé' || l.statut === 'En attente') return sfPointerLoyer(l.bien_id, l.mois, l.annee);
+  mfOpenEncaissementPopup({clientX: 0, clientY: 0, target: cellEl}, l.bien_id, l.mois, l.annee);
 }
 
 // ── Popup encaissement (clic sur ••• d'une cellule loyer) ──
@@ -18439,7 +18407,7 @@ async function autoGenerateLoyers(loc, statutPasses = 'En attente') {
 
   /* ⚠️ DIVERGENCE TROUVÉE EN REVUE — deux générateurs, deux règles.
      Ce chemin écrivait `loyer_du = loc.loyer_bail_hc` SANS PRORATA, alors que
-     `mfGenerateMissingLoyers` et `mfCreateLoyerLine` appliquent le prorata de
+     deux autres (disparus en v=144) appliquaient le prorata de
      la loi 1989. Même libellé de bouton (« Générer les loyers »), deux
      résultats différents selon l'écran d'où l'on clique : le mois d'entrée
      était facturé plein depuis la fiche bien, au prorata depuis le suivi
