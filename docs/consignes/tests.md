@@ -53,7 +53,8 @@ dates d'un départ, tapées) et `node banc/dpe.mjs` (de la fiche vide au DPE vé
 (d'une annonce sans loyer à son rendement) et `node banc/suite.mjs` (une donnée saisie se retrouve là où on l'attend) et
 `node banc/deja-su.mjs` (ce qu'on sait déjà ne se redemande pas, PDF du dossier banque compris) et
 `node banc/suite-du-geste.mjs` (un parcours ne se coupe plus, un geste propose le statut) et
-`node banc/achat-loue.mjs` (les loyers échus et le mois de l'achat, demandés à l'achat d'un bien loué). Une page ajoutée à
+`node banc/achat-loue.mjs` (les loyers échus et le mois de l'achat, demandés à l'achat d'un bien loué) et
+`node banc/loyers-dus.mjs` (les loyers qui manquent, le même mot partout, et en janvier). Une page ajoutée à
 `navigate()` s'ajoute au banc, un banc nouveau au workflow (garde `verification.test.js`). Le banc
 général se lance en trois commandes à la fois : `--vues=bureau`, `ipad`, `iphone`. Un portail qui
 trompe la lecture devient un cas de `annonces.mjs` AVANT d'être corrigé. Le

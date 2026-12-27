@@ -68,8 +68,9 @@ test('les impayés sans ligne réclament le loyer de leur mois', () => {
   const janvier = { id: 'y1', bien_id: IMMEUBLE.id, locataire_id: LOCATAIRE.id, annee: 2026, mois: 1, loyer_du: 800, montant_encaisse: 800, statut: 'Payé' };
   poser(injecter, app, { allLoyers: [janvier], allLocataires: [{ ...REVISE }] });
   const reste = Object.fromEntries(Array.from(app.mfLoyersNonSoldes(2026), x => [x.mois, x.reste]));
-  assert.equal(reste[6], 800);
-  assert.equal(reste[7], 815);
+  // Charges comprises (v=142).
+  assert.equal(reste[6], 800 + 490);
+  assert.equal(reste[7], 815 + 490);
 });
 
 test('la génération des loyers et la cellule « à générer » suivent la même règle', () => {
@@ -85,8 +86,9 @@ test('la génération des loyers et la cellule « à générer » suivent la mê
 test('l’agenda annonce chaque loyer à son montant', () => {
   poser(injecter, app, { allLoyers: [], allLocataires: [{ ...REVISE }], sfEcheancesLues: true, allEcheances: [] });
   const parMois = Object.fromEntries(Array.from(app.sfAgenda60j()).filter(a => a.mois).map(a => [a.mois, a.montant]));
-  assert.equal(parMois[9], 815);
-  assert.equal(parMois[10], 830);
+  // Le virement attendu, charges comprises (v=142).
+  assert.equal(parMois[9], 815 + 490);
+  assert.equal(parMois[10], 830 + 490);
 });
 
 test('le congé calcule le mois de sortie au loyer de ce mois-là', () => {

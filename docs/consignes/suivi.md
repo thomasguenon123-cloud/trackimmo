@@ -10,6 +10,14 @@
   sans loyers saisis est écarté.
 - **Un loyer dû le 5 n'est en retard que le 6** (seuil sur `jour_paiement`) —
   toute lecture d'un retard passe par `sfLoyerEtat()`, jamais par le libellé.
+- **Un loyer qui manque se dit sous son vrai nom, partout le même** (v=142, THO-198) : non pointé, en retard, payé en partie,
+  impayé (`sfLoyerNom()`). « Non pointé » ne se dit que d'un mois sur lequel personne ne s'est prononcé, mois en cours compris.
+  **Un « Impayé définitif » reste signalé sur l'accueil** (Thomas, 27/12), sans rouge, et sort de l'agenda : on ne l'attend plus.
+  Un mois manquant se compte **charges comprises** dès que rien n'en est rentré ; un mois payé dont les charges n'étaient pas
+  suivies ne réclame toujours rien. **Le 1er janvier n'efface rien** : accueil et Locataires lisent `sfLoyersDus()`, toutes
+  années, dans la limite des trois ans où un loyer se réclame (loi de 1989, art. 7-1) ; le bouton ouvre l'année du plus ancien.
+  Un acompte versé avant l'échéance est « à venir », pas échu. ⚠️ Rien ne crée les lignes d'une année nouvelle : un mois sans
+  ligne se compte dès que ce bail a été suivi (`sfLoyerSuivi()`). Garde : `loyers-dus.test.js`, et `banc/loyers-dus.mjs`.
 - **« Turnover »** est maintenu par Thomas malgré l'objection de vocabulaire.
 - **« Hors crédit »** (v=130, THO-195, choix de Thomas, 26/12) : un cashflow sans mensualité garde son chiffre et dit
   « hors crédit » à côté, partout (fiche, formulaire, Mes biens, accueil, Suivi financier, SCI, Marché, dossier
@@ -57,9 +65,10 @@
 | Remplir les charges · retrouver celle qu'on modifie · après une écriture | `sfPoserCharges()` · `sfChargeLigne()` · `mfChargesEcrites()` |
 | Paiements d'une charge à ce jour · regroupés par charge · « 126 € par mois depuis… » · annuelles à confirmer | `sfChargePaiements()` · `sfChargesParLigne()` · `sfChargeRythme()` · `sfChargesARenouveler()` |
 | Ce que la fiche du bien sait d'une charge, à une fréquence donnée | `sfChargeDeLaFiche()` (`MF_CHARGE_FICHE`) |
-| État d'un loyer, retard, impayé | `sfLoyerEtat()` |
+| État d'un loyer, retard, impayé · l'échéance est-elle passée ? · son nom quand il manque | `sfLoyerEtat()` · `sfEcheancePassee()` · `sfLoyerNom()` |
+| Loyers échus qui manquent : toutes années (accueil, Locataires) · un exercice (Suivi financier) · ce qui reste d'un mois, avec ou sans ligne | `sfLoyersDus()` · `mfLoyersNonSoldes()` · `sfResteDuMois()` |
 | Jour d'échéance d'un loyer pour un mois donné (un « 30 » tombe le 28 en février) | `sfJourEcheance()` — jamais un plafond fixe à 28 |
-| Dû et encaissé (`charges_encaissees IS NULL` = « non suivi », pas zéro) | `sfDuEtEncaisse()` |
+| Dû et encaissé (`charges_encaissees IS NULL` = « non suivi », pas zéro, sauf si rien n'est rentré) | `sfDuEtEncaisse()` |
 | Loyer du bail à une date, révisions comprises (`loyer_bail_hc` = le DERNIER loyer ; v=121) | `sfLoyerBail(loc, mois, annee)`, sans mois : aujourd'hui — jamais `loyer_bail_hc` en direct · ce qu'un mois doit : `sfProrataBail()` · ce que change un congé : `sfCongePlan()` |
 | Loyer RÉEL d'un bien, à proposer à la place de l'estimé (null pour un immeuble, un saisonnier, un bien sans bail) | `sfLoyerDuBail(b)` |
 | Prorata d'un loyer · le mois de l'achat se partage-t-il ? · cette ligne n'est-elle qu'une part ? | `mfLoyerProrata()` · `sfPartAchat()` · `sfLignePartagee()` |
