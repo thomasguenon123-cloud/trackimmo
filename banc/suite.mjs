@@ -56,7 +56,7 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
     await p.locator('#loc-statut-radio label', { hasText: 'Actif' }).click();
     await p.fill('#loc-loyer', '1500'); await p.fill('#loc-charges', '100');
     await p.click('#adm-modal-save');
-    await p.getByRole('button', { name: 'Oui, déjà encaissés' }).click();
+    await p.getByRole('button', { name: 'Oui, déjà encaissé', exact: true }).click();   // un seul loyer échu
     await p.waitForFunction(() => allLocataires.some(l => l.nom === 'Essai'));
     const loc = (await lignes('locataires')).find(l => l.nom === 'Essai');
     attendre(loc.statut === 'Actif' && (await lignes('loyers_mensuels')).filter(l => l.locataire_id === loc.id).length === 2, 'les loyers de novembre et décembre manquent');
