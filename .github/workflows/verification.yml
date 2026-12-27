@@ -85,3 +85,6 @@ jobs:
         run: node banc/deja-su.mjs
       - name: Un parcours ne se coupe plus, un geste propose sa suite
         run: node banc/suite-du-geste.mjs
+
+      - name: Acheter un bien déjà loué
+        run: node banc/achat-loue.mjs

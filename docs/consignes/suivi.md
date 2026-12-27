@@ -21,6 +21,14 @@
   échéance si on la connaît. **Sans date, tout compte comme avant.** Une charge payée avant l'achat (un diagnostic) compte.
   **Un loyer d'avant l'achat était celui du vendeur** (v=134) : sa ligne s'écarte au chargement (`sfLoyersAVous()`), donc du
   cashflow, de la déclaration, des exports et des quittances ; rien n'est effacé. Un geste qui change la date relit les loyers.
+- **Le mois de l'achat se partage avec le vendeur** (v=139, THO-197). Le loyer dû AVANT le jour de l'achat lui a été payé : seule
+  la part de l'acheteur compte, du jour de la vente à la fin du mois (code civil, 584, 586 et 1614, relus dans LEGI le 27/12). Dû ce
+  jour-là ou après, il est payé à l'acheteur, en entier. Une seule fonction le dit, `sfProrataBail()`, donc tous les écrans ; pas de
+  quittance pour une part. L'acte dit autre chose : « Un autre montant, celui de l'acte de vente » solde le mois. Les lignes déjà
+  encaissées ne bougent pas. Garde : `achat-loue.test.js`.
+- **À l'achat d'un bien déjà loué, on demande si les loyers échus ont été encaissés** (Thomas, 27/12 ; v=139), DANS la fenêtre
+  d'achat, avec les mots de la fiche du locataire (`sfLoyersPassesTexte()`). Un locataire venu d'un autre logement ne crée rien : son
+  bail d'ailleurs ne dit rien de celui d'ici, on l'envoie relire sa fiche. À l'écran : `banc/achat-loue.mjs`.
 - **Une charge mensuelle ou trimestrielle revient seule**, jusqu'à sa `date_fin` (v=133). Une **annuelle ne se répète jamais en
   silence** : à sa date, l'accueil propose le montant de l'an dernier, à confirmer ou à corriger, ou « Elle ne revient plus ».
   Les intérêts d'emprunt ne se répètent pas. Un montant qui change demande depuis quand : à partir d'une date, l'ancienne ligne
@@ -54,7 +62,8 @@
 | Dû et encaissé (`charges_encaissees IS NULL` = « non suivi », pas zéro) | `sfDuEtEncaisse()` |
 | Loyer du bail à une date, révisions comprises (`loyer_bail_hc` = le DERNIER loyer ; v=121) | `sfLoyerBail(loc, mois, annee)`, sans mois : aujourd'hui — jamais `loyer_bail_hc` en direct · ce qu'un mois doit : `sfProrataBail()` · ce que change un congé : `sfCongePlan()` |
 | Loyer RÉEL d'un bien, à proposer à la place de l'estimé (null pour un immeuble, un saisonnier, un bien sans bail) | `sfLoyerDuBail(b)` |
-| Prorata d'un loyer | `mfLoyerProrata()` |
+| Prorata d'un loyer · le mois de l'achat se partage-t-il ? · cette ligne n'est-elle qu'une part ? | `mfLoyerProrata()` · `sfPartAchat()` · `sfLignePartagee()` |
+| Loyers échus qu'un bail va créer · la question à poser | `sfLoyersEchus()` · `sfLoyersPassesTexte()`, dite par `sfDemanderLoyersPasses()` et `bdAcqEchusHtml()` |
 | Génération des loyers | `autoGenerateLoyers()` |
 | De l'argent a-t-il été reçu sur cette ligne de loyer ? · un loyer au centime quand il en a | `sfLigneEncaissee()` · `sfEurJuste()` |
 | Redessiner l'onglet Performance après coup | `mfRedessinerPerformance()` — `mf-content` est aussi le conteneur de la page Locataires |

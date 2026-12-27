@@ -114,7 +114,7 @@
 | Commune d'une fiche et son code Insee, arrondissements compris · ses loyers sont-ils plafonnés ? | `sfCommuneFiche(cp, ville)` · `sfPlafond(code)` (`SF_PLAFOND`) |
 | Montant saisi à l'année, compté par mois | formulaire : `sfnChampAnnuel()`, appliqué dans `getFormData()` · fiche : `ieParAn()`, `sfParAn()` |
 | Statut qu'une offre envoyée propose (null : rien à demander) · écrire un statut · le proposer | `sfStatutApresOffre()` · `sfPasserStatut()`, jamais « Acheté » · `sfProposerOffre()`, `sfcAbandonner()` |
-| Créer une SCI sans quitter l'achat ni le formulaire | `sfCreerSci(suite)` |
+| Créer une SCI sans quitter l'achat ni le formulaire · la société que cette fenêtre vient d'écrire, même si son document n'est pas parti | `sfCreerSci(suite)` · `sciCreee` (v=139, `sci-une-fois.test.js`) |
 | Ce que la visite dit et que la fiche ne dit pas · le reporter, d'un accord · une adresse sans sa ville | `sfcEcarts()` · `sfcReporter()` · `sfcRue()` |
 | Les intermédiaires de vos fiches, et leur contact · est-ce la même personne ? · les proposer sous un champ | `sfIntermediaires()` · `sfMemeContact()` · `sfInterProposer()` |
 
