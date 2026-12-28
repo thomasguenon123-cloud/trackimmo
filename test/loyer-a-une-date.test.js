@@ -133,6 +133,9 @@ test('GARDE — `loyer_bail_hc` ne se lit que dans `sfLoyerBail`, et au formulai
   // Le dernier loyer convenu peut ne valoir que le mois prochain : seule la fenêtre de révision s'en sert.
   const debut = src.indexOf('let sfRev = null;'), fin = src.indexOf('function sfDepotColonnesPretes');
   assert.ok(debut > 0 && fin > debut, 'témoin : la fenêtre de révision');
-  const ailleurs = (src.slice(0, debut) + src.slice(fin)).split('\n').filter(l => l.includes('sfLoyerConvenu('));
-  assert.equal(ailleurs.length, 1, 'hors de cette fenêtre, seule sa définition : ' + ailleurs.join(' | '));
+  // La fiche aussi le compare, avant et après, pour que les loyers inscrits la suivent (THO-199, v=145).
+  const fiche = src.indexOf('async function sfFicheSuivre('), apres = src.indexOf('async function autoGenerateLoyers(');
+  assert.ok(fin < fiche && fiche < apres, 'témoin : la reprise de la fiche est là');
+  const ailleurs = (src.slice(0, debut) + src.slice(fin, fiche) + src.slice(apres)).split('\n').filter(l => l.includes('sfLoyerConvenu('));
+  assert.equal(ailleurs.length, 1, 'hors de cette fenêtre et de la fiche, seule sa définition : ' + ailleurs.join(' | '));
 });

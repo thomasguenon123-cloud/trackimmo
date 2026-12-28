@@ -5,10 +5,10 @@
    Corrigés, donc sortis d'ici : 2, 3, 5 à 9 (v=132, test/donnees-qui-suivent.test.js), 1 et 4 (v=133,
    test/achat-et-charges.test.js), à l'écran dans banc/suite.mjs ; 10 à 16 (v=135, test/deja-su.test.js), à
    l'écran dans banc/deja-su.mjs ; 17 à 21 (v=137, test/suite-du-geste.test.js), à l'écran dans
-   banc/suite-du-geste.mjs ; 23 à 26 et 28 à 31, sur les gestes des loyers (v=144, test/gestes-loyers.test.js), à
-   l'écran dans banc/gestes-loyers.mjs. Reste le 27, trouvé avec eux le 27/12 (banc/essais/qui-ecrit.mjs dit qui écrit quoi) :
-   la décision est à Thomas (THO-199).
-   Usage : node banc/essais/crible.mjs [numéros séparés par des virgules], par exemple 27 */
+   banc/suite-du-geste.mjs ; 23 à 31, sur les gestes des loyers (v=144 et v=145, test/gestes-loyers.test.js), à l'écran
+   dans banc/gestes-loyers.mjs. Vide aujourd'hui : il attend le crible des gestes sur les biens, les locataires et les
+   bilans (banc/essais/qui-ecrit.mjs dit qui écrit quoi).
+   Usage : node banc/essais/crible.mjs [numéros séparés par des virgules], par exemple 17,18b */
 import { createRequire } from 'node:module';
 import { demarrer } from '../serveur.mjs';
 import { jeu } from '../donnees.mjs';
@@ -22,16 +22,8 @@ const aide = `
  window.txt = (sel) => (document.querySelector(sel)?.innerText||'').replace(/\\s+/g,' ').slice(0, 700);
 `;
 // Un scénario : 'numéro et titre': `code joué dans la page, qui rend ce qu'il a vu`. Sa date, s'il en faut une : QUAND.
-const QUAND = { 27: '2026-06-20T10:00:00' };
+const QUAND = {};
 const S = {
- '27 corriger le loyer dans la fiche ne corrige pas les loyers deja inscrits': `
-   const loc = allLocataires.find(l => l.statut === 'Actif' && l.bien_id), lignes = () => allLoyers.filter(l => l.locataire_id === loc.id && l.annee === 2026 && l.mois >= 6).map(l => [l.mois, l.statut, l.loyer_du, l.charges_dues]);
-   const avant = [loc.loyer_bail_hc, loc.charges_bail], l0 = lignes();
-   openLocataireModal(loc.id); await att(300);
-   mets('loc-loyer', String((loc.loyer_bail_hc || 0) + 100)); mets('loc-charges', String((loc.charges_bail || 0) + 30));
-   saveLocataire(); await att(900);
-   const n = allLocataires.find(l => l.id === loc.id);
-   return { bail_avant: avant, bail_apres: [n.loyer_bail_hc, n.charges_bail], lignes_avant: l0, lignes_apres: lignes(), dit: notifs };`,
 };
 const s = await demarrer(), n = await chromium.launch(), f = process.argv[2];
 await Promise.all(Object.entries(S).filter(([k]) => !f || f.split(',').some(x => k.startsWith(x + ' '))).map(async ([k, code]) => {

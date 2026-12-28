@@ -1,7 +1,7 @@
 # Suivi financier
 
 > À lire avant de toucher à : un cashflow, un loyer dû ou reçu, un retard, une charge, un total.
-> Dans le code : `mf*`, `MF_*`, `cf*`, `computeCF*`, `sfLoyer*`, `sfCharge*`, `sfPossede*`, `sfMensualiteMois*`, `sfPoserCharges*`, `sfHorsCredit*`, `sfMentionCredit*`, `sfProrata*`, `autoGenerate*`, `sfInscrire*`, `sfPointer*`, `sfPastille*`.
+> Dans le code : `mf*`, `MF_*`, `cf*`, `computeCF*`, `sfLoyer*`, `sfCharge*`, `sfPossede*`, `sfMensualiteMois*`, `sfPoserCharges*`, `sfHorsCredit*`, `sfMentionCredit*`, `sfProrata*`, `autoGenerate*`, `sfInscrire*`, `sfPointer*`, `sfPastille*`, `sfFicheSuivre*`.
 > Voir aussi : `loyers.md`, `impots.md`. Règles communes : `CLAUDE.md`. ⚠️ Ce fichier est public.
 
 ## Règles
@@ -35,6 +35,11 @@
   d'encaissement ne le donne pas à l'occupant du mois. L'échéancier des Locataires lit les loyers attendus de l'accueil : il passe le
   31 décembre. Garde de ces quatre règles :
   `gestes-loyers.test.js`, et à l'écran `banc/gestes-loyers.mjs`.
+- **La fiche corrigée, les loyers déjà inscrits suivent** (v=145, THO-199, accord de Thomas du 28/12). Les loyers à venir prennent le
+  nouveau loyer ou les nouvelles charges ; s'il en reste d'échus et pas payés, une question, « Depuis quand ? » : depuis le début (une
+  erreur) ou à partir du prochain, comme pour une charge. ⚠️ **Un loyer encaissé, même en partie, ne bouge jamais.** Une date corrigée
+  refait le prorata de son mois, sans question. La fiche s'écrit d'abord ; si les loyers ne suivent pas, elle reste ouverte et
+  l'enregistrer de nouveau reprend tout. Garde : `gestes-loyers.test.js`, et à l'écran `banc/gestes-loyers.mjs`.
 - **« Turnover »** est maintenu par Thomas malgré l'objection de vocabulaire. Il compte les BAUX, pas les lignes de loyer (v=144).
 - **« Hors crédit »** (v=130, THO-195, choix de Thomas, 26/12) : un cashflow sans mensualité garde son chiffre et dit
   « hors crédit » à côté, partout (fiche, formulaire, Mes biens, accueil, Suivi financier, SCI, Marché, dossier
@@ -91,6 +96,7 @@
 | Prorata d'un loyer · le mois de l'achat se partage-t-il ? · cette ligne n'est-elle qu'une part ? | `mfLoyerProrata()` · `sfPartAchat()` · `sfLignePartagee()` |
 | Loyers échus qu'un bail va créer · la question à poser | `sfLoyersEchus()` · `sfLoyersPassesTexte()`, dite par `sfDemanderLoyersPasses()` et `bdAcqEchusHtml()` |
 | Génération des loyers : à l'enregistrement d'un bail · toute seule, d'une année à l'autre · l'écriture commune | `autoGenerateLoyers()` · `sfInscrireLoyers()`, d'après `sfLoyersAInscrire()` · `sfEcrireLoyers()` |
+| Loyers inscrits qui suivent la fiche corrigée · la question posée · ce qui change, ligne par ligne (révision comprise) | `sfFicheSuivre()` · `sfDemanderDepuisQuand()` · `sfRevisionReprise()` |
 | Un mois sans ligne est-il suivi ? · pointer ou annuler · loyers attendus, jusqu'à une date | `sfLoyerSuivi()` · `sfPointerLoyer()` · `sfLoyersAttendus(jusqua)` |
 | Pastille d'un bien : ce qu'elle dit · son dessin · était-il loué ce mois-là ? | `mfStatutOccupation()` · `sfPastilleOccupation()` · `sfMoisLoue()` |
 | Habite-t-il encore le logement à cette date, même marqué « Sorti » ? · son bail a-t-il commencé ? | `sfEncoreLa(loc, jour)` · `sfBailCommence()` |

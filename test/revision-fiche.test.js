@@ -78,7 +78,7 @@ async function enregistrer(champs, { colonnes = true, avant = null } = {}) {
   ctx.document.querySelector = q => q.includes('loc-statut') ? { value: 'Actif' } : q.includes('#loc-clause') ? { dataset: { v: 'oui' } } : null;
   const envois = [], generes = [];
   const faire = valeur => ({ eq() { return this; }, select() { return this; }, single: async () => ({ data: { ...valeur, id: 'l' }, error: null }) });
-  lire(ctx, 'db').from = () => ({ update: x => { envois.push(x); return faire(x); }, insert: x => { envois.push(x); return faire(x); } });
+  lire(ctx, 'db').from = () => ({ select: () => ({ eq() { return this; }, then: ok => ok({ data: [], error: null }) }), update: x => { envois.push(x); return faire(x); }, insert: x => { envois.push(x); return faire(x); } });
   injecter(ctx, { allBiens: [{ id: 'b', dpe_classe: null }], allLocataires: avant ? [avant] : [], editingLocataireId: avant?.id || null, currentUser: { id: 'u' }, locataireDocsPending: [] });
   for (const f of ['loadLocataires', 'loadMfFinancialData', 'navigate', 'closeAdmModal', 'showNotif']) ctx[f] = () => {};
   ctx.sfDemanderLoyersPasses = async () => 'En attente';

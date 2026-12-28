@@ -3116,7 +3116,8 @@ async function sfPointerLoyer(bienId, mois, annee, boite) {
       }
     }
 
-    const avant = sfEtatLoyer(ligne), garde = sfPointages.get(ligne.id), connu = garde && sfMemeEtatLoyer(avant, garde.apres);
+    const avant = sfEtatLoyer(ligne), garde = sfPointages.get(ligne.id), du = `${ligne.loyer_du}|${ligne.charges_dues}`;
+    const connu = garde && garde.du === du && sfMemeEtatLoyer(avant, garde.apres);   // corrigé depuis : l'état gardé ne vaut plus
     let patch;
     if (sfLoyerPointe(ligne)) {
       if (connu) patch = garde.avant;
@@ -3144,7 +3145,7 @@ async function sfPointerLoyer(bienId, mois, annee, boite) {
     if (!data) throw new Error('ce loyer n’existe plus. Rechargez la page.');
     // La mémoire a pu être relue pendant l'écriture : c'est la ligne d'aujourd'hui qu'on met à jour.
     Object.assign(allLoyers.find(l => l.id === ligne.id) || ligne, data);
-    sfPointages.set(ligne.id, { avant, apres: sfEtatLoyer(data), jour: today });
+    sfPointages.set(ligne.id, { avant, apres: sfEtatLoyer(data), jour: today, du });
     const reste = (parseFloat(data.montant_encaisse) || 0) + (parseFloat(data.charges_encaissees) || 0);
     showNotif(sfLoyerPointe(data) ? 'Loyer pointé'
       : `Pointage annulé${reste > 0 ? ` · ${sfEurJuste(reste)} déjà reçus, conservés` : ''}`);
@@ -14673,10 +14674,15 @@ function sfRevisionEcheance(loc, bien, jour) {
 function sfRevisionReprise(lignes, avant, apres) {
   const out = { aChanger: [], encaissees: [], autres: [] };
   for (const l of [...(lignes || [])].sort((a, b) => a.annee - b.annee || a.mois - b.mois)) {
-    const ancien = sfProrataBail(avant, l.mois, l.annee).loyer, nouveau = sfProrataBail(apres, l.mois, l.annee).loyer;
-    if (sfCts(ancien) === sfCts(nouveau) || sfCts(l.loyer_du) === sfCts(nouveau)) continue;
+    const de = sfProrataBail(avant, l.mois, l.annee), vers = sfProrataBail(apres, l.mois, l.annee);
+    if (!vers.jours) continue;   // ce bail ne couvre plus ce mois : rien n'y est dû
+    // Loyer et charges : ce qui change, et que la ligne ne porte pas déjà. Une révision ne change que le loyer.
+    const bouge = [['loyer_du', de.loyer, vers.loyer], ['charges_dues', de.charges, vers.charges]]
+      .filter(([cle, a, b]) => sfCts(a) !== sfCts(b) && sfCts(l[cle]) !== sfCts(b));
+    if (!bouge.length) continue;
     if (sfLigneEncaissee(l)) out.encaissees.push(l);
-    else if (sfCts(l.loyer_du) === sfCts(ancien)) out.aChanger.push({ ligne: l, ancien, nouveau });
+    else if (bouge.every(([cle, a]) => sfCts(l[cle]) === sfCts(a))) out.aChanger.push({ ligne: l, ancien: de.loyer, nouveau: vers.loyer,
+      valeurs: Object.fromEntries(bouge.map(([cle, , b]) => [cle, b])) });
     else out.autres.push(l);
   }
   return out;
@@ -15082,10 +15088,11 @@ function sfReviserRevenir(cle, id) {
    hausse, le bail d'abord ; à la baisse, les loyers d'abord. ── */
 async function sfRevisionLoyersEcrire(aChanger) {
   let n = 0;
-  for (const montant of new Set(aChanger.map(x => x.nouveau))) {
+  const cle = x => JSON.stringify(x.valeurs);
+  for (const lot of new Set(aChanger.map(cle))) {
     // Un loyer pointé entre-temps sort du lot : son statut n'est plus l'un de ceux-là.
-    const { data, error } = await db.from('loyers_mensuels').update({ loyer_du: montant })
-      .in('id', aChanger.filter(x => x.nouveau === montant).map(x => x.ligne.id))
+    const { data, error } = await db.from('loyers_mensuels').update(JSON.parse(lot))
+      .in('id', aChanger.filter(x => cle(x) === lot).map(x => x.ligne.id))
       .in('statut', ['En attente', 'En retard', 'Impayé']).select('id');
     if (error) throw error;
     n += (data || []).length;
@@ -18111,6 +18118,10 @@ async function saveLocataire() {
     }
     if(res.error) throw res.error;
 
+    // Une erreur ici laisse le formulaire ouvert : l'enregistrer de nouveau reprend tout, la fiche en mémoire n'a pas changé.
+    // Avant les documents, pour ne pas les envoyer deux fois.
+    const suivis = editingLocataireId ? await sfFicheSuivre(avantFiche, { ...data, revisions: avantFiche?.revisions, id: savedId })
+      .catch(e => { console.error('sfFicheSuivre', e?.message); throw new Error('les loyers déjà inscrits n’ont pas suivi. Enregistrez de nouveau.'); }) : null;
     // Upload des nouveaux documents (data base64 sans storage_path) vers Storage
     if(savedId && Array.isArray(locataireDocsPending) && locataireDocsPending.length){
       let needUpdate = false;
@@ -18177,8 +18188,11 @@ async function saveLocataire() {
     // entree prevue l'annee prochaine, et rien de neuf si les lignes existent
     // deja. On le dit, au lieu de laisser croire que des loyers ont ete crees.
     const attenduDesLoyers = sfEstOccupant(data) && data.bien_id;
-    const suffixe = loyersGenes
-      ? ` · ${loyersGenes} loyer${loyersGenes>1?'s':''} généré${loyersGenes>1?'s':''}`
+    const s = n => n > 1 ? 's' : '', enc = suivis?.encaisses;
+    const suit = suivis?.n ? ` · ${suivis.n} loyer${s(suivis.n)} déjà inscrit${s(suivis.n)} ${suivis.n > 1 ? 'suivent' : 'suit'}`
+      + (enc ? `, ${enc} encaissé${s(enc)} ${enc > 1 ? 'gardent leur' : 'garde son'} montant` : '') : '';
+    const suffixe = loyersGenes || suit
+      ? `${loyersGenes ? ` · ${loyersGenes} loyer${s(loyersGenes)} généré${s(loyersGenes)}` : ''}${suit}`
       : attenduDesLoyers && Number(String(data.date_entree).slice(0, 4)) > new Date().getFullYear()
         ? ` · ses loyers commenceront en ${sfMoisDits([{ mois: Number(data.date_entree.slice(5, 7)), annee: Number(data.date_entree.slice(0, 4)) }])}`
       : attenduDesLoyers ? ' · aucun nouveau loyer à générer'
@@ -18187,7 +18201,7 @@ async function saveLocataire() {
     await loadLocataires();
     // v=103 : depuis la page Locataires ou l'accueil aussi, les loyers générés
     // doivent se voir tout de suite (à réclamer, échéances, points à traiter).
-    if(['locataires', 'accueil', 'bien-detail'].includes(currentPage)) await loadMfFinancialData();
+    if(suivis?.n || ['locataires', 'accueil', 'bien-detail'].includes(currentPage)) await loadMfFinancialData();
     const c = document.getElementById('mf-content');
     if(c && currentPage === 'locataires') renderMfLocataires(c);
     // Créé depuis la fiche d'un bien : rafraîchir la fiche
@@ -18385,6 +18399,34 @@ const sfMemeMois = (x, l) => x.bien_id === l.bien_id && Number(x.mois) === l.moi
 function sfEstMoisPasse(mois, annee) {
   const n = new Date();
   return annee < n.getFullYear() || (annee === n.getFullYear() && mois < n.getMonth() + 1);
+}
+
+/* LES LOYERS DÉJÀ INSCRITS SUIVENT LA FICHE (THO-199, v=145 ; accord de Thomas, 28/12). Corriger le loyer ou les charges
+   laissait décembre à l'ancien montant, et aucun écran ne permettait de le changer. Ceux qui sont à venir prennent le nouveau
+   montant ; s'il en reste d'échus et pas payés, une question : « Depuis quand ? ». Un loyer encaissé, même en partie, ne bouge jamais.
+   Une date corrigée refait de même le prorata de son mois, sans question : une date est un fait.
+   Lus en base : un autre appareil a pu en pointer un. Rend null si rien n'est concerné. */
+async function sfFicheSuivre(avant, apres) {
+  const montants = sfCts(sfLoyerConvenu(avant)) !== sfCts(sfLoyerConvenu(apres)) || sfCts(avant?.charges_bail) !== sfCts(apres.charges_bail);
+  const dates = ['date_entree', 'date_sortie'].some(k => (avant?.[k] || '') !== (apres[k] || ''));
+  if(!avant?.bien_id || avant.bien_id !== apres.bien_id || !sfBailCommence(apres) || !(montants || dates)) return null;
+  const { data, error } = await db.from('loyers_mensuels').select('*').eq('locataire_id', apres.id).eq('bien_id', apres.bien_id);
+  if(error) throw error;
+  const rep = sfRevisionReprise(data, avant, apres);
+  const echus = montants ? rep.aChanger.filter(x => sfEcheancePassee(x.ligne.mois, x.ligne.annee, apres)) : [];
+  const tous = !echus.length || await sfDemanderDepuisQuand(avant, apres, echus.map(x => x.ligne));
+  return { n: await sfRevisionLoyersEcrire(tous ? rep.aChanger : rep.aChanger.filter(x => !echus.includes(x))), encaisses: rep.encaissees.length };
+}
+// Oui : c'était une erreur, les loyers échus changent aussi. Non, ou Échap : ils gardent leur montant.
+function sfDemanderDepuisQuand(avant, apres, echus) {
+  const loyer = [sfLoyerConvenu(avant), sfLoyerConvenu(apres)], charges = [avant.charges_bail, apres.charges_bail], pl = echus.length > 1;
+  const bouge = ([a, b]) => sfCts(a) !== sfCts(b), de = ([a, b]) => `de ${sfEurJuste(a)} à ${sfEurJuste(b)}`;
+  return sfConfirmer({ titre: 'Le nouveau montant',
+    question: `${bouge(loyer) ? `Le loyer passe ${de(loyer)}${bouge(charges) ? `, et les charges ${de(charges)}` : ''}` : `Les charges passent ${de(charges)}`}. Depuis quand ?`,
+    detail: `${pl ? `${echus.length} loyers échus ne sont pas payés` : 'Un loyer échu n’est pas payé'} : ${sfMoisDits(echus)}.<br><br>`
+          + `<strong>Depuis le début</strong> — c’était une erreur : ${pl ? 'ils prennent' : 'il prend'} aussi le nouveau montant.<br>`
+          + `<strong>À partir du prochain</strong> — ${pl ? 'ils gardent' : 'il garde'} l’ancien montant.<br><br><em>Un loyer déjà encaissé ne change pas.</em>`,
+    ok: 'Depuis le début', annuler: 'À partir du prochain' });
 }
 
 async function autoGenerateLoyers(loc, statutPasses = 'En attente') {
