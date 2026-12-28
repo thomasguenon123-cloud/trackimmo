@@ -65,6 +65,7 @@ test('le turnover compte les baux, pas les lignes de loyer', () => {
   assert.equal(carte([], { loc: { date_entree: '2026-01-10' } }), '3/12');
   assert.equal(carte([], { loc: null }), '0/12');
   // Un locataire supprimé laisse ses loyers, sans nom : reçus, ils disent que le bien était loué.
+  assert.equal(carte([ligne(1), ligne(2, 2026, RIEN)], { loc: { statut: 'Sorti', date_sortie: '2025-06-30' } }), '4/12', 'avril à juin 2025, et janvier reçu après la sortie');
   assert.equal(carte([ligne(1, 2026, { locataire_id: null }), ligne(2, 2026, { locataire_id: null, ...RIEN })], { loc: null }), '1/12');
 });
 
@@ -138,7 +139,9 @@ test('ce qui s’inscrit : ni une année jamais suivie, ni un mois isolé, ni un
   assert.deepEqual(j([], { loc: { date_entree: '2027-02-15' } }), DOUZE(2027).slice(1), 'enregistré avant son début');
   assert.deepEqual(j([ligne(2, 2027)], { loc: { date_entree: '2027-01-01' }, jour: '2027-02-08' }), DOUZE(2027).filter(m => m !== '2/2027'), 'février pointé d’avance n’efface pas janvier');
   assert.deepEqual(j(an(2026).map(l => ({ ...l, bien_id: 'autre' })), { loc: { date_entree: '2027-02-15' } }), [], 'venu d’un autre logement');
-  assert.deepEqual(j(an(2026), { loc: { statut: 'Sorti', date_sortie: '2027-03-31' } }), []);
+  assert.deepEqual(j(an(2026), { loc: { statut: 'Sorti', date_sortie: '2027-03-31' } }), DOUZE(2027).slice(0, 3), 'marqué « Sorti » d’avance');
+  assert.deepEqual(j(an(2026).slice(0, 11), { loc: { statut: 'Sorti', date_sortie: '2026-12-31' } }), [], 'parti l’an dernier : son histoire ne bouge pas');
+  assert.deepEqual(j([], { loc: { statut: 'Sorti', date_entree: '2027-01-01', date_sortie: '2027-01-31' } }), [], 'un ancien locataire inscrit pour mémoire');
   assert.deepEqual(j(an(2026), { loc: { statut: 'Préavis', date_sortie: '2027-02-10' } }), ['1/2027', '2/2027'], 'jusqu’à son départ');
   assert.deepEqual(j(an(2026), { bien: { statut: 'Compromis signé' } }), []);
   assert.deepEqual(j(an(2026), { bien: { is_test: true } }), [], 'un bien de test ne compte pas');
@@ -345,4 +348,66 @@ test('en décembre, l’échéancier des Locataires montre janvier et février, 
   assert.doesNotMatch(lire2([...an(2026), ligne(1, 2027), ligne(2, 2027)]), /850 € attendus/);
   // Un loyer échu est « à réclamer », pas « attendu ».
   assert.match(lire2(an(2026).slice(0, 11)), /décembre 2026 Aucune échéance ce mois-ci/i);
+});
+
+// ─── Celui qui part, et celui qui le suit ──────────────────────────────────
+
+const PARTANT = { ...LOC, statut: 'Sorti', date_sortie: '2027-01-31' };
+const SUIVANT = { ...LOC, id: 'n', nom: 'Morel', date_entree: '2027-02-01', loyer_bail_hc: 750 };
+const deux = (lignes, jour, partant = PARTANT, suivant = SUIVANT) => { const ctx = app(lignes, { jour }); injecter(ctx, { allLocataires: [suivant, partant] }); return ctx; };
+
+test('marqué « Sorti » d’avance, il doit encore ses loyers : inscrits, attendus, dans l’échéancier', () => {
+  const ctx = deux(an(2026), '2027-01-03'), attendus = c => Array.from(c.sfLoyersAttendus(), x => [x.locataireId, x.mois, x.montant]);
+  assert.deepEqual(Array.from(ctx.sfLoyersAInscrire(), r => [r.locataire_id, r.mois, r.loyer_du]).slice(0, 3), [['l', 1, 700], ['n', 2, 750], ['n', 3, 750]]);
+  assert.deepEqual(attendus(ctx), [['l', 1, 850], ['n', 2, 900]]);
+  const el = { innerHTML: '' };
+  ctx.renderMfLocataires(el);
+  assert.match(net(el.innerHTML), /janvier 2027 05 Camille Durand .*? 850 € attendus.*février 2027 05 Camille Morel/i);
+  // Sorti pour de bon : plus rien à attendre de lui, son mois passé reste réclamé.
+  const parti = deux(an(2026), '2027-02-03');
+  assert.deepEqual(attendus(parti).map(x => x.slice(0, 2)), [['n', 2], ['n', 3]]);
+  assert.deepEqual(dus(parti), ['1/2027']);
+  // Parti dans le mois : son dernier loyer est « à traiter », il n'est plus « attendu ».
+  const mois = deux(an(2026), '2027-01-20', { ...PARTANT, date_sortie: '2027-01-10' });
+  assert.deepEqual([attendus(mois).map(x => x[0]), dus(mois)], [['n', 'n'], ['1/2027']]);
+});
+
+test('encore là : jusqu’au soir de sa date de sortie', () => {
+  const { sfEncoreLa } = app([]), vu = (loc, jour) => sfEncoreLa(loc, jour);
+  assert.deepEqual([vu(PARTANT, '2027-01-31'), vu(PARTANT, '2027-02-01'), vu({ statut: 'Sorti', date_sortie: null }, '2027-01-01'),
+    vu({ statut: 'Candidat' }, '2027-01-01'), vu({ statut: 'Préavis', date_sortie: '2026-12-31' }, '2027-01-01'), vu(null, '2027-01-01')],
+    [true, false, false, false, true, false]);
+});
+
+test('un mois que deux locataires se partagent n’a qu’un loyer, au nom de celui qui part', () => {
+  const ctx = deux(an(2026), '2027-01-03', { ...PARTANT, date_sortie: '2027-01-10' }, { ...SUIVANT, date_entree: '2027-01-15' });
+  const rows = Array.from(ctx.sfLoyersAInscrire());
+  assert.deepEqual([rows.length, rows[0].locataire_id, rows[0].loyer_du], [12, 'l', Math.round(700 * 10 / 31)]);
+  assert.deepEqual(Array.from(ctx.sfLoyersAttendus(), x => x.mois), [1, 2], 'et l’agenda ne le montre qu’une fois');
+});
+
+test('« Sorti » sans date, d’avant la v=144 : ses loyers gardent son nom', () => {
+  const ctx = app(an(2026), { loc: { statut: 'Sorti' } });
+  assert.equal(ctx.mfLocataireForBienMonth('b', 6, 2026).id, 'l');
+  assert.equal(ctx.mfLocataireForBienMonth('b', 6, 2025), undefined, 'un mois sans son nom n’est plus le sien');
+  assert.equal(ctx.mfLoueSurExercice(BIEN, 2026), true, 'le bien était loué cette année-là');
+});
+
+test('la fenêtre d’encaissement ne change pas le nom que porte un loyer', async () => {
+  const corriger = async (lignes, locs, mois) => {
+    const ctx = app(lignes), b = base(ctx, lignes), l = lignes.find(x => x.mois === mois);
+    injecter(ctx, { allLocataires: locs });
+    const el = v => ({ value: v }), champs = { 'enc-notes': el(''), 'enc-date': el('2026-12-10') };
+    champs['mfs-popup'] = { dataset: { bienId: 'b', mois: String(mois), annee: '2026', loyerId: l.id }, querySelector: () => el('Payé'), classList: { remove() {} } };
+    ctx.document.getElementById = id => champs[id] || null;
+    await ctx.mfPopupConfirm();
+    const e = b.ecrits.at(-1);
+    return [e[0], e[1].locataire_id, e[1].statut];
+  };
+  // Hors du bail : personne n'occupait ce mois-là, le loyer reste celui de Camille Durand.
+  assert.deepEqual(await corriger(an(2026), [{ ...LOC, statut: 'Sorti', date_sortie: '2026-10-31' }], 12), ['upsert', 'l', 'Payé']);
+  // Un mois partagé : l'occupant retenu en est un autre.
+  assert.deepEqual(await corriger(an(2026), [{ ...SUIVANT, date_entree: '2026-12-15' }, { ...LOC, statut: 'Sorti', date_sortie: '2026-12-10' }], 12), ['upsert', 'l', 'Payé']);
+  // Un loyer sans nom prend celui de l'occupant, comme avant.
+  assert.deepEqual(await corriger([ligne(12, 2026, { locataire_id: null })], [LOC], 12), ['upsert', 'l', 'Payé']);
 });

@@ -30,7 +30,10 @@
 - **La pastille d'un bien parle comme l'accueil** (v=144) : « Loyer non pointé » (neutre), « Loyer payé en partie », « 2 loyers en
   retard » (rouge), « Loyer impayé » (sans rouge), « 3 loyers manquants » s'ils diffèrent. Un seul rendu, pour la carte, la grille et la fiche.
 - **Qui doit quoi** (v=144) : un « Candidat » n'a pas de bail, donc pas de dette, et ne masque pas l'occupant ; « Sorti » demande sa date
-  de sortie. L'échéancier des Locataires lit les loyers attendus de l'accueil : il passe le 31 décembre. Garde de ces quatre règles :
+  de sortie. ⚠️ **« Sorti » ne veut pas dire parti** : enregistrer le successeur marque le partant « Sorti » d'avance, et il doit ses loyers
+  jusqu'à sa date (`sfEncoreLa()`) ; ils s'inscrivent et s'attendent comme les autres. Un loyer garde le nom qu'il porte : la fenêtre
+  d'encaissement ne le donne pas à l'occupant du mois. L'échéancier des Locataires lit les loyers attendus de l'accueil : il passe le
+  31 décembre. Garde de ces quatre règles :
   `gestes-loyers.test.js`, et à l'écran `banc/gestes-loyers.mjs`.
 - **« Turnover »** est maintenu par Thomas malgré l'objection de vocabulaire. Il compte les BAUX, pas les lignes de loyer (v=144).
 - **« Hors crédit »** (v=130, THO-195, choix de Thomas, 26/12) : un cashflow sans mensualité garde son chiffre et dit
@@ -90,5 +93,6 @@
 | Génération des loyers : à l'enregistrement d'un bail · toute seule, d'une année à l'autre · l'écriture commune | `autoGenerateLoyers()` · `sfInscrireLoyers()`, d'après `sfLoyersAInscrire()` · `sfEcrireLoyers()` |
 | Un mois sans ligne est-il suivi ? · pointer ou annuler · loyers attendus, jusqu'à une date | `sfLoyerSuivi()` · `sfPointerLoyer()` · `sfLoyersAttendus(jusqua)` |
 | Pastille d'un bien : ce qu'elle dit · son dessin · était-il loué ce mois-là ? | `mfStatutOccupation()` · `sfPastilleOccupation()` · `sfMoisLoue()` |
+| Habite-t-il encore le logement à cette date, même marqué « Sorti » ? · son bail a-t-il commencé ? | `sfEncoreLa(loc, jour)` · `sfBailCommence()` |
 | De l'argent a-t-il été reçu sur cette ligne de loyer ? · un loyer au centime quand il en a | `sfLigneEncaissee()` · `sfEurJuste()` |
 | Redessiner l'onglet Performance après coup | `mfRedessinerPerformance()` — `mf-content` est aussi le conteneur de la page Locataires |
