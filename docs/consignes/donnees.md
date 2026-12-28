@@ -60,8 +60,8 @@ que les erreurs trouvées par le crible ne se refassent pas. Chaque règle vient
 Corrigé en v=132 et v=133 (lot 1) : `donnees-qui-suivent.test.js`, `achat-et-charges.test.js`, et à l'écran `banc/suite.mjs` ;
 en v=135 (lot 2) : `deja-su.test.js`, et à l'écran `banc/deja-su.mjs`. en v=137 (lot 3) : `suite-du-geste.test.js`, et à l'écran
 `banc/suite-du-geste.mjs`. Tous les constats du 26/12 sont corrigés. Le 27/12, un premier
-regard sur les GESTES en a donné neuf autres, sur les loyers : huit corrigés en v=144 (`gestes-loyers.test.js`, `suivi.md`) ; le
-27 attend Thomas (`banc/essais/crible.mjs`, THO-199). Le crible des gestes
+regard sur les GESTES en a donné neuf autres, sur les loyers : huit corrigés en v=144, le
+27 en v=145 (`gestes-loyers.test.js`, `suivi.md`, THO-199). Le crible des gestes
 sur les biens, les locataires et les bilans reste à faire : `node banc/essais/qui-ecrit.mjs` dit qui écrit quoi.
 
 ## Avant de livrer un écran

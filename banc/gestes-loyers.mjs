@@ -117,6 +117,28 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
     const poses = await p.evaluate(() => window.__BANC_ECRITURES.filter(e => e.table === 'loyers_mensuels').length); attendre(poses === 1, `${poses} écritures pour inscrire l’année`);
     attendre(await p.locator('.notif.show').count() === 0, 'une notification que personne n’a demandée');
     attendre(/3 loyers|2 loyers/.test(nu(await p.locator('#content').innerText())), 'l’accueil ne dit pas les loyers de janvier'); await photo('8-accueil', p.locator('.acc-sec', { hasText: 'À traiter' }));
+    await p.close();
+
+    // ─── La fiche corrigée, les loyers inscrits suivent (v=145) : novembre échu et pas payé, décembre payé en partie ───
+    p = await ouvrir('2026-12-27T10:00:00');
+    await p.evaluate(async () => { await db.from('loyers_mensuels').update({ statut: 'En attente', montant_encaisse: null, charges_encaissees: null, date_encaissement: null }).eq('id', 'd-11'); navigate('locataires'); });
+    await p.locator('.mfp-mois').first().waitFor();
+    const dus = () => p.evaluate(() => { const l = window.__BANC.tables.loyers_mensuels.filter(x => x.locataire_id === 'loc-2' && x.annee === 2026), n = m => { const x = l.find(y => y.mois === m); return `${x.loyer_du}+${x.charges_dues}`; }; return [n(10), n(11), n(12)].join(' '); });
+    const corriger = async (champ, valeur, reponse) => { await p.evaluate(() => document.querySelector('#adm-modal-overlay').classList.contains('open') || openLocataireModal('loc-2')); await p.locator(champ).fill(valeur);
+      await p.locator('#adm-modal-save').click(); await p.locator('#sf-confirm').waitFor(); const q = nu(await p.locator('#sf-confirm').innerText());
+      if (reponse === 'Depuis le début') { await photo('9-depuis-quand'); await deborde('« Depuis quand ? »'); }
+      await p.locator('#sf-confirm').getByRole('button', { name: reponse }).click(); return q; };
+    const ferme = () => p.waitForFunction(() => !document.querySelector('#adm-modal-overlay').classList.contains('open'));
+    await p.evaluate(() => { window.__BANC.refus = { loyers_mensuels: true }; });
+    await corriger('#loc-loyer', '650', 'Depuis le début'); await p.waitForFunction(() => /n’ont pas suivi/.test(document.querySelector('#notif').innerText));
+    attendre(await dus() === '600+60 600+60 600+60' && await p.evaluate(() => document.querySelector('#adm-modal-overlay').classList.contains('open') && !document.querySelector('#adm-modal-save').disabled), 'une écriture refusée ferme la fiche');
+    await p.evaluate(() => { window.__BANC.refus = null; });
+    const q1 = await corriger('#loc-loyer', '650', 'Depuis le début'); await ferme(); await p.waitForFunction(() => /1 loyer déjà inscrit suit, 11 encaissés gardent leur montant/.test(document.querySelector('#notif').innerText.replace(/\u00a0/g, ' ')));
+    attendre(/Le loyer passe de 600 € à 650 €\. Depuis quand \? Un loyer échu n’est pas payé : novembre 2026\./.test(q1), 'la question du loyer : ' + q1);
+    attendre(await dus() === '600+60 650+60 600+60', 'depuis le début : ' + await dus());
+    await p.locator('.mfp-mois', { hasText: '710' }).first().waitFor();
+    const q2 = await corriger('#loc-charges', '80', 'À partir du prochain'); await ferme(); await p.locator('.mfp-mois', { hasText: '730' }).first().waitFor();
+    attendre(/Les charges passent de 60 € à 80 €/.test(q2), 'la question des charges : ' + q2); attendre(await dus() === '600+60 650+60 600+60', 'à partir du prochain : ' + await dus());
   } catch (e) { defauts.push('arrêt : ' + String(e.message).split('\n').slice(0, 3).join(' ')); await photo('arret'); }
   console.log(defauts.length ? `✗ ${width} px\n  - ${defauts.join('\n  - ')}` : `✓ ${width} px`);
   rouges += defauts.length; await c.close();

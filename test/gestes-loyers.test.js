@@ -88,7 +88,7 @@ function base(ctx, lignes = [], { panne = {}, pause } = {}) {
       if (table !== 'loyers_mensuels') return { data: [], error: null };
       if (e.op !== 'select') ecrits.push([e.op, JSON.parse(JSON.stringify(e.v))]);
       if (panne[e.op]) return { data: null, error: { message: 'panne' } };
-      const vises = t.filter(r => e.filtres.every(([k, v]) => r[k] === v)), rend = l => ({ data: e.un ? l[0] || null : l.map(x => ({ ...x })), error: null });
+      const vises = t.filter(r => e.filtres.every(([k, v]) => [].concat(v).includes(r[k]))), rend = l => ({ data: e.un ? l[0] || null : l.map(x => ({ ...x })), error: null });
       if (e.op === 'select') return rend(vises);
       if (e.op === 'update') { vises.forEach(r => Object.assign(r, e.v)); return rend(vises); }
       const poses = [];
@@ -103,7 +103,7 @@ function base(ctx, lignes = [], { panne = {}, pause } = {}) {
       if (p === 'then') return (ok, ko) => jouer().then(ok, ko);
       return (...a) => {
         if (['update', 'upsert', 'insert', 'delete'].includes(p)) Object.assign(e, { op: p, v: a[0], opt: a[1] || {} });
-        else if (p === 'eq') e.filtres.push(a); else if (p === 'maybeSingle' || p === 'single') e.un = true;
+        else if (p === 'eq' || p === 'in') e.filtres.push(a); else if (p === 'maybeSingle' || p === 'single') e.un = true;
         return q;
       };
     } });
@@ -410,4 +410,73 @@ test('la fenêtre d’encaissement ne change pas le nom que porte un loyer', asy
   assert.deepEqual(await corriger(an(2026), [{ ...SUIVANT, date_entree: '2026-12-15' }, { ...LOC, statut: 'Sorti', date_sortie: '2026-12-10' }], 12), ['upsert', 'l', 'Payé']);
   // Un loyer sans nom prend celui de l'occupant, comme avant.
   assert.deepEqual(await corriger([ligne(12, 2026, { locataire_id: null })], [LOC], 12), ['upsert', 'l', 'Payé']);
+});
+
+// ─── La fiche corrigée, les loyers inscrits suivent (constat 27, v=145) ────
+
+/* Juin : janvier à avril encaissés, mai échu et pas payé, juin échu payé en partie, le reste à venir. */
+const JUIN = () => [1, 2, 3, 4].map(m => ligne(m)).concat(ligne(5, 2026, RIEN), ligne(6, 2026, { ...PARTIEL, date_encaissement: null }), [7, 8, 9, 10, 11, 12].map(m => ligne(m, 2026, RIEN)));
+async function corriger(apres, { reponse = true, lignes = JUIN(), avant = {}, panne } = {}) {
+  const ctx = app(lignes, { jour: '2026-06-20', loc: avant }), b = base(ctx, lignes, { panne }), questions = [];
+  ctx.sfConfirmer = async q => { questions.push(q); return reponse; };
+  const loc = { ...LOC, ...avant }, r = await ctx.sfFicheSuivre(loc, { ...loc, ...apres });
+  const du = Object.fromEntries(b.t.map(l => [l.mois, `${l.loyer_du}+${l.charges_dues}`]));
+  return { r, du, questions: questions.map(q => net(q.question + ' ' + q.detail)), ecrits: b.ecrits, t: b.t };
+}
+const mois = (du, voulu) => Object.keys(du).filter(m => du[m] === voulu).join(',');
+
+test('les loyers à venir suivent la fiche ; les échus pas payés posent la question ; un encaissé ne bouge jamais', async () => {
+  const oui = await corriger({ loyer_bail_hc: 750 });
+  assert.deepEqual([oui.questions.length, mois(oui.du, '750+150'), mois(oui.du, '700+150')], [1, '5,7,8,9,10,11,12', '1,2,3,4,6']);
+  assert.match(oui.questions[0], /^Le loyer passe de 700 € à 750 €\. Depuis quand \? Un loyer échu n’est pas payé : mai 2026\./);
+  assert.deepEqual({ ...oui.r }, { n: 7, encaisses: 5 });
+  assert.equal(oui.ecrits.length, 1, 'une seule écriture pour un même montant');
+  const non = await corriger({ loyer_bail_hc: 750 }, { reponse: false });
+  assert.deepEqual([mois(non.du, '750+150'), mois(non.du, '700+150')], ['7,8,9,10,11,12', '1,2,3,4,5,6'], 'à partir du prochain, ou Échap');
+});
+
+test('les charges suivent comme le loyer, et la question nomme ce qui change', async () => {
+  const c = await corriger({ charges_bail: 170 });
+  assert.equal(mois(c.du, '700+170'), '5,7,8,9,10,11,12');
+  assert.match(c.questions[0], /^Les charges passent de 150 € à 170 €\. Depuis quand \?/);
+  const deux = await corriger({ loyer_bail_hc: 750, charges_bail: 100 });
+  assert.equal(mois(deux.du, '750+100'), '5,7,8,9,10,11,12', 'même total, autre répartition');
+  assert.match(deux.questions[0], /^Le loyer passe de 700 € à 750 €, et les charges de 150 € à 100 €\./);
+});
+
+test('rien à demander, rien à écrire', async () => {
+  assert.equal((await corriger({ telephone: '0600000000' })).r, null, 'un numéro de téléphone ne lit même pas les loyers');
+  assert.equal((await corriger({ loyer_bail_hc: 750, bien_id: 'autre' })).r, null, 'un autre logement : ses loyers d’ici gardent leur montant');
+  assert.equal((await corriger({ loyer_bail_hc: 750, statut: 'Candidat' })).r, null);
+  const sansEchu = await corriger({ loyer_bail_hc: 750 }, { lignes: JUIN().filter(l => l.mois !== 5) });
+  assert.deepEqual([sansEchu.questions.length, sansEchu.r.n], [0, 6], 'aucun échu à payer : aucune question');
+});
+
+test('une date corrigée refait le prorata de son mois, sans question, et ne crée pas de loyer à zéro', async () => {
+  const lignes = [ligne(5, 2026, { ...RIEN, loyer_du: Math.round(700 * 17 / 31), charges_dues: Math.round(150 * 17 / 31) }), ligne(6, 2026, RIEN)], avant = { date_entree: '2026-05-15' };
+  const tot = await corriger({ date_entree: '2026-05-10' }, { lignes, avant });
+  assert.deepEqual([tot.du[5], tot.questions.length], [`${Math.round(700 * 22 / 31)}+${Math.round(150 * 22 / 31)}`, 0]);
+  const tard = await corriger({ date_entree: '2026-06-01' }, { lignes, avant });
+  assert.equal(tard.du[5], `${Math.round(700 * 17 / 31)}+${Math.round(150 * 17 / 31)}`, 'mai n’est plus dans le bail : la ligne ne change pas, et n’est plus réclamée');
+});
+
+test('un loyer d’avant la dernière révision garde le sien', async () => {
+  const revisions = [{ premier_mois: '2026-08', date_revision: '2026-08-01', loyer_avant: 700 }];
+  const lignes = JUIN().map(l => l.mois >= 8 ? { ...l, loyer_du: 720 } : l), r = await corriger({ loyer_bail_hc: 725 }, { lignes, avant: { loyer_bail_hc: 720, revisions } });
+  assert.deepEqual([mois(r.du, '725+150'), r.questions.length], ['8,9,10,11,12', 0]);
+});
+
+test('corriger la fiche entre deux pointages : le second compte le nouveau montant', async () => {
+  const p = pointage(avecDec({ date_encaissement: '2026-12-06' }));
+  p.ctx.reponse = true;
+  await p.ctx.sfPointerLoyer('b', 12, 2026);
+  for (const l of [p.ligne(), p.memoire()]) l.loyer_du = 750;
+  await p.ctx.sfPointerLoyer('b', 12, 2026);
+  assert.deepEqual(etat(p.ligne()), ['Payé', 750, 150, '2026-12-27']);
+});
+
+test('la fiche : les loyers suivent avant l’envoi des documents, qu’un second essai doublerait', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'app.js'), 'utf8'), corps = src.slice(src.indexOf('async function saveLocataire('), src.indexOf('async function deleteLocataire('));
+  const ou = ['locataires\').update(data)', 'await sfFicheSuivre(avantFiche', 'uploadDataURL(\'locataires-documents\'', 'closeAdmModal();'].map(x => corps.indexOf(x));
+  assert.ok(ou.every((x, i) => x > (ou[i - 1] ?? 0)), ou.join(' '));
 });
