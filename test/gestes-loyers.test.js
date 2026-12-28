@@ -429,7 +429,7 @@ test('les loyers à venir suivent la fiche ; les échus pas payés posent la que
   const oui = await corriger({ loyer_bail_hc: 750 });
   assert.deepEqual([oui.questions.length, mois(oui.du, '750+150'), mois(oui.du, '700+150')], [1, '5,7,8,9,10,11,12', '1,2,3,4,6']);
   assert.match(oui.questions[0], /^Le loyer passe de 700 € à 750 €\. Depuis quand \? Un loyer échu n’est pas payé : mai 2026\./);
-  assert.deepEqual({ ...oui.r }, { n: 7, encaisses: 5 });
+  assert.deepEqual({ ...oui.r }, { n: 7, encaisses: 5, montants: true });
   assert.equal(oui.ecrits.length, 1, 'une seule écriture pour un même montant');
   const non = await corriger({ loyer_bail_hc: 750 }, { reponse: false });
   assert.deepEqual([mois(non.du, '750+150'), mois(non.du, '700+150')], ['7,8,9,10,11,12', '1,2,3,4,5,6'], 'à partir du prochain, ou Échap');
@@ -453,8 +453,13 @@ test('rien à demander, rien à écrire', async () => {
 });
 
 test('une date corrigée refait le prorata de son mois, sans question, et ne crée pas de loyer à zéro', async () => {
-  const lignes = [ligne(5, 2026, { ...RIEN, loyer_du: Math.round(700 * 17 / 31), charges_dues: Math.round(150 * 17 / 31) }), ligne(6, 2026, RIEN)], avant = { date_entree: '2026-05-15' };
+  const lignes = [ligne(5, 2026, { ...RIEN, loyer_du: Math.round(700 * 17 / 31), charges_dues: Math.round(150 * 17 / 31), notes: 'Prorata loi 1989 : 17/31 jours' }), ligne(6, 2026, RIEN)], avant = { date_entree: '2026-05-15' };
   const tot = await corriger({ date_entree: '2026-05-10' }, { lignes, avant });
+  assert.equal(tot.t[0].notes, 'Prorata loi 1989 : 22/31 jours', 'la note suit le montant');
+  const plein = await corriger({ date_entree: '2026-05-01' }, { lignes, avant });
+  assert.deepEqual([plein.du[5], plein.t[0].notes], ['700+150', null], 'un mois entier n’a plus de note');
+  const main = await corriger({ date_entree: '2026-05-10' }, { lignes: [{ ...lignes[0], notes: 'Arrangement avec Camille' }], avant });
+  assert.equal(main.t[0].notes, 'Arrangement avec Camille', 'écrite à la main : elle reste');
   assert.deepEqual([tot.du[5], tot.questions.length], [`${Math.round(700 * 22 / 31)}+${Math.round(150 * 22 / 31)}`, 0]);
   const tard = await corriger({ date_entree: '2026-06-01' }, { lignes, avant });
   assert.equal(tard.du[5], `${Math.round(700 * 17 / 31)}+${Math.round(150 * 17 / 31)}`, 'mai n’est plus dans le bail : la ligne ne change pas, et n’est plus réclamée');

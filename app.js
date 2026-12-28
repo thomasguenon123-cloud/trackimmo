@@ -10977,6 +10977,11 @@ function sfRevisionCalcul(loc, bien, { indices = {}, jour = sfAujourdhuiIso(), d
 }
 
 // La note portée par la ligne : elle dit CE QUI a été appliqué, pas comment.
+// La note écrite par Stonefolio suit le prorata qu'elle dit ; une note écrite à la main ne bouge pas (v=145).
+function sfNoteSuit(note, de, vers) {
+  const [a, b] = [de, vers].map(sfNoteProrata);
+  return a !== b && (note || null) === a ? { notes: b } : {};
+}
 function sfNoteProrata(p) {
   return !p?.prorata ? null : `${p.part ? 'Votre part depuis l’achat' : 'Prorata loi 1989'} : ${p.jours}/${p.joursMois} jours`;
 }
@@ -14682,7 +14687,7 @@ function sfRevisionReprise(lignes, avant, apres) {
     if (!bouge.length) continue;
     if (sfLigneEncaissee(l)) out.encaissees.push(l);
     else if (bouge.every(([cle, a]) => sfCts(l[cle]) === sfCts(a))) out.aChanger.push({ ligne: l, ancien: de.loyer, nouveau: vers.loyer,
-      valeurs: Object.fromEntries(bouge.map(([cle, , b]) => [cle, b])) });
+      valeurs: { ...Object.fromEntries(bouge.map(([cle, , b]) => [cle, b])), ...sfNoteSuit(l.notes, de, vers) } });
     else out.autres.push(l);
   }
   return out;
@@ -18189,8 +18194,9 @@ async function saveLocataire() {
     // deja. On le dit, au lieu de laisser croire que des loyers ont ete crees.
     const attenduDesLoyers = sfEstOccupant(data) && data.bien_id;
     const s = n => n > 1 ? 's' : '', enc = suivis?.encaisses;
-    const suit = suivis?.n ? ` · ${suivis.n} loyer${s(suivis.n)} déjà inscrit${s(suivis.n)} ${suivis.n > 1 ? 'suivent' : 'suit'}`
-      + (enc ? `, ${enc} encaissé${s(enc)} ${enc > 1 ? 'gardent leur' : 'garde son'} montant` : '') : '';
+    const devient = suivis?.n ? ` · ${suivis.n} loyer${s(suivis.n)} déjà inscrit${s(suivis.n)} ${suivis.n > 1 ? 'suivent' : 'suit'}`
+      : suivis?.montants && sfEstOccupant(data) ? ' · les prochains loyers prendront le nouveau montant' : '';
+    const suit = devient && enc ? `${devient}, ${enc} encaissé${s(enc)} ${enc > 1 ? 'gardent leur' : 'garde son'} montant` : devient;
     const suffixe = loyersGenes || suit
       ? `${loyersGenes ? ` · ${loyersGenes} loyer${s(loyersGenes)} généré${s(loyersGenes)}` : ''}${suit}`
       : attenduDesLoyers && Number(String(data.date_entree).slice(0, 4)) > new Date().getFullYear()
@@ -18415,7 +18421,7 @@ async function sfFicheSuivre(avant, apres) {
   const rep = sfRevisionReprise(data, avant, apres);
   const echus = montants ? rep.aChanger.filter(x => sfEcheancePassee(x.ligne.mois, x.ligne.annee, apres)) : [];
   const tous = !echus.length || await sfDemanderDepuisQuand(avant, apres, echus.map(x => x.ligne));
-  return { n: await sfRevisionLoyersEcrire(tous ? rep.aChanger : rep.aChanger.filter(x => !echus.includes(x))), encaisses: rep.encaissees.length };
+  return { n: await sfRevisionLoyersEcrire(tous ? rep.aChanger : rep.aChanger.filter(x => !echus.includes(x))), encaisses: rep.encaissees.length, montants };
 }
 // Oui : c'était une erreur, les loyers échus changent aussi. Non, ou Échap : ils gardent leur montant.
 function sfDemanderDepuisQuand(avant, apres, echus) {

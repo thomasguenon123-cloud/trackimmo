@@ -198,6 +198,23 @@ test('un bail qui commence l’an prochain dit quand ses loyers commencent (THO-
   assert.match(await dit(`${an}-01-01`), /aucun nouveau loyer à générer$/);
 });
 
+test('le nouveau montant se dit, même quand aucun loyer inscrit ne change (THO-199, v=145)', async () => {
+  const dit = async (suivis, statut = 'Actif') => {
+    const { ctx, notifs } = app({ champs: { ...FENETRE, 'loc-nom': 'Essai', 'loc-date-entree': '2026-01-01', 'loc-date-sortie': statut === 'Sorti' ? '2026-06-30' : '' }, locataires: [{ ...BAIL }] });
+    ctx.document.querySelector = () => ({ value: statut });
+    Object.assign(ctx, { loadLocataires: async () => {}, loadMfFinancialData: async () => {}, autoGenerateLoyers: async () => 0, sfFicheSuivre: async () => suivis });
+    injecter(ctx, { editingLocataireId: BAIL.id });
+    await ctx.saveLocataire();
+    return notifs.map(n => n[0]).join(' | ');
+  };
+  assert.match(await dit({ n: 0, encaisses: 12, montants: true }), /à jour · les prochains loyers prendront le nouveau montant, 12 encaissés gardent leur montant$/);
+  assert.match(await dit({ n: 1, encaisses: 1, montants: true }), /· 1 loyer déjà inscrit suit, 1 encaissé garde son montant$/);
+  assert.match(await dit({ n: 3, encaisses: 0, montants: false }), /· 3 loyers déjà inscrits suivent$/);
+  assert.match(await dit(null), /aucun nouveau loyer à générer$/, 'témoin : rien n’a changé');
+  assert.doesNotMatch(await dit({ n: 0, encaisses: 1, montants: false }), /nouveau montant/, 'une date corrigée n’est pas un nouveau montant');
+  assert.doesNotMatch(await dit({ n: 0, encaisses: 2, montants: true }, 'Sorti'), /prochains loyers/, 'parti, il n’en a plus');
+});
+
 // ─── 11. La visite et la fiche ─────────────────────────────────────────────
 
 test('la ville retirée d’une adresse, jamais un nom de rue', () => {
