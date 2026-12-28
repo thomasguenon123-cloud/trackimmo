@@ -89,9 +89,23 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
     await p.locator('#adm-modal-save').click(); await p.waitForTimeout(200);
     attendre(await p.evaluate(() => document.activeElement?.id) === 'loc-date-sortie' && await p.evaluate(() => window.__BANC.tables.locataires.find(l => l.id === 'loc-2').statut) === 'Actif', '« Sorti » passe sans date de sortie');
     await photo('6-sorti'); await p.evaluate(() => closeAdmModal());
+    // 6 bis. Il part le 31 janvier, son successeur est déjà enregistré : janvier reste attendu de lui, puis s'inscrira.
+    await p.evaluate(async () => { await db.from('locataires').update({ statut: 'Préavis', date_sortie: '2027-01-31', date_conge_recu: '2026-12-20', preavis_mois: 1 }).eq('id', 'loc-2');
+      await loadLocataires(); openLocataireModal(null, allLocataires.find(l => l.id === 'loc-2').bien_id); });
+    await p.locator('#loc-nom').fill('Suivant'); await p.locator('#loc-date-entree').fill('2027-02-01');
+    await p.locator('input[name="loc-statut"][value="Actif"]').evaluate(e => e.click()); await p.locator('#adm-modal-save').click();
+    await p.locator('#sf-confirm').waitFor(); const succession = nu(await p.locator('#sf-confirm').innerText());
+    attendre(/Marquer Sacha Exemple comme « Sorti » le 31\/01\/2027/.test(succession), 'la succession : ' + succession);
+    await p.locator('#sf-confirm').getByRole('button', { name: 'Marquer comme sorti' }).click(); await p.waitForFunction(() => !document.querySelector('#adm-modal-overlay').classList.contains('open'));
+    await p.waitForFunction(() => /ses loyers commenceront en février 2027/.test(document.body.innerText));
+    await p.locator('.mfp-mois', { hasText: 'Suivant' }).waitFor();   // la page se redessine juste après la notification
+    const suite = (await p.locator('.mfp-mois').allInnerTexts()).map(nu);
+    attendre(/Sacha Exemple.*660 €/.test(suite[1]) && /Suivant.*660 €/.test(suite[2]) && !/Sacha Exemple T3 Lyon/.test(suite[2]), 'l’échéancier du départ : ' + suite.join(' | ')); await photo('6b-succession', p.locator('.mfp-mois'));
     // 7. La nuit passe, la page est restée ouverte : le Suivi financier inscrit l'année, et le dit au bon endroit.
     await est(1, 2027, 'aucune', 'témoin, en décembre');
     await p.clock.setFixedTime(new Date('2027-01-08T10:00:00')); await suivi(2027); await est(1, 2027, 'En attente|||', 'le 8 janvier, sans geste');
+    const siens = await p.evaluate(() => window.__BANC.tables.loyers_mensuels.filter(l => l.annee === 2027 && l.bien_id === allLocataires.find(x => x.id === 'loc-2').bien_id).map(l => `${l.locataire_id === 'loc-2' ? 'ancien' : 'suivant'} ${l.mois}`).join(', '));
+    attendre(siens === 'ancien 1, ' + Array.from({ length: 11 }, (_, i) => `suivant ${i + 2}`).join(', '), 'l’année du bien : ' + siens);
     attendre(await p.getByRole('button', { name: /Générer/ }).count() === 0, 'le bouton « Générer » est encore là');
     await toucher('Janvier 2027', 'Janvier 2027 : encaissé'); await est(1, 2027, 'Payé|600|60|2027-01-08', 'pointé en un geste');
     await toucher('Janvier 2027', 'Janvier 2027 : échu, non pointé'); await est(1, 2027, 'En attente|||', 'annulé en un geste');
