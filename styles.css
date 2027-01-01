@@ -3109,6 +3109,7 @@ body:has(.sfn-barre) .sf-topnav__tests{ bottom:calc(84px + env(safe-area-inset-b
 .mf-section-title{font-size:13px;font-weight:700;color:var(--c-text);margin:18px 0 10px;display:flex;align-items:center;gap:6px;padding-bottom:6px;border-bottom:1px solid var(--c-border);}
 .mf-section-title:first-child{margin-top:4px;}
 .mf-statut-radio{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:4px;}
+.mf-statut-radio ~ .sf-hint{margin-top:var(--sf-space-4);}
 .mf-statut-opt{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 6px;border:1.5px solid var(--c-border);border-radius:8px;cursor:pointer;transition:all .15s;background:var(--c-bg);}
 .mf-statut-opt input{position:absolute;opacity:0;}
 .mf-statut-opt:hover{border-color:var(--accent);}

@@ -187,7 +187,7 @@ test('« Sorti » demande sa date de sortie, comme « Préavis » (THO-199, v=14
 
 test('un bail qui commence l’an prochain dit quand ses loyers commencent (THO-199, v=144)', async () => {
   const dit = async entree => {
-    const { ctx, notifs } = app({ champs: { ...FENETRE, 'loc-nom': 'Essai', 'loc-date-entree': entree } });
+    const { ctx, notifs } = app({ champs: { ...FENETRE, 'loc-nom': 'Essai', 'loc-date-entree': entree, 'loc-loyer': '750' } });
     ctx.document.querySelector = () => ({ value: 'Actif' }); ctx.loadLocataires = async () => {};
     ctx.autoGenerateLoyers = async () => 0;
     await ctx.saveLocataire();
@@ -200,7 +200,7 @@ test('un bail qui commence l’an prochain dit quand ses loyers commencent (THO-
 
 test('le nouveau montant se dit, même quand aucun loyer inscrit ne change (THO-199, v=145)', async () => {
   const dit = async (suivis, statut = 'Actif') => {
-    const { ctx, notifs } = app({ champs: { ...FENETRE, 'loc-nom': 'Essai', 'loc-date-entree': '2026-01-01', 'loc-date-sortie': statut === 'Sorti' ? '2026-06-30' : '' }, locataires: [{ ...BAIL }] });
+    const { ctx, notifs } = app({ champs: { ...FENETRE, 'loc-nom': 'Essai', 'loc-date-entree': '2026-01-01', 'loc-loyer': '760', 'loc-date-sortie': statut === 'Sorti' ? '2026-06-30' : '' }, locataires: [{ ...BAIL }] });
     ctx.document.querySelector = () => ({ value: statut });
     Object.assign(ctx, { loadLocataires: async () => {}, loadMfFinancialData: async () => {}, autoGenerateLoyers: async () => 0, sfFicheSuivre: async () => suivis });
     injecter(ctx, { editingLocataireId: BAIL.id });

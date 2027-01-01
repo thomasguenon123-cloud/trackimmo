@@ -86,11 +86,12 @@ function base(ctx, lignes = [], { panne = {}, pause } = {}) {
     const jouer = async () => {
       if (pause) await pause();
       if (table !== 'loyers_mensuels') return { data: [], error: null };
-      if (e.op !== 'select') ecrits.push([e.op, JSON.parse(JSON.stringify(e.v))]);
+      if (e.op !== 'select') ecrits.push([e.op, JSON.parse(JSON.stringify(e.v ?? null))]);
       if (panne[e.op]) return { data: null, error: { message: 'panne' } };
       const vises = t.filter(r => e.filtres.every(([k, v]) => [].concat(v).includes(r[k]))), rend = l => ({ data: e.un ? l[0] || null : l.map(x => ({ ...x })), error: null });
       if (e.op === 'select') return rend(vises);
       if (e.op === 'update') { vises.forEach(r => Object.assign(r, e.v)); return rend(vises); }
+      if (e.op === 'delete') { vises.forEach(r => t.splice(t.indexOf(r), 1)); return rend(vises); }
       const poses = [];
       for (const v of [].concat(e.v)) {
         const la = t.find(r => r.bien_id === v.bien_id && r.mois === v.mois && r.annee === v.annee);
@@ -138,7 +139,10 @@ test('ce qui s’inscrit : ni une année jamais suivie, ni un mois isolé, ni un
   assert.deepEqual(j([]), [], 'jamais suivi');
   assert.deepEqual(j([], { loc: { date_entree: '2027-02-15' } }), DOUZE(2027).slice(1), 'enregistré avant son début');
   assert.deepEqual(j([ligne(2, 2027)], { loc: { date_entree: '2027-01-01' }, jour: '2027-02-08' }), DOUZE(2027).filter(m => m !== '2/2027'), 'février pointé d’avance n’efface pas janvier');
-  assert.deepEqual(j(an(2026).map(l => ({ ...l, bien_id: 'autre' })), { loc: { date_entree: '2027-02-15' } }), [], 'venu d’un autre logement');
+  // Venu d'un autre logement : ses loyers de là-bas sont d'avant cette entrée, la date est bien celle d'ici (THO-200, v=147).
+  assert.deepEqual(j(an(2026).map(l => ({ ...l, bien_id: 'autre' })), { loc: { date_entree: '2027-02-15' } }), DOUZE(2027).slice(1), 'un déménagement enregistré d’avance');
+  assert.deepEqual(j(an(2026).map(l => ({ ...l, bien_id: 'autre' }))), [], 'sa fiche pas encore relue : la date est celle de l’autre logement');
+  assert.deepEqual(j(an(2027).map(l => ({ ...l, bien_id: 'autre' })), { loc: { date_entree: '2027-01-01' } }), [], 'même entrée cette année');
   assert.deepEqual(j(an(2026), { loc: { statut: 'Sorti', date_sortie: '2027-03-31' } }), DOUZE(2027).slice(0, 3), 'marqué « Sorti » d’avance');
   assert.deepEqual(j(an(2026).slice(0, 11), { loc: { statut: 'Sorti', date_sortie: '2026-12-31' } }), [], 'parti l’an dernier : son histoire ne bouge pas');
   assert.deepEqual(j([], { loc: { statut: 'Sorti', date_entree: '2027-01-01', date_sortie: '2027-01-31' } }), [], 'un ancien locataire inscrit pour mémoire');
@@ -449,7 +453,9 @@ test('les charges suivent comme le loyer, et la question nomme ce qui change', a
 
 test('rien à demander, rien à écrire', async () => {
   assert.equal((await corriger({ telephone: '0600000000' })).r, null, 'un numéro de téléphone ne lit même pas les loyers');
-  assert.equal((await corriger({ loyer_bail_hc: 750, bien_id: 'autre' })).r, null, 'un autre logement : ses loyers d’ici gardent leur montant');
+  // Un autre logement, même date d'entrée : une erreur de bien. L'encaissé reste ici, le reste s'en va (THO-200, v=147).
+  const ailleurs = await corriger({ loyer_bail_hc: 750, bien_id: 'autre' });
+  assert.deepEqual([ailleurs.questions.length, ailleurs.r.n, ailleurs.r.retires, mois(ailleurs.du, '700+150')], [0, 0, 7, '1,2,3,4,6'], 'aucun ne change de montant');
   assert.equal((await corriger({ loyer_bail_hc: 750, statut: 'Candidat' })).r, null);
   const sansEchu = await corriger({ loyer_bail_hc: 750 }, { lignes: JUIN().filter(l => l.mois !== 5) });
   assert.deepEqual([sansEchu.questions.length, sansEchu.r.n], [0, 6], 'aucun échu à payer : aucune question');
