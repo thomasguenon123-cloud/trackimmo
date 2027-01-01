@@ -52,6 +52,11 @@ que les erreurs trouvées par le crible ne se refassent pas. Chaque règle vient
   Depuis la v=132 le statut suit la saisie (bien et date d'entrée : « Actif »), l'écran le dit, et un statut CHOISI ne bouge plus.
 - **Une donnée se saisit partout dans la même unité.** Trouvé : la copropriété par an dans le formulaire, par mois sur la fiche.
   Depuis la v=137, l'année se touche et se lit partout ; la fiche montre à côté la part du mois, qui, elle, ne se touche pas.
+- **Une donnée qui finit emporte ce qu'elle avait fait naître** (v=147). Trouvé : un bail se terminait, ses loyers à venir restaient, et
+  barraient la route à ceux du suivant. Pour chaque geste qui ferme ou déplace, suivre ce qui a été créé d'avance ; ce qui est déjà
+  arrivé (un loyer encaissé) reste, et se signale.
+- **Une valeur qui manque n'est pas zéro** (v=147). Trouvé : un loyer oublié donnait onze mois « payés » à 0 €. On n'écrit rien tant qu'on
+  ne sait pas, et l'écran demande ce qui manque.
 - **Une date technique n'est pas un fait.** `created_at` dit quand une ligne est née dans Stonefolio, rien d'autre. Trouvé : le
   dossier banque l'écrivait comme date de création de la société.
 - **Une modification n'emporte que ce qu'on a changé.** Trouvé : ajouter une note à une échéance faite la remettait « à faire »,
@@ -61,8 +66,9 @@ Corrigé en v=132 et v=133 (lot 1) : `donnees-qui-suivent.test.js`, `achat-et-ch
 en v=135 (lot 2) : `deja-su.test.js`, et à l'écran `banc/deja-su.mjs`. en v=137 (lot 3) : `suite-du-geste.test.js`, et à l'écran
 `banc/suite-du-geste.mjs`. Tous les constats du 26/12 sont corrigés. Le 27/12, un premier
 regard sur les GESTES en a donné neuf autres, sur les loyers : huit corrigés en v=144, le
-27 en v=145 (`gestes-loyers.test.js`, `suivi.md`, THO-199). Le crible des gestes
-sur les biens, les locataires et les bilans reste à faire : `node banc/essais/qui-ecrit.mjs` dit qui écrit quoi.
+27 en v=145 (`gestes-loyers.test.js`, `suivi.md`, THO-199). Les cinq des locataires, 32 à 36, en v=147
+(`gestes-locataires.test.js`, `suivi.md` et `bail.md`, THO-200). Restent les gestes sur les biens et les
+bilans : `node banc/essais/qui-ecrit.mjs` dit qui écrit quoi.
 
 ## Avant de livrer un écran
 

@@ -6,8 +6,9 @@
    test/achat-et-charges.test.js), à l'écran dans banc/suite.mjs ; 10 à 16 (v=135, test/deja-su.test.js), à
    l'écran dans banc/deja-su.mjs ; 17 à 21 (v=137, test/suite-du-geste.test.js), à l'écran dans
    banc/suite-du-geste.mjs ; 23 à 31, sur les gestes des loyers (v=144 et v=145, test/gestes-loyers.test.js), à l'écran
-   dans banc/gestes-loyers.mjs. Vide aujourd'hui : il attend le crible des gestes sur les biens, les locataires et les
-   bilans (banc/essais/qui-ecrit.mjs dit qui écrit quoi).
+   dans banc/gestes-loyers.mjs ; 32 à 36, sur les gestes des locataires (v=147, test/gestes-locataires.test.js), à l'écran dans
+   banc/gestes-locataires.mjs. Vide aujourd'hui : il attend les gestes sur les biens et les bilans (banc/essais/qui-ecrit.mjs dit
+   qui écrit quoi).
    Usage : node banc/essais/crible.mjs [numéros séparés par des virgules], par exemple 17,18b */
 import { createRequire } from 'node:module';
 import { demarrer } from '../serveur.mjs';

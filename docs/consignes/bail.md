@@ -42,6 +42,21 @@
   interdit en bail mobilité (art. 25-17). Au-dessus, l'écran le dit pour un NOUVEAU bail seulement : celui d'un bail en cours ne se
   révise pas, même si le loyer a baissé. Garde : `deja-su.test.js`.
 
+- **Un successeur fait sortir l'occupant la VEILLE de son entrée** (v=147, THO-200), pas « aujourd'hui » : saisi en retard, il laissait
+  deux baux se chevaucher, et ses premiers loyers au nom de l'ancien. La question dit ce que deviennent les loyers de celui qui part ;
+  une date de sortie déjà posée ne change pas ; entré avant l'occupant, c'est refusé. ⚠️ L'ordre : sa fiche, ses loyers, puis la
+  MÉMOIRE, puis le nouveau. Une coupure laisse l'ancien « en place » à l'écran, et un second appui reprend tout.
+- **Changer de logement garde les dettes de l'ancien** (v=147) : le mois du départ au prorata de l'ancien loyer, les suivants retirés, et
+  un déménagement enregistré d'avance inscrit les mois jusqu'à la veille. Le bien change et la date dit qu'il n'a jamais habité l'autre :
+  erreur de bien, ou date oubliée ? La question se pose avant toute écriture, si des loyers échus allaient s'effacer.
+- **Annuler un départ depuis la fiche fait ce que fait « Annuler le congé »** (v=147) : la date de sortie se vide sous les yeux, une phrase
+  le dit, revenir au départ la remet, une date retapée se garde. À l'achat, un locataire en préavis AILLEURS perd ce départ-là ;
+  depuis la fiche, une sortie d'avant l'entrée est refusée.
+- **Le dépôt se rend en sachant ce qui reste dû** (v=147) : la fenêtre et « Baux qui se terminent » le disent, avec les mots de l'alerte.
+  La retenue ne se remplit jamais seule. Un préavis ne le redit pas : « restent à encaisser » compte déjà ses arriérés.
+- **Supprimer un locataire garde l'encaissé et l'échu, sans son nom, et retire ses loyers à venir** (v=147), avant sa fiche. Garde des cinq
+  règles : `gestes-locataires.test.js`, et à l'écran `banc/gestes-locataires.mjs`.
+
 ## Sources uniques
 
 | Règle | Source unique |
@@ -53,4 +68,5 @@
 | Archiver un document du bail · relire son PDF, vérifié · préparer un exemplaire signé · ses fichiers avant de supprimer un locataire | `sfArchiver()` · `sfDocLirePdf()` · `sfDocSigne()` · `sfDocFichiers()`, appelée par `sfSupprimerLocataires()` |
 | La fenêtre d'un acte du bail (dessiner, fermer) · aller compléter la fiche d'un locataire, et revenir | `sfFenetreBail()`, `sfFenetreBailFermer()` · `sfAllerLocataire(locId, champ, vers)` |
 | Texte exact d'un contrat type, de la notice, d'un article du bail | `docs/textes-officiels/` — jamais de mémoire |
+| Ce que deviennent les loyers de celui qui part, avant de répondre · même date d'entrée dans deux logements ? · la phrase d'après | `sfSuccessionDite()` · `sfDemanderErreurDeBien()` · `sfSuivisDits()` |
 | Dates d'un départ (congé, préavis, clés, dépôt) : les saisir · un jour qui existe, dans une année plausible | `sfBailSaisirDate()` · `sfDateEntre()` |

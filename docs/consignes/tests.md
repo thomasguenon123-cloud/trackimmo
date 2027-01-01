@@ -33,6 +33,8 @@
   iPhone (`isMobile: true`) reproduit le dézoom de Safari : mesurer
   `scrollWidth` en NEUTRALISANT le filet `overflow-x:clip`, sinon il masque
   le débordement qu'on cherche. Données longues (titre de 76 caractères).
+- **Sous Windows, deux bancs échouent sans que l'application y soit pour rien** (29/12) : `banc/reviser.mjs` sur « le texte copié »
+  (le presse-papier rend des retours CRLF), `banc/favori.mjs` faute de `xvfb-run` (le lancer cas par cas, `--seul=<cas>`).
 - **En émulation iPhone, `innerWidth` grandit avec ce qui dépasse** : l'écart
   mesuré vaut toujours 0. Mesurer sur la largeur de l'appareil (banc du 05/12,
   aveugle à un débordement de 900 px jusqu'au 23/12).
@@ -55,7 +57,8 @@ dates d'un départ, tapées) et `node banc/dpe.mjs` (de la fiche vide au DPE vé
 `node banc/suite-du-geste.mjs` (un parcours ne se coupe plus, un geste propose le statut) et
 `node banc/achat-loue.mjs` (les loyers échus et le mois de l'achat, demandés à l'achat d'un bien loué) et
 `node banc/loyers-dus.mjs` (les loyers qui manquent, le même mot partout, et en janvier) et
-`node banc/gestes-loyers.mjs` (pointer, annuler, l'année qui s'inscrit seule, la pastille, l'échéancier, la fiche corrigée que les loyers suivent). Une page ajoutée à
+`node banc/gestes-loyers.mjs` (pointer, annuler, l'année qui s'inscrit seule, la pastille, l'échéancier, la fiche corrigée que les loyers suivent) et
+`node banc/gestes-locataires.mjs` (un successeur, un déménagement, un départ annulé, un loyer oublié, un dépôt à rendre). Une page ajoutée à
 `navigate()` s'ajoute au banc, un banc nouveau au workflow (garde `verification.test.js`). Le banc
 général se lance en trois commandes à la fois : `--vues=bureau`, `ipad`, `iphone`. Un portail qui
 trompe la lecture devient un cas de `annonces.mjs` AVANT d'être corrigé. Le

@@ -1,7 +1,7 @@
 # Suivi financier
 
 > À lire avant de toucher à : un cashflow, un loyer dû ou reçu, un retard, une charge, un total.
-> Dans le code : `mf*`, `MF_*`, `cf*`, `computeCF*`, `sfLoyer*`, `sfCharge*`, `sfPossede*`, `sfMensualiteMois*`, `sfPoserCharges*`, `sfHorsCredit*`, `sfMentionCredit*`, `sfProrata*`, `autoGenerate*`, `sfInscrire*`, `sfPointer*`, `sfPastille*`, `sfFicheSuivre*`.
+> Dans le code : `mf*`, `MF_*`, `cf*`, `computeCF*`, `sfLoyer*`, `sfCharge*`, `sfPossede*`, `sfMensualiteMois*`, `sfPoserCharges*`, `sfHorsCredit*`, `sfMentionCredit*`, `sfProrata*`, `autoGenerate*`, `sfInscrire*`, `sfPointer*`, `sfPastille*`, `sfFicheSuivre*`, `sfRetirer*`, `sfReprendreLoyers*`, `sfDette*`, `sfVeille*`.
 > Voir aussi : `loyers.md`, `impots.md`. Règles communes : `CLAUDE.md`. ⚠️ Ce fichier est public.
 
 ## Règles
@@ -21,8 +21,9 @@
   manquent aux baux en cours se créent « En attente », sans geste ni question ; le bouton « Générer » n'existe plus. **Un seul
   prédicat décide de créer ET de réclamer**, `sfLoyerSuivi()` : le mois en cours ; sinon ce bail (même locataire, même bien) a une
   ligne plus ancienne, et ce mois est de l'année en cours ou rien n'est plus récent. Un mois isolé d'une année passée n'en appelle
-  donc aucun autre. Rien pour un bail jamais suivi, ni pour un locataire venu d'un autre logement. ⚠️ Rien tant que les loyers
-  n'ont pas été LUS (`sfLoyersLus`) : une lecture en échec rend une liste vide, et tout paraîtrait manquer.
+  donc aucun autre. Rien pour un bail jamais suivi, ni pour un locataire venu d'un autre logement tant que sa date d'entrée est
+  encore celle de l'autre. ⚠️ Rien tant que les loyers n'ont pas été LUS (`sfLoyersLus`) : une lecture en échec rend une liste
+  vide, et tout paraîtrait manquer.
 - **Pointer est un geste, l'annuler rend ce qui était là** (v=144). `sfPointerLoyer()` est le seul, à l'accueil comme dans la grille.
   L'état d'avant se garde le temps de la session ; quand il n'est plus connu, ou que la ligne a changé, Stonefolio dit la somme et la
   date qui vont s'effacer, et demande. Repointer ne reprend l'ancienne date que le même jour. Une ligne qu'un autre appareil vient
@@ -40,6 +41,20 @@
   erreur) ou à partir du prochain, comme pour une charge. ⚠️ **Un loyer encaissé, même en partie, ne bouge jamais.** Une date corrigée
   refait le prorata de son mois, sans question. La fiche s'écrit d'abord ; si les loyers ne suivent pas, elle reste ouverte et
   l'enregistrer de nouveau reprend tout. Garde : `gestes-loyers.test.js`, et à l'écran `banc/gestes-loyers.mjs`.
+- **Un bail qui finit ou qui déménage emporte ses loyers** (v=147, THO-200). Sans lui derrière, un loyer que personne n'a payé n'a pas
+  lieu d'être : resté là, il était réclamé au mauvais nom, au mauvais montant, et barrait la route au bail suivant. Le geste qui
+  finit le bail le retire, et le DIT ; l'enregistrer de nouveau répare une fiche d'avant. ⚠️ **Un loyer encaissé, même en partie, se
+  signale, il ne bouge pas.** ⚠️ **Un loyer échu d'avant l'entrée RESTE** : un bail renouvelé saisi avec sa nouvelle date effacerait
+  de vrais arriérés. Dans un AUTRE logement que le sien, un locataire doit tout jusqu'à la veille de son entrée ici, plus rien
+  ensuite. L'inscription automatique, elle, ne réécrit et ne retire toujours rien.
+- **Un loyer se réclame à celui qu'il nomme**, si son bail couvre ce mois (v=147) : le mois d'un changement se collait au successeur.
+- **Un loyer libre passe au bail qui suit** (v=147) : « En attente », rien de reçu, sans nom ou au nom d'un bail qui ne le couvre plus.
+  ⚠️ Un nom INCONNU ici n'est pas libre : ce locataire a pu naître sur un autre appareil. La note écrite à la main reste.
+- **Sans loyer connu, aucune échéance** (v=147) : ni ligne, ni réclamation, charges comprises, et la carte dit « Indiquez son loyer ».
+  Un oubli inscrivait onze mois « payés » à 0 €, intouchables ensuite ; ces mois-là se refont au loyer enfin indiqué, sauf le mois de
+  l'achat, où 0 € peut être la réponse de l'acte. Effacer le loyer d'un occupant est refusé. Une location saisonnière n'a pas de
+  loyer au mois : rien ne lui manque, et la case de la grille ouvre la fenêtre d'encaissement. La question des loyers passés dit
+  leur montant AVANT la réponse. Garde de ces quatre règles : `gestes-locataires.test.js`, et à l'écran `banc/gestes-locataires.mjs`.
 - **« Turnover »** est maintenu par Thomas malgré l'objection de vocabulaire. Il compte les BAUX, pas les lignes de loyer (v=144).
 - **« Hors crédit »** (v=130, THO-195, choix de Thomas, 26/12) : un cashflow sans mensualité garde son chiffre et dit
   « hors crédit » à côté, partout (fiche, formulaire, Mes biens, accueil, Suivi financier, SCI, Marché, dossier
@@ -97,6 +112,10 @@
 | Loyers échus qu'un bail va créer · la question à poser | `sfLoyersEchus()` · `sfLoyersPassesTexte()`, dite par `sfDemanderLoyersPasses()` et `bdAcqEchusHtml()` |
 | Génération des loyers : à l'enregistrement d'un bail · toute seule, d'une année à l'autre · l'écriture commune | `autoGenerateLoyers()` · `sfInscrireLoyers()`, d'après `sfLoyersAInscrire()` · `sfEcrireLoyers()` |
 | Loyers inscrits qui suivent la fiche corrigée · la question posée · ce qui change, ligne par ligne (révision comprise) | `sfFicheSuivre()` · `sfDemanderDepuisQuand()` · `sfRevisionReprise()` |
+| Ce loyer a-t-il encore un bail derrière lui ? · un autre logement : est-ce d'avant son entrée ici ? · le retirer | `sfLoyerHorsBail(l, loc)` · `sfAvantEntree()` · `sfRetirerLoyers()`, par identifiant et statut |
+| Le logement qu'un locataire quitte : prorata du départ, mois qui manquent · la veille d'une date | `sfLogementQuitte()` · `sfVeille()` |
+| Un loyer que le bail suivant peut prendre · l'écrire, notes gardées (à l'achat aussi) · un occupant sans loyer indiqué | `sfLoyerLibre()` · `sfReprendreLoyers()` · `sfSansLoyer()` |
+| Ce qu'un locataire doit encore, parti ou non : total, mois, phrase · les mois d'une alerte, par mot | `sfDetteDe(loc)` · `sfMoisParMot()` |
 | Un mois sans ligne est-il suivi ? · pointer ou annuler · loyers attendus, jusqu'à une date | `sfLoyerSuivi()` · `sfPointerLoyer()` · `sfLoyersAttendus(jusqua)` |
 | Pastille d'un bien : ce qu'elle dit · son dessin · était-il loué ce mois-là ? | `mfStatutOccupation()` · `sfPastilleOccupation()` · `sfMoisLoue()` |
 | Habite-t-il encore le logement à cette date, même marqué « Sorti » ? · son bail a-t-il commencé ? | `sfEncoreLa(loc, jour)` · `sfBailCommence()` |
