@@ -193,7 +193,7 @@ test('un bail qui commence l’an prochain dit quand ses loyers commencent (THO-
     await ctx.saveLocataire();
     return notifs.map(n => n[0]).join(' | ');
   };
-  const an = new Date().getFullYear();
+  const an = JOUR.getFullYear();   // celle de la date figée, jamais l’année du jour : le 1er janvier, ce test bloquait la publication
   assert.match(await dit(`${an + 1}-02-01`), new RegExp(`ses loyers commenceront en février ${an + 1}$`));
   assert.match(await dit(`${an}-01-01`), /aucun nouveau loyer à générer$/);
 });
