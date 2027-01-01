@@ -92,5 +92,5 @@ jobs:
         run: node banc/loyers-dus.mjs
       - name: Pointer un loyer, l'annuler, et l'année qui s'inscrit seule
         run: node banc/gestes-loyers.mjs
-      - name: Un départ, un déménagement, un loyer oublié : les loyers suivent
+      - name: Un départ, un déménagement, un loyer oublié, et les loyers suivent
         run: node banc/gestes-locataires.mjs

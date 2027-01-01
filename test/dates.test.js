@@ -68,3 +68,12 @@ test('les jours jusqu’à une échéance se comptent en jours de calendrier (v=
   assert.doesNotMatch(brut, /new Date\(e\.date_echeance\)\s*-\s*/, 'une échéance se compte de nouveau en millisecondes');
   assert.ok((brut.match(/sfJoursJusqua\(e\.date_echeance\)/g) || []).length >= 2, 'témoin : le compteur et la liste lisent sfJoursJusqua');
 });
+
+test('aucun test ne dépend du jour où il tourne (THO-201)', () => {
+  // Le 01/01/2027, un test qui lisait l'année du jour a bloqué la publication, le site étant en panne. La date se fige : charger({ maintenant }).
+  const fsT = require('node:fs'), pathT = require('node:path'), fichiers = fsT.readdirSync(__dirname).filter(f => f.endsWith('.test.js'));
+  assert.ok(fichiers.length >= 50, `témoin : ${fichiers.length} fichiers relus`);
+  const nu = s => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1'), horloge = new RegExp('new ' + 'Date\\(\\s*\\)');
+  assert.ok(horloge.test(nu('const an = new ' + 'Date().getFullYear();')), 'témoin : la garde reconnaît le défaut');
+  assert.deepEqual(fichiers.filter(f => horloge.test(nu(fsT.readFileSync(pathT.join(__dirname, f), 'utf8')))), []);
+});

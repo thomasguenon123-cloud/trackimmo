@@ -55,6 +55,14 @@ test('les fausses annonces gardent leurs pièges', async () => {
   assert.match(lire('banc/favori.mjs'), /headless: false/, 'sans fenêtre, un refus du presse-papier ne se voit pas');
 });
 
+test('les titres d\'étape restent du YAML (THO-201)', () => {
+  // « name: Un loyer oublié : il suit » n'en est plus : GitHub refuse alors TOUT le fichier, et rien ne tourne (29/12/2026).
+  const titres = fs.readdirSync(path.join(RACINE, '.github/workflows')).flatMap(f => lire('.github/workflows/' + f).split('\n')
+    .map((l, i) => ({ ou: `${f}:${i + 1}`, titre: /^\s*(?:- )?name:\s+(.*?)\s*$/.exec(l)?.[1] })).filter(x => x.titre));
+  assert.ok(titres.length >= 20, `témoin : ${titres.length} titres relevés`);
+  assert.deepEqual(titres.filter(x => !/^['"]/.test(x.titre) && /:(\s|$)|\s#/.test(x.titre)).map(x => x.ou), [], 'mettre ce titre entre guillemets, ou retirer le deux-points');
+});
+
 test('le workflow « Vérification » tourne sur les branches et les PR, en lecture seule', () => {
   assert.match(FLUX, /\non:\s*\n\s+push:\s*\n\s+branches-ignore: \[main\]\s*\n\s+pull_request:/, 'chaque branche et chaque PR');
   assert.doesNotMatch(FLUX, /pull_request_target/, 'le code d\'une PR ne doit jamais tourner avec les droits du dépôt');
