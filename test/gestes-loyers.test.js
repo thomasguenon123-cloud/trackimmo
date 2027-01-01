@@ -332,9 +332,12 @@ test('la dette de l’ancien locataire ne se colle pas au nouveau', () => {
   injecter(ctx, { allLocataires: [{ ...LOC, statut: 'Sorti', date_sortie: '2026-06-30' }, { ...LOC, id: 'n', date_entree: '2026-07-01' }] });
   assert.deepEqual(dus(ctx), ['6/2026'], 'témoin : elle existe toujours');
   assert.equal(ctx.mfStatutOccupation('b').label, 'Loué');
-  // Ni celle qu'il a laissée dans un autre de vos logements.
-  injecter(ctx, { allBiens: [BIEN, { ...BIEN, id: 'x' }], allLocataires: [LOC], allLoyers: [...an(2026), { ...ligne(6, 2026, RIEN), id: 'x6', bien_id: 'x' }] });
+  // Ni celle qu'il a laissée dans un autre de vos logements, avant d'entrer ici.
+  injecter(ctx, { allBiens: [BIEN, { ...BIEN, id: 'x' }], allLocataires: [{ ...LOC, date_entree: '2026-07-01' }], allLoyers: [...an(2026).slice(6), { ...ligne(6, 2026, RIEN), id: 'x6', bien_id: 'x' }] });
   assert.deepEqual([dus(ctx), ctx.mfStatutOccupation('b').label], [['6/2026'], 'Loué']);
+  // D'après son entrée ici, ce n'est pas une dette : personne n'y habitait plus (THO-200, v=147).
+  injecter(ctx, { allLocataires: [LOC], allLoyers: [...an(2026), { ...ligne(6, 2026, RIEN), id: 'x6', bien_id: 'x' }] });
+  assert.deepEqual(dus(ctx), []);
 });
 
 test('en décembre, l’échéancier des Locataires montre janvier et février, comme l’accueil', () => {
