@@ -15,14 +15,15 @@ import { jeu } from './donnees.mjs';
 const captures = (process.argv.find(a => a.startsWith('--captures=')) || '').slice(11);
 const { chromium } = createRequire(import.meta.url)('playwright');
 // Le 5 mai : jour et mois s'échangent sans dommage, quel que soit l'ordre du navigateur.
-const DATE = `${new Date().getFullYear() - 1}-05-05`, FRAPPE = `0505${DATE.slice(0, 4)}`;
+// La date se fige : en janvier, aucune échéance n'est encore tombée dans l'année, et rien ne se déduit (THO-201).
+const JOUR = '2026-12-26T10:00:00', DATE = '2025-05-05', FRAPPE = '05052025';
 const s = await demarrer(), b = await chromium.launch();
 let rouges = 0;
 await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(async ([width, height, doigt]) => {
   const defauts = [], c = await b.newContext({ viewport: { width, height }, hasTouch: doigt, isMobile: doigt, deviceScaleFactor: captures ? 2 : 1, colorScheme: 'dark' });
   await c.route(u => !u.href.startsWith(s.url), r => r.abort());
   await c.addInitScript(d => { window.__BANC = d; }, jeu({}));
-  const p = await c.newPage();
+  const p = await c.newPage(); await p.clock.setFixedTime(new Date(JOUR));
   p.on('pageerror', e => defauts.push('erreur de script : ' + e));
   const ecritures = () => p.evaluate(() => window.__BANC_ECRITURES.filter(e => e.table === 'biens').map(e => JSON.stringify(e.valeur)));
   const photo = nom => captures && p.screenshot({ path: path.join(captures, `pret-${width}-${nom}.png`) });

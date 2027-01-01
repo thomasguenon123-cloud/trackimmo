@@ -20,7 +20,8 @@ await Promise.all([[1280, 900, false], [820, 1180, true], [390, 844, true]].map(
   const defauts = [], c = await b.newContext({ viewport: { width, height }, hasTouch: doigt, isMobile: doigt, deviceScaleFactor: captures ? 2 : 1, colorScheme: 'dark' });
   await c.route(u => !u.href.startsWith(s.url), r => r.abort());
   await c.addInitScript(d => { window.__BANC = d; }, { ...jeu({}), vivante: true });
-  const p = await c.newPage();
+  // La date se fige : en janvier, aucun loyer de l'année n'est encore échu, et la question attendue ne se pose pas (THO-201).
+  const p = await c.newPage(); await p.clock.setFixedTime(new Date('2026-12-26T10:00:00'));
   p.setDefaultTimeout(6000);
   p.on('pageerror', e => defauts.push('erreur de script : ' + e));
   const photo = nom => captures && p.screenshot({ path: path.join(captures, `suite-${width}-${nom}.png`) });
