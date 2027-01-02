@@ -76,7 +76,7 @@ test('sfCongeReprise — le mois de sortie passe au prorata, les suivants tomben
   assert.equal(r.prorata.ancien, 3000);
   assert.equal(r.prorata.nouveau, 2129, '3 000 € × 22/31 jours');
   assert.equal(r.prorata.jours, 22);
-  assert.deepEqual(Array.from(r.aSupprimer, l => l.mois), [9, 10, 11, 12]);
+  assert.deepEqual(Array.from(r.aEcarter, l => l.mois), [9, 10, 11, 12]);
   assert.equal(r.encaissees.length, 0);
 });
 
@@ -88,7 +88,7 @@ test('RÉGRESSION — une échéance ENCAISSÉE après la sortie n’est jamais 
   lignes[8] = { ...lignes[8], statut: 'Payé', montant_encaisse: 3000 };   // septembre
   const r = app.sfCongeReprise(lignes, '2026-08-22', 3000);
   assert.deepEqual(Array.from(r.encaissees, l => l.mois), [9]);
-  assert.deepEqual(Array.from(r.aSupprimer, l => l.mois), [10, 11, 12]);
+  assert.deepEqual(Array.from(r.aEcarter, l => l.mois), [10, 11, 12]);
 });
 
 test('un encaissement partiel compte comme encaissé, même sans le libellé', () => {
@@ -98,13 +98,13 @@ test('un encaissement partiel compte comme encaissé, même sans le libellé', (
   lignes[9] = { ...lignes[9], statut: 'En attente', montant_encaisse: 500 };  // octobre
   const r = app.sfCongeReprise(lignes, '2026-08-22', 3000);
   assert.deepEqual(Array.from(r.encaissees, l => l.mois), [10]);
-  assert.deepEqual(Array.from(r.aSupprimer, l => l.mois), [9, 11, 12]);
+  assert.deepEqual(Array.from(r.aEcarter, l => l.mois), [9, 11, 12]);
 });
 
 test('une sortie en fin de mois ne déclenche aucun prorata', () => {
   const r = app.sfCongeReprise(lignes2026(), '2026-08-31', 3000);
   assert.equal(r.prorata, null, 'le mois est entier, le loyer est plein');
-  assert.deepEqual(Array.from(r.aSupprimer, l => l.mois), [9, 10, 11, 12]);
+  assert.deepEqual(Array.from(r.aEcarter, l => l.mois), [9, 10, 11, 12]);
 });
 
 test('le mois de sortie déjà encaissé n’est pas recalculé', () => {
@@ -119,12 +119,12 @@ test('une sortie sur une autre année emporte bien l’année suivante', () => {
   const lignes = [...lignes2026(),
     { id: 'l-2027-1', annee: 2027, mois: 1, loyer_du: 3000, statut: 'En attente', montant_encaisse: 0 }];
   const r = app.sfCongeReprise(lignes, '2026-12-15', 3000);
-  assert.deepEqual(Array.from(r.aSupprimer, l => `${l.annee}-${l.mois}`), ['2027-1']);
+  assert.deepEqual(Array.from(r.aEcarter, l => `${l.annee}-${l.mois}`), ['2027-1']);
 });
 
 test('sans date de sortie, rien n’est proposé à la suppression', () => {
   const r = app.sfCongeReprise(lignes2026(), null, 3000);
-  assert.deepEqual(Array.from(r.aSupprimer, l => l.mois), []);
+  assert.deepEqual(Array.from(r.aEcarter, l => l.mois), []);
   assert.equal(r.prorata, null);
 });
 

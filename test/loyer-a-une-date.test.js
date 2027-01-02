@@ -92,12 +92,15 @@ test('l’agenda annonce chaque loyer à son montant', () => {
 });
 
 test('le congé calcule le mois de sortie au loyer de ce mois-là', () => {
-  const plan = (dateSortie, mois) => {
-    injecter(app, { sfConge: { dateSortie, lignes: [{ id: 'x', annee: 2026, mois, loyer_du: 830, charges_dues: 490, statut: 'En attente' }] } });
+  const plan = (dateSortie, mois, plus) => {
+    injecter(app, { sfConge: { dateSortie, lignes: [{ id: 'x', annee: 2026, mois, loyer_du: mois === 9 ? 815 : 830, charges_dues: 490, statut: 'En attente', ...plus }] } });
     return app.sfCongePlan(REVISE);
   };
   assert.equal(plan('2026-09-15', 9).prorata.nouveau, Math.round(815 * 15 / 30));
   assert.equal(plan('2026-10-15', 10).prorata.nouveau, Math.round(830 * 15 / 31));
+  // Une part sans aucun mois entier à côté : le loyer du bail, ce mois-là. À un autre montant que le bail : une part du sien (v=147).
+  assert.equal(plan('2026-09-20', 9, { loyer_du: 408, charges_dues: 245, notes: 'Prorata loi 1989 : 15/30 jours' }).prorata.nouveau, Math.round(815 * 20 / 30));
+  assert.equal(plan('2026-09-15', 9, { loyer_du: 700 }).prorata.nouveau, 350);
   assert.equal(plan(null, 9).prorata, null, 'sans date, rien ne se calcule');
   injecter(app, { sfConge: null });
 });
@@ -121,7 +124,7 @@ test('GARDE — `loyer_bail_hc` ne se lit que dans `sfLoyerBail`, et au formulai
   const lignes = src.split('\n').filter(l => l.includes('loyer_bail_hc')).map(l => l.trim());
   const permises = [
     /^return parseFloat\(suivante \? suivante\.loyer_avant : loc\?\.loyer_bail_hc\)/,   // la règle
-    /^const p = sfProrataBail\(\{ loyer_bail_hc: loyerHc,/,                              // le congé, loyer déjà daté
+    /^const p = sfProrataBail\(\{ loyer_bail_hc: e\?\.loyer \|\| loyerHc,/, /^const sfPartDe = \(bail, l, entier\) => sfProrataBail\(\{ \.\.\.bail, revisions: \[\], loyer_bail_hc: entier\.loyer,/,                              // le congé, loyer déjà daté
     /id="loc-loyer"/, /^loyer_bail_hc:  num\('loc-loyer'\)/, /\['loyer_bail_hc', 'loc-loyer', 'Loyer'\]/,
     /^function sfLoyerConvenu\(loc\) \{ return parseFloat\(loc\?\.loyer_bail_hc\) \|\| 0; \}$/,   // le dernier convenu, pour l'écrire
     /^return \{ \.\.\.loc, loyer_bail_hc: loyer, revisions:/, /^return r \? \{ \.\.\.loc, loyer_bail_hc: parseFloat\(r\.loyer_avant\) \|\| sfLoyerConvenu\(loc\), revisions:/,
@@ -134,7 +137,7 @@ test('GARDE — `loyer_bail_hc` ne se lit que dans `sfLoyerBail`, et au formulai
   const debut = src.indexOf('let sfRev = null;'), fin = src.indexOf('function sfDepotColonnesPretes');
   assert.ok(debut > 0 && fin > debut, 'témoin : la fenêtre de révision');
   // La fiche aussi le compare, avant et après, pour que les loyers inscrits la suivent (THO-199, v=145).
-  const fiche = src.indexOf('async function sfFicheSuivre('), apres = src.indexOf('async function autoGenerateLoyers(');
+  const fiche = src.indexOf('async function sfFicheSuivre('), apres = src.indexOf('async function sfAccorderLoyers(');
   assert.ok(fin < fiche && fiche < apres, 'témoin : la reprise de la fiche est là');
   const ailleurs = (src.slice(0, debut) + src.slice(fin, fiche) + src.slice(apres)).split('\n').filter(l => l.includes('sfLoyerConvenu('));
   assert.equal(ailleurs.length, 1, 'hors de cette fenêtre et de la fiche, seule sa définition : ' + ailleurs.join(' | '));

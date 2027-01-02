@@ -214,6 +214,7 @@ test('les lectures agrégées de allBiens passent toutes par sfBiensComptes', ()
      avec `.find` n'agrège rien : ce n'est pas compté.) */
   const AUTORISEES = {
     sfBiensComptes: 'la règle elle-même',
+    sfSupposer: 'remplace UN bien le temps d\'un calcul, puis rend la liste telle quelle (v=147)',
     sfLignesComptees: 'la règle elle-même : elle repère les biens de test',
     sfFraisCreationSci: 'une écriture : règle « même monde », hors interrupteur',
     getFilteredBiens: 'la LISTE des biens, qui garde les fiches de test, marquées',

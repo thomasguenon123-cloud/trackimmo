@@ -11,7 +11,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { charger } = require('./charger-app.js');
+const { charger, injecter } = require('./charger-app.js');
 
 const app = charger({ maintenant: new Date('2026-09-05T12:00:00') });
 const APP_JS = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
@@ -42,13 +42,17 @@ test('RÉGRESSION — un mois de début nul ne produit aucune ligne', () => {
 
 // ── Le comptage qui décide s'il faut poser la question ─────────────────────
 
+// Les mois sur lesquels porte la question : ceux que l'enregistrement de cette fiche va inscrire, et qui sont échus.
+const demandes = (loc, allLoyers = []) => { const l = { id: 'l1', statut: 'Actif', ...loc }; injecter(app, { allBiens: [{ id: 'b1', statut: 'Acheté' }], allLocataires: [l], allLoyers, allLoyersEcartes: [] });
+  return Array.from(app.sfLoyersAccorder('b1', { loc: l }).demander, r => `${r.mois}/${r.annee}`); };
+
 test('un bail ancien a huit mois échus au 5 septembre', () => {
-  assert.equal(app.sfLoyersEchus(BAIL_ANCIEN, 2026, 1).length, 8);
+  assert.equal(demandes(BAIL_ANCIEN).length, 8);
 });
 
 test('un bail entré ce mois-ci n’a rien d’échu — donc aucune question', () => {
   const loc = { ...BAIL_ANCIEN, date_entree: '2026-09-01' };
-  assert.equal(app.sfLoyersEchus(loc, 2026, 9).length, 0);
+  assert.deepEqual(demandes(loc), []);
 });
 
 // ── Ce que la réponse produit ──────────────────────────────────────────────
@@ -119,18 +123,18 @@ test('RÉGRESSION — seule la fiche locataire pose la question', () => {
 // ── Ce que la revue a rattrapé ─────────────────────────────────────────────
 
 test('RÉGRESSION — aucune question si les lignes existent déjà', () => {
-  /* ⚠️ `autoGenerateLoyers` pose `ignoreDuplicates: true` : une ligne déjà en
+  /* ⚠️ `sfEcrireLoyers` pose `ignoreDuplicates: true` : une ligne déjà en
      base n'est jamais réécrite. Sans ce filtre, corriger un numéro de téléphone
      sur un locataire en place rouvrait la question — et répondre « oui, déjà
      encaissés » n'aurait RIEN changé, les lignes restant « En attente ».
      L'écran aurait promis l'inverse de ce qui se passe. */
   const existantes = [];
-  for (let m = 1; m <= 8; m++) existantes.push({ bien_id: 'b1', mois: m, annee: 2026 });
-  assert.equal(app.sfLoyersEchus(BAIL_ANCIEN, 2026, 1, existantes).length, 0);
+  for (let m = 1; m <= 8; m++) existantes.push({ bien_id: 'b1', locataire_id: 'l1', mois: m, annee: 2026, statut: 'En attente' });
+  assert.deepEqual(demandes(BAIL_ANCIEN, existantes), []);
 
   // Trois mois manquants sur les huit échus : trois à créer, donc on demande.
   const partielles = existantes.filter(l => l.mois > 3);
-  assert.equal(app.sfLoyersEchus(BAIL_ANCIEN, 2026, 1, partielles).length, 3);
+  assert.deepEqual(demandes(BAIL_ANCIEN, partielles), ['1/2026', '2/2026', '3/2026']);
 });
 
 test('RÉGRESSION — le formulaire est refermé avant que la question s’ouvre', () => {

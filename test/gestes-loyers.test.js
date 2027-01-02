@@ -436,7 +436,7 @@ test('les loyers à venir suivent la fiche ; les échus pas payés posent la que
   const oui = await corriger({ loyer_bail_hc: 750 });
   assert.deepEqual([oui.questions.length, mois(oui.du, '750+150'), mois(oui.du, '700+150')], [1, '5,7,8,9,10,11,12', '1,2,3,4,6']);
   assert.match(oui.questions[0], /^Le loyer passe de 700 € à 750 €\. Depuis quand \? Un loyer échu n’est pas payé : mai 2026\./);
-  assert.deepEqual({ ...oui.r }, { n: 7, encaisses: 5, montants: true });
+  assert.deepEqual([oui.r.n, oui.r.encaisses, oui.r.montants], [7, 5, true]);
   assert.equal(oui.ecrits.length, 1, 'une seule écriture pour un même montant');
   const non = await corriger({ loyer_bail_hc: 750 }, { reponse: false });
   assert.deepEqual([mois(non.du, '750+150'), mois(non.du, '700+150')], ['7,8,9,10,11,12', '1,2,3,4,5,6'], 'à partir du prochain, ou Échap');
@@ -453,9 +453,9 @@ test('les charges suivent comme le loyer, et la question nomme ce qui change', a
 
 test('rien à demander, rien à écrire', async () => {
   assert.equal((await corriger({ telephone: '0600000000' })).r, null, 'un numéro de téléphone ne lit même pas les loyers');
-  // Un autre logement, même date d'entrée : une erreur de bien. L'encaissé reste ici, le reste s'en va (THO-200, v=147).
+  // Un autre logement, même date d'entrée : une erreur de bien. Rien ne change ici, rien ne s'efface ; l'encaissé se signale (THO-200, v=147).
   const ailleurs = await corriger({ loyer_bail_hc: 750, bien_id: 'autre' });
-  assert.deepEqual([ailleurs.questions.length, ailleurs.r.n, ailleurs.r.retires, mois(ailleurs.du, '700+150')], [0, 0, 7, '1,2,3,4,6'], 'aucun ne change de montant');
+  assert.deepEqual([ailleurs.questions.length, ailleurs.r.n, ailleurs.r.gardes.length, mois(ailleurs.du, '700+150')], [0, 0, 5, '1,2,3,4,5,6,7,8,9,10,11,12'], 'aucun ne change de montant');
   assert.equal((await corriger({ loyer_bail_hc: 750, statut: 'Candidat' })).r, null);
   const sansEchu = await corriger({ loyer_bail_hc: 750 }, { lignes: JUIN().filter(l => l.mois !== 5) });
   assert.deepEqual([sansEchu.questions.length, sansEchu.r.n], [0, 6], 'aucun échu à payer : aucune question');
@@ -468,7 +468,7 @@ test('une date corrigée refait le prorata de son mois, sans question, et ne cr�
   const plein = await corriger({ date_entree: '2026-05-01' }, { lignes, avant });
   assert.deepEqual([plein.du[5], plein.t[0].notes], ['700+150', null], 'un mois entier n’a plus de note');
   const main = await corriger({ date_entree: '2026-05-10' }, { lignes: [{ ...lignes[0], notes: 'Arrangement avec Camille' }], avant });
-  assert.equal(main.t[0].notes, 'Arrangement avec Camille', 'écrite à la main : elle reste');
+  assert.equal(main.t[0].notes, 'Arrangement avec Camille · Prorata loi 1989 : 22/31 jours', 'écrite à la main : elle reste, et la part se note après elle');
   assert.deepEqual([tot.du[5], tot.questions.length], [`${Math.round(700 * 22 / 31)}+${Math.round(150 * 22 / 31)}`, 0]);
   const tard = await corriger({ date_entree: '2026-06-01' }, { lignes, avant });
   assert.equal(tard.du[5], `${Math.round(700 * 17 / 31)}+${Math.round(150 * 17 / 31)}`, 'mai n’est plus dans le bail : la ligne ne change pas, et n’est plus réclamée');

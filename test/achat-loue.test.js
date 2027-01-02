@@ -31,6 +31,8 @@ function app({ bien = {}, loc = {}, loyers = [], achat = {}, jour = [2026, 11, 2
   const b = () => lire(ctx, 'allBiens')[0], acq = () => lire(ctx, 'bdAcq');
   return { ctx, ecrits, notifs, questions, b, acq, vue: () => ctx.bdAcqVueGestion(b()).corps, crees: () => ecrits.filter(e => e[0] === 'upsert').flatMap(e => e[2]) };
 }
+// Les loyers échus que la fiche de ce locataire va inscrire : ceux sur lesquels porte la question.
+const passes = (a, loc) => { injecter(a.ctx, { allLocataires: [loc] }); return a.ctx.sfLoyersAccorder('b', { loc, statutPasses: 'Payé' }).demander; };
 const court = l => [l.mois, l.statut, l.loyer_du, l.charges_dues, l.montant_encaisse ?? null, l.charges_encaissees ?? null];
 
 test('la fenêtre pose la question, dit le mois partagé et sa source, et attend la réponse', async () => {
@@ -86,11 +88,11 @@ test('le mois de l’achat, partout le même montant : dû avant, votre part ; d
 
 test('la fiche d’un locataire pose la même question, avec la même part', async () => {
   const a = app({ bien: { statut: 'Acheté', date_achat: '2026-10-12' } }), loc = { ...LOC, bien_id: 'b' };
-  assert.equal(await a.ctx.sfDemanderLoyersPasses(loc, 2026, a.ctx.sfMoisDebutGeneration(loc)), 'Payé');
+  assert.equal(await a.ctx.sfDemanderLoyersPasses(loc, passes(a, loc)), 'Payé');
   assert.match(plat(a.questions[0].question), /^Votre achat date du 12\/10\/2026 : 2 loyers/);
   assert.match(plat(a.questions[0].detail), /Votre part, à partir du 12, est de 555 €.*Les avez-vous encaissés.*Le mois en cours reste à encaisser/);
   const d = app({ bien: { statut: 'Acheté', date_achat: '2026-12-12' } });
-  await d.ctx.sfDemanderLoyersPasses(loc, 2026, 12);
+  await d.ctx.sfDemanderLoyersPasses(loc, passes(d, loc));
   assert.doesNotMatch(d.questions[0].detail, /Le mois en cours reste/, 'ce mois-ci est celui dont on parle');
   // Un seul loyer se dit au singulier jusqu'au bout, bouton compris ; plusieurs, au pluriel (v=140).
   assert.match(plat(d.questions[0].detail), /L’avez-vous encaissé&nbsp;\? Oui — il est enregistré comme payé.*Pas encore — il reste à encaisser, et l’accueil vous le signalera\./);
@@ -101,7 +103,7 @@ test('la fiche d’un locataire pose la même question, avec la même part', asy
   // Acheté une année d'avant, sans date, ou entré après l'achat : la question d'origine, sans vendeur.
   for (const [date_achat, date_entree, attendu] of [['2024-05-02', '2023-03-15', /^Ce bail court depuis le 15\/03\/2023 : 11 loyers de 2026/], [null, '2023-03-15', /^Ce bail court depuis le 15\/03\/2023 : 11/], ['2026-02-10', '2026-04-01', /^Ce bail court depuis le 01\/04\/2026 : 8/]]) {
     const x = app({ bien: { statut: 'Acheté', date_achat } }), l = { ...loc, date_entree };
-    await x.ctx.sfDemanderLoyersPasses(l, 2026, x.ctx.sfMoisDebutGeneration(l));
+    await x.ctx.sfDemanderLoyersPasses(l, passes(x, l));
     assert.match(plat(x.questions[0].question), attendu);
     assert.doesNotMatch(x.questions[0].detail, /vendeur/);
   }
@@ -168,7 +170,7 @@ test('le congé donné le mois de l’achat garde votre part', () => {
   const r = ctx.sfCongeReprise([{ id: 'x', bien_id: 'b', mois: 10, annee: 2026, loyer_du: 516, charges_dues: 39, statut: 'En attente' }], '2026-10-21', 800, '2023-03-15', 60, 5);
   assert.deepEqual([r.prorata.nouveau, r.prorata.jours], [258, 10]);
   injecter(ctx, { allBiens: [{ ...BIEN, date_achat: '2026-10-04' }] });
-  const t = jour => ctx.sfCongeReprise([{ id: 'x', bien_id: 'b', mois: 10, annee: 2026, loyer_du: 1, charges_dues: 1, statut: 'En attente' }], '2026-10-21', 800, '2023-03-15', 60, jour).prorata.jours;
+  const t = jour => ctx.sfCongeReprise([{ id: 'x', bien_id: 'b', mois: 10, annee: 2026, loyer_du: 800, charges_dues: 60, statut: 'En attente' }], '2026-10-21', 800, '2023-03-15', 60, jour).prorata.jours;
   assert.deepEqual([t(3), t(5)], [18, 21], 'c’est le jour de paiement du bail qui décide');
 });
 

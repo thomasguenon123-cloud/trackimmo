@@ -52,9 +52,10 @@ que les erreurs trouvées par le crible ne se refassent pas. Chaque règle vient
   Depuis la v=132 le statut suit la saisie (bien et date d'entrée : « Actif »), l'écran le dit, et un statut CHOISI ne bouge plus.
 - **Une donnée se saisit partout dans la même unité.** Trouvé : la copropriété par an dans le formulaire, par mois sur la fiche.
   Depuis la v=137, l'année se touche et se lit partout ; la fiche montre à côté la part du mois, qui, elle, ne se touche pas.
-- **Une donnée qui finit emporte ce qu'elle avait fait naître** (v=147). Trouvé : un bail se terminait, ses loyers à venir restaient, et
-  barraient la route à ceux du suivant. Pour chaque geste qui ferme ou déplace, suivre ce qui a été créé d'avance ; ce qui est déjà
-  arrivé (un loyer encaissé) reste, et se signale.
+- **Une donnée qui finit met de côté ce qu'elle avait fait naître, elle ne l'efface pas** (v=147). Trouvé : un bail se terminait, ses
+  loyers à venir restaient, et barraient la route à ceux du suivant. Effacés, une date corrigée ne les rendait plus. Pour chaque geste
+  qui ferme ou déplace, suivre ce qui a été créé d'avance : il s'écarte, et revient si l'on se ravise.
+- **Un état se déduit des données, jamais de l'ordre des gestes** (v=147). Le même résultat par un autre chemin doit donner la même base.
 - **Une valeur qui manque n'est pas zéro** (v=147). Trouvé : un loyer oublié donnait onze mois « payés » à 0 €. On n'écrit rien tant qu'on
   ne sait pas, et l'écran demande ce qui manque.
 - **Une date technique n'est pas un fait.** `created_at` dit quand une ligne est née dans Stonefolio, rien d'autre. Trouvé : le

@@ -189,7 +189,7 @@ test('un bail qui commence l’an prochain dit quand ses loyers commencent (THO-
   const dit = async entree => {
     const { ctx, notifs } = app({ champs: { ...FENETRE, 'loc-nom': 'Essai', 'loc-date-entree': entree, 'loc-loyer': '750' } });
     ctx.document.querySelector = () => ({ value: 'Actif' }); ctx.loadLocataires = async () => {};
-    ctx.autoGenerateLoyers = async () => 0;
+    ctx.sfAccorderLoyers = async () => ({ nb: 0, ajoutes: [] });
     await ctx.saveLocataire();
     return notifs.map(n => n[0]).join(' | ');
   };
@@ -202,7 +202,7 @@ test('le nouveau montant se dit, même quand aucun loyer inscrit ne change (THO-
   const dit = async (suivis, statut = 'Actif') => {
     const { ctx, notifs } = app({ champs: { ...FENETRE, 'loc-nom': 'Essai', 'loc-date-entree': '2026-01-01', 'loc-loyer': '760', 'loc-date-sortie': statut === 'Sorti' ? '2026-06-30' : '' }, locataires: [{ ...BAIL }] });
     ctx.document.querySelector = () => ({ value: statut });
-    Object.assign(ctx, { loadLocataires: async () => {}, loadMfFinancialData: async () => {}, autoGenerateLoyers: async () => 0, sfFicheSuivre: async () => suivis });
+    Object.assign(ctx, { loadLocataires: async () => {}, loadMfFinancialData: async () => {}, sfAccorderLoyers: async () => ({ nb: 0, ajoutes: [] }), sfFicheSuivre: async () => suivis });
     injecter(ctx, { editingLocataireId: BAIL.id });
     await ctx.saveLocataire();
     return notifs.map(n => n[0]).join(' | ');

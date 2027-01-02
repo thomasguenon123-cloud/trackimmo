@@ -28,7 +28,12 @@
   function ecrireVivante(e) {
     const t = B.tables[e.table] = B.tables[e.table] || [], doc = e.table === 'documents_bail', rendu = l => ({ data: e.maybe || e.single ? copie(l[0] || null) : copie(l), error: null });
     const vises = t.filter(r => e.filtres.every(f => egal(r, f)));
-    if (e.op === 'delete') { B.tables[e.table] = t.filter(r => !vises.includes(r)); return rendu(vises); }
+    if (e.op === 'delete') {
+      B.tables[e.table] = t.filter(r => !vises.includes(r));
+      // Comme la vraie base (ON DELETE SET NULL) : les loyers d'un locataire supprimé restent, sans son nom.
+      if (e.table === 'locataires') (B.tables.loyers_mensuels || []).forEach(l => { if (vises.some(v => v.id === l.locataire_id)) l.locataire_id = null; });
+      return rendu(vises);
+    }
     if (e.op === 'update') {
       for (const r of vises) { const n = { ...r, ...copie(e.valeur) }, non = doc && regleDocument(n, r); if (non) return { data: null, error: { code: '23514', message: non } }; }
       vises.forEach(r => Object.assign(r, copie(e.valeur)));
@@ -62,7 +67,8 @@
     if (e.range) rows = rows.slice(e.range[0], e.range[1] + 1);
     rows = copie(rows);
     if (e.single) return rows[0] ? { data: rows[0], error: null } : { data: null, error: { message: 'aucune ligne' } };
-    if (e.maybe) return { data: rows[0] || null, error: null };
+    // Deux lignes pour une lecture unique : la vraie base rend une erreur, et aucune donnée.
+    if (e.maybe) return rows.length > 1 ? { data: null, error: { code: 'PGRST116', message: 'plusieurs lignes' } } : { data: rows[0] || null, error: null };
     return { data: rows, error: null, count: rows.length };
   }
   function requete(table) {

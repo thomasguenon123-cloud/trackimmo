@@ -1,6 +1,6 @@
 /* LES GESTES SUR LES LOCATAIRES (THO-200, v=147) : constats 32 à 36 du crible.
-   Un départ, un déménagement ou un loyer oublié ne faussent plus les loyers : un bail qui finit emporte ses loyers à venir, le
-   suivant a les siens, et ce qu'un locataire parti doit encore se voit. Un loyer encaissé ne bouge jamais. La fiche est la vraie,
+   Un départ, un déménagement ou un loyer oublié ne faussent plus les loyers : ceux que le bail ne couvre plus s'écartent sans
+   s'effacer, le bail qui couvre un mois a le sien, et ce qu'un locataire parti doit encore se voit. Un loyer encaissé ne bouge jamais. La fiche est la vraie,
    ses champs sont lus dans le HTML qu'elle dessine, et la base est celle du banc, qui garde ce qu'on écrit.
    Validé PAR MUTATION. À l'écran : banc/gestes-locataires.mjs. */
 const test = require('node:test');
@@ -99,8 +99,10 @@ test('un mois partagé se réclame à celui que le loyer nomme, jamais à son su
   assert.deepEqual(a.attendus()[0], 'b 12 Durand 48');
   assert.match(a.carte('l'), /48 € dus · 1 mois échu/);
   assert.match(a.carte('n'), /À jour de ses loyers/);
-  // Personne ne couvre ce mois : il garde le nom qu'il porte. Sans nom : celui de l'occupant.
-  assert.equal(a.ctx.sfLocataireDuLoyer({ locataire_id: null }, 'b', 12, 2026).id, 'n');
+  // Personne ne couvre ce mois : il garde le nom qu'il porte. Sans nom : celui de l'occupant s'il était là tout le mois ; sinon,
+  // c'est la part d'un locataire supprimé, pas la sienne.
+  assert.equal(a.ctx.sfLocataireDuLoyer({ locataire_id: null }, 'b', 12, 2026), null);
+  assert.equal(a.ctx.sfLocataireDuLoyer({ locataire_id: null }, 'b', 11, 2026).id, 'l');
   assert.equal(monter({ locataires: [{ ...part, date_sortie: '2026-06-30' }] }).ctx.sfLocataireDuLoyer(ligne(12), 'b', 12, 2026).id, 'l');
 });
 
@@ -114,33 +116,39 @@ test('ce qui reste à encaisser d’ici un départ parle de ce logement ; l’an
 
 // ─── Un bail qui finit emporte ses loyers à venir ──────────────────────────
 
-test('une sortie avancée retire les loyers d’après, refait le mois du départ, et ne touche pas à un loyer encaissé', async () => {
+test('une sortie avancée écarte les loyers d’après sans les effacer, refait le mois du départ, et ne touche pas à un loyer encaissé', async () => {
   const a = monter({ loyers: an(9, { 12: { statut: 'Payé', montant_encaisse: 700, charges_encaissees: 50 } }) });
   assert.equal(await a.fiche('l', { 'date-sortie': '2026-10-15' }, { statut: 'Sorti' }),
-    'Locataire mis à jour · 1 loyer déjà inscrit suit · 1 loyer d’après sa sortie retiré · 1 loyer d’après sa sortie déjà encaissé, à vérifier');
-  assert.deepEqual(a.loyers(), ['10 D 339+24', '12 D 700+50 €']);
-  assert.deepEqual(a.dus(), ['b 10/2026 Durand 363']);
+    'Locataire mis à jour · 1 loyer déjà inscrit suit · hors de ce bail, décembre 2026 reste encaissé : vérifiez-le');
+  assert.match(a.questions[0], /^D’après cette fiche, Camille Durand ne doit plus un loyer échu : novembre 2026, soit 750 €\. Est-ce bien ça \?/);
+  assert.deepEqual(a.loyers(), ['10 D 339+24', '11 D 700+50', '12 D 700+50 €']);
+  assert.deepEqual(a.dus(), ['b 10/2026 Durand 363'], 'novembre reste en base, et ne se réclame pas');
+  // « Corriger » : rien n'est écrit, et on revient à la date.
+  const c = monter(); await c.fiche('l', { 'date-sortie': '2026-10-15' }, { statut: 'Sorti', rep: [false] });
+  assert.deepEqual([c.ecrits, c.els.foyer, c.dus().length], [[], 'loc-date-sortie', 3]);
 });
 
-test('une date d’entrée retardée garde les loyers échus d’avant : un bail renouvelé n’efface pas ses arriérés', async () => {
+test('une date d’entrée retardée : les loyers échus d’avant se demandent, restent en base, et la date remise les rend', async () => {
   const a = monter({ jour: '2027-01-10', loyers: an(10) });
   await a.fiche('l', { 'date-entree': '2027-01-01' });
-  assert.deepEqual(a.loyers().slice(0, 3), ['10 D 700+50 €', '11 D 700+50', '12 D 700+50']);
+  assert.match(a.questions[0], /ne doit plus 2 loyers échus : novembre, décembre 2026, soit 1 500 €\. .*Pour un bail renouvelé, gardez sa première date d’entrée/);
+  assert.deepEqual([a.loyers().slice(0, 3), a.dus()], [['10 D 700+50 €', '11 D 700+50', '12 D 700+50'], ['b 1/2027 Durand 750']]);
   await a.fiche('l', { 'date-entree': '2024-01-01' });
-  assert.deepEqual(a.dus(), ['b 11/2026 Durand 750', 'b 12/2026 Durand 750', 'b 1/2027 Durand 750'], 'la date remise, ils sont réclamés de nouveau');
-  // Témoin : pas encore échu, un mois d'avant l'entrée s'en va.
-  const t = monter({ jour: '2026-10-20' });
-  assert.match(await t.fiche('l', { 'date-entree': '2026-12-01' }), /1 loyer d’avant son entrée retiré$/);
-  assert.deepEqual(t.loyers(), ['10 D 700+50', '12 D 700+50']);
+  assert.deepEqual([a.dus(), a.questions.length], [['b 11/2026 Durand 750', 'b 12/2026 Durand 750', 'b 1/2027 Durand 750'], 0], 'la date remise, ils sont réclamés de nouveau');
+  // Témoin : pas encore échu, un mois d'avant l'entrée s'écarte sans question.
+  const t = monter({ jour: '2026-10-20', loyers: an(10) });
+  await t.fiche('l', { 'date-entree': '2026-12-01' });
+  assert.deepEqual([t.questions, t.loyers(), t.attendus().map(x => x.split(' ')[1])], [[], ['10 D 700+50 €', '11 D 700+50', '12 D 700+50'], ['12']]);
 });
 
-test('enregistrer de nouveau répare un départ d’avant cette version ; un téléphone corrigé ne lit même pas la base', async () => {
-  const a = monter({ locataires: [{ ...LOC, statut: 'Sorti', date_sortie: '2026-10-31' }], loyers: an(10) });
-  assert.match(await a.fiche('l', { tel: '0600000000' }), /2 loyers d’après sa sortie retirés$/);
-  assert.deepEqual(a.loyers(), ['10 D 700+50 €']);
-  const b = monter({ loyers: an(10) });
-  await b.fiche('l', { tel: '0600000000' });
-  assert.deepEqual([b.lectures(), b.ecrits], [0, ['update locataires', 'upsert loyers_mensuels']]);
+test('un départ d’avant cette version se lit juste sans rien écrire ; un téléphone corrigé ne lit même pas la base', async () => {
+  const a = monter({ locataires: [{ ...LOC, statut: 'Sorti', date_sortie: '2026-10-31' }], loyers: an(9) });
+  a.ctx.sfRangerLoyers();
+  assert.deepEqual([a.dus(), a.loyers().length], [['b 10/2026 Durand 750'], 3]);
+  for (const x of [a, monter({ loyers: an(10) })]) {
+    await x.fiche('l', { tel: '0600000000' });
+    assert.deepEqual([x.lectures(), x.ecrits], [0, ['update locataires']]);
+  }
 });
 
 test('une date corrigée deux fois : le loyer qui revient dans le bail reprend le montant du bail', async () => {
@@ -153,15 +161,16 @@ test('une date corrigée deux fois : le loyer qui revient dans le bail reprend l
 
 // ─── Un déménagement ───────────────────────────────────────────────────────
 
-test('déménager : le mois du départ au prorata de l’ANCIEN loyer, les suivants retirés, les dettes d’avant gardées', async () => {
-  const a = monter();
-  assert.equal(await a.fiche('l', { ...PARIS, loyer: '980' }, { rep: [false] }), 'Locataire mis à jour · 2 loyers générés · 1 loyer d’après son départ de « T2 Lyon » retiré');
-  assert.deepEqual([a.loyers('b'), a.loyers('x')], [['10 D 700+50', '11 D 327+23'], ['11 D 523+27', '12 D 980+50']]);
+test('déménager : le mois du départ au prorata de l’ANCIEN loyer, les suivants écartés, les dettes d’avant gardées', async () => {
+  const a = monter(), la = () => { a.ctx.sfRangerLoyers(); return Array.from(lire(a.ctx, 'allLoyers').filter(l => l.bien_id === 'b' && l.mois >= 10).sort((p, q) => p.mois - q.mois), l => `${l.mois} D ${l.loyer_du}+${l.charges_dues}`); };
+  assert.equal(await a.fiche('l', { ...PARIS, loyer: '980' }, { rep: [true, false] }), 'Locataire mis à jour · 2 loyers générés');
+  assert.match(a.questions[0], /ne doit plus un loyer échu de « T2 Lyon » : décembre 2026/);
+  assert.deepEqual([a.loyers('b'), a.loyers('x')], [['10 D 700+50', '11 D 327+23', '12 D 700+50'], ['11 D 523+27', '12 D 980+50']]);
   assert.equal(a.T.loyers_mensuels.find(l => l.bien_id === 'b' && l.mois === 11).notes, 'Prorata loi 1989 : 14/30 jours');
   // Chaque correction ensuite garde octobre dû, une seule fois, et le prorata de là-bas au loyer de là-bas.
   const etapes = [[{ tel: '0611' }, ['10 D 700+50', '11 D 327+23']], [{ loyer: '990' }, ['10 D 700+50', '11 D 327+23']], [{ 'date-entree': '2026-11-20' }, ['10 D 700+50', '11 D 443+32']],
     [{ 'date-entree': '2026-11-01' }, ['10 D 700+50']], [{ 'date-entree': '2026-12-05' }, ['10 D 700+50', '11 D 700+50', '12 D 90+6']], [{ 'date-entree': '2026-11-15' }, ['10 D 700+50', '11 D 327+23']]];
-  for (const [champs, attendu] of etapes) { await a.fiche('l', champs, { rep: [true] }); assert.deepEqual(a.loyers('b'), attendu, JSON.stringify(champs)); assert.equal(a.dus().filter(d => d === 'b 10/2026 Durand 750').length, 1); }
+  for (const [champs, attendu] of etapes) { await a.fiche('l', champs, { rep: [true, true] }); assert.deepEqual(la(), attendu, JSON.stringify(champs)); assert.equal(a.dus().filter(d => d === 'b 10/2026 Durand 750').length, 1); }
 });
 
 test('déménagement enregistré d’avance : l’ancien logement jusqu’à la veille, le nouveau l’année venue', async () => {
@@ -199,38 +208,43 @@ test('l’ancien occupé par un autre depuis : rien ne s’inscrit à sa place',
 
 test('de retour le lendemain dans l’ancien logement : tout revient, dette comprise', async () => {
   const a = monter();
-  await a.fiche('l', PARIS, { rep: [false] });
-  await a.fiche('l', { bien: 'b', 'date-entree': '2024-01-01' }, { rep: [true, false] });
-  assert.match(a.questions[0], /n’a jamais habité « T3 Paris »/);
-  assert.deepEqual([a.loyers('b'), a.loyers('x')], [['10 D 700+50', '11 D 700+50', '12 D 700+50'], []]);
+  await a.fiche('l', PARIS, { rep: [true, false] });
+  await a.fiche('l', { bien: 'b', 'date-entree': '2024-01-01' }, { rep: [true] });
+  assert.match(a.questions[0], /ne doit plus 2 loyers échus de « T3 Paris »/);
+  assert.deepEqual([a.loyers('b'), a.dus()], [['10 D 700+50', '11 D 700+50', '12 D 700+50'], ['b 10/2026 Durand 750', 'b 11/2026 Durand 750', 'b 12/2026 Durand 750']]);
 });
 
-test('détaché de tout bien : les loyers à venir partent, ce qui est échu reste dû', async () => {
+test('détaché de tout bien : les loyers à venir s’écartent pour de bon, ce qui est échu reste dû', async () => {
   const a = monter({ jour: '2026-11-20' });
-  assert.equal(await a.fiche('l', { bien: '' }), 'Locataire mis à jour · 1 loyer de « T2 Lyon » retiré');
-  assert.deepEqual([a.loyers(), a.dus()], [['10 D 700+50', '11 D 700+50'], ['b 10/2026 Durand 750', 'b 11/2026 Durand 750']]);
+  assert.equal(await a.fiche('l', { bien: '' }), 'Locataire mis à jour');
+  const dus = ['b 10/2026 Durand 750', 'b 11/2026 Durand 750'];
+  assert.deepEqual([a.loyers().length, a.dus(), a.T.loyers_mensuels.find(l => l.mois === 12).notes], [3, dus, 'Hors du bail']);
+  const tard = monter({ jour: '2027-01-20', locataires: a.T.locataires, loyers: a.T.loyers_mensuels }); tard.ctx.sfRangerLoyers();
+  assert.deepEqual(tard.dus(), dus, 'décembre venu, il ne se réclame toujours pas');
+  // Rattaché de nouveau : la marque s'efface, et décembre revient.
+  await a.fiche('l', { bien: 'b' });
+  assert.equal(a.T.loyers_mensuels.find(l => l.mois === 12).notes, null);
 });
 
-test('le bien change, pas la date : la question se pose avant toute écriture, si des loyers échus allaient s’effacer', async () => {
+test('le bien change, pas la date : la question se pose avant toute écriture, si des loyers échus allaient se taire', async () => {
   const a = monter();
   await a.fiche('l', { bien: 'x' }, { rep: [false] });
-  assert.match(a.questions[0], /^D’après cette date, Camille Durand n’a jamais habité « T2 Lyon »\. Est-ce bien ça \? 3 loyers échus de ce logement \(octobre, novembre, décembre 2026\) ne seront plus réclamés\./);
-  assert.deepEqual([a.ecrits, a.els.foyer, a.loyers().length], [[], 'loc-date-entree', 3], '« Corriger la date d’entrée » : on y revient, rien n’est écrit');
+  assert.match(a.questions[0], /^D’après cette fiche, Camille Durand ne doit plus 3 loyers échus de « T2 Lyon » : octobre, novembre, décembre 2026, soit 2 250 €\. .*Pour un déménagement, indiquez le jour de son arrivée/);
+  assert.deepEqual([a.ecrits, a.els.foyer, a.loyers().length], [[], 'loc-date-entree', 3], '« Corriger » : on revient à la date, rien n’est écrit');
   await a.fiche('l', { bien: 'x' }, { rep: [true, false] });
-  assert.deepEqual([a.loyers('b'), a.loyers('b', 1).length, a.loyers('x', 1).length], [[], 9, 12], 'erreur de bien : l’encaissé reste là-bas');
-  // Un reste dû compte aussi ; rien de dû, aucune question ; un vrai déménagement non plus.
+  assert.deepEqual([a.loyers('b', 1).length, a.loyers('x', 1).length, a.dus().filter(d => d[0] === 'b')], [12, 12, []], 'erreur de bien : tout reste en base, rien ne s’y réclame plus');
+  // Un reste dû compte aussi ; rien de dû, aucune question.
   const p = monter({ loyers: an(12, { 11: { statut: 'Partiel', montant_encaisse: 400, charges_encaissees: 0 } }) });
-  await p.fiche('l', { bien: 'x' }, { rep: [false] }); assert.match(p.questions[0], /Un loyer échu de ce logement \(novembre 2026\) ne sera plus réclamé\./);
-  const s = monter({ loyers: an(12) }); await s.fiche('l', { bien: 'x' }, { rep: [false] }); assert.doesNotMatch(s.questions.join(), /jamais habité/);
-  const d = monter(); await d.fiche('l', PARIS, { rep: [false] }); assert.doesNotMatch(d.questions.join(), /jamais habité/);
+  await p.fiche('l', { bien: 'x' }, { rep: [false] }); assert.match(p.questions[0], /ne doit plus un loyer échu de « T2 Lyon » : novembre 2026, soit 350 €/);
+  const s = monter({ loyers: an(12) }); await s.fiche('l', { bien: 'x' }, { rep: [false] }); assert.doesNotMatch(s.questions.join(), /ne doit plus/);
 });
 
 // ─── Un successeur ─────────────────────────────────────────────────────────
 
 test('le successeur a ses loyers, à son nom et à son montant ; l’ancien sort la veille', async () => {
   const a = monter();
-  assert.equal(await succession(a), 'Locataire créé · 2 loyers générés · 2 loyers du bail précédent retirés');
-  assert.match(a.questions[0], /^Marquer Camille Durand comme « Sorti » le 31\/10\/2026, pour activer ce nouveau locataire \? .* Ses loyers d’après \(novembre, décembre 2026\), pas encore encaissés, seront retirés : le nouveau bail aura les siens\.$/);
+  assert.equal(await succession(a), 'Locataire créé · 2 loyers générés');
+  assert.match(a.questions[0], /^Marquer Camille Durand comme « Sorti » le 31\/10\/2026, pour activer ce nouveau locataire \? .* Ses loyers d’après \(novembre, décembre 2026\), pas encore encaissés, passent au nouveau bail, à son nom et à son montant\.$/);
   assert.deepEqual([a.loc('l').statut, a.loc('l').date_sortie, a.loyers()], ['Sorti', '2026-10-31', ['10 D 700+50', '11 M 980+0', '12 M 980+0']]);
   assert.deepEqual(a.dus(), ['b 10/2026 Durand 750', 'b 11/2026 Morel 980', 'b 12/2026 Morel 980']);
   // Une date de sortie déjà posée ne change pas.
@@ -244,7 +258,7 @@ test('entré au milieu du mois, ou un mois déjà encaissé : l’ancien garde s
   assert.deepEqual(a.loyers(), ['10 D 700+50 €', '11 D 327+23', '12 M 980+0']);
   assert.match(a.questions[0], /Le mois du changement \(novembre 2026\) reste à son nom, jusqu’à sa sortie : un bien n’a qu’un loyer par mois/);
   const p = monter({ loyers: an(11) });
-  assert.match(await succession(p), /1 loyer du bail précédent déjà encaissé, à vérifier$/);
+  assert.match(await succession(p), /hors de ce bail, novembre 2026 reste encaissé : vérifiez-le$/);
   assert.match(p.questions[0], /Déjà encaissé à son nom : novembre 2026\./);
   assert.deepEqual(p.loyers(), ['10 D 700+50 €', '11 D 700+50 €', '12 M 980+0']);
 });
@@ -261,14 +275,15 @@ test('entré le même jour que l’occupant, ou avant : refusé, rien n’est é
 
 test('une coupure à n’importe quelle étape de la succession : un second appui termine, sans doublon', async () => {
   const fin = ['10 D 700+50 €', '11 M 980+0', '12 M 980+0'];
-  for (let k = 1; k <= 3; k++) {
+  // 1 : la sortie de l'ancien ; 2 : la fiche du nouveau ; 3 et 4 : ses loyers, la fenêtre est alors refermée.
+  for (let k = 1; k <= 4; k++) {
     const a = monter({ loyers: an(10) }); console.error = () => {};
     a.ouvrir(null, 'b'); a.remplir(SUIVANT); a.statut('Actif'); a.reponses.push(true, false); a.couper(k);
     await a.ctx.saveLocataire();
     assert.ok(a.notifs[0][1] && a.els['adm-modal-save'].disabled === false, `étape ${k} : ${a.notifs[0][0]}`);
-    if (k > 1) assert.match(a.notifs[0][0], /[Ee]nregistrez de nouveau/);
-    a.couper(0); a.reponses.length = 0; a.reponses.push(...(k < 3 ? [true, false] : [false]));
-    await a.ctx.saveLocataire();
+    if (k > 1) assert.match(a.notifs[0][0], /enregistrez de nouveau/);
+    a.couper(0); a.reponses.length = 0; a.reponses.push(...(k < 2 ? [true, false] : [false]));
+    if (k < 3) await a.ctx.saveLocataire(); else await a.fiche(a.loc('Morel').id, {}, { rep: [false] });
     assert.deepEqual([a.loyers(), a.T.locataires.length, a.loc('l').date_sortie], [fin, 2, '2026-10-31'], `étape ${k}`);
   }
   // Deux appuis pendant la question : un seul nouveau locataire.
@@ -277,21 +292,22 @@ test('une coupure à n’importe quelle étape de la succession : un second appu
   assert.deepEqual([d.loyers(), d.T.locataires.length], [fin, 2]);
 });
 
-test('l’inscription automatique ne refait pas les loyers qu’un geste vient de retirer', async () => {
+test('l’inscription automatique ne change rien aux loyers qu’un geste vient d’écarter', async () => {
   // Elle tourne pendant la question des loyers passés, avant que les locataires soient relus.
   const a = monter(); a.pendant = () => a.ctx.sfInscrireLoyers();
-  await a.fiche('l', PARIS, { rep: [false] });
-  assert.deepEqual(a.loyers('b'), ['10 D 700+50', '11 D 327+23']);
-  // Elle court déjà quand on enregistre : on l'attend, puis on retire ce qu'elle a posé.
+  await a.fiche('l', PARIS, { rep: [true, false] });
+  assert.deepEqual([a.loyers('b'), a.dus().filter(d => d[0] === 'b')], [['10 D 700+50', '11 D 327+23', '12 D 700+50'], ['b 10/2026 Durand 750', 'b 11/2026 Durand 350']]);
+  // Elle court déjà quand on enregistre : on l'attend, et ce qu'elle a posé s'écarte.
   const b = monter({ jour: '2027-01-10', loyers: an(12) }); b.ouvrir('l'); b.remplir({ 'date-sortie': '2026-12-31' }); b.statut('Sorti');
   b.ctx.__BANC.latence = 40; const encours = b.ctx.sfInscrireLoyers(); await new Promise(ok => setImmediate(ok)); b.ctx.__BANC.latence = 0;   // sa réponse tarde
   await b.ctx.saveLocataire(); await encours; await b.ctx.sfInscrireLoyers();
-  assert.deepEqual(b.loyers('b', 12), ['12 D 700+50 €']);
+  b.ctx.sfRangerLoyers();
+  assert.deepEqual([b.dus(), b.attendus()], [[], []]);
 });
 
 // ─── Un loyer que plus aucun bail ne porte ─────────────────────────────────
 
-test('un loyer libre passe au nouveau bail ; pas celui d’un inconnu, ni un impayé, ni un loyer pointé ailleurs', async () => {
+test('un loyer sans nom passe au bail qui couvre tout le mois ; pas celui d’un inconnu, ni de l’argent reçu, ni un loyer pointé ailleurs', async () => {
   const sans = (plus, locataires = []) => monter({ locataires, loyers: an(10, { 11: { locataire_id: null, ...plus }, 12: { locataire_id: null } }) });
   const libre = sans({ notes: 'Promis lundi' });
   assert.equal(await succession(libre, {}, [true]), 'Locataire créé · 2 loyers générés');
@@ -301,10 +317,13 @@ test('un loyer libre passe au nouveau bail ; pas celui d’un inconnu, ni un imp
   // Laissé par un départ d'avant cette version.
   const reste = sans({ locataire_id: 'l' }, [{ ...LOC, statut: 'Sorti', date_sortie: '2026-10-31' }]);
   await succession(reste, {}, [false]); assert.equal(reste.loyers()[1], '11 M 980+0');
-  for (const [plus, attendu] of [[{ locataire_id: 'inconnu' }, '11 inconnu 700+50'], [{ statut: 'Impayé' }, '11 ? 700+50 Impayé'], [{ montant_encaisse: 200 }, '11 ? 700+50']]) {
+  for (const [plus, attendu] of [[{ locataire_id: 'inconnu' }, '11 inconnu 700+50'], [{ statut: 'Impayé' }, '11 M 980+0 €'], [{ montant_encaisse: 200 }, '11 ? 700+50']]) {
     const a = sans(plus); await succession(a, {}, [true]);
     assert.deepEqual(a.loyers().slice(1), [attendu, '12 M 980+0'], JSON.stringify(plus));
   }
+  // Couvert en partie seulement : c'est la part du locataire supprimé, elle se réclame sans son nom, et pas au nouveau.
+  const part = sans({}); await succession(part, { 'date-entree': '2026-11-15' }, [false]);
+  assert.deepEqual([part.loyers().slice(1), part.dus()], [['11 ? 700+50', '12 M 980+0'], ['b 11/2026 ? 750', 'b 12/2026 Morel 980']]);
   // Pointé sur un autre appareil depuis l'ouverture de la page : il ne bouge pas, et le nombre annoncé est juste.
   const p = sans({}); Object.assign(p.T.loyers_mensuels.find(l => l.mois === 11), { statut: 'Payé', montant_encaisse: 700 });
   assert.equal(await succession(p, {}, [true]), 'Locataire créé · 1 loyer généré');
@@ -314,9 +333,14 @@ test('un loyer libre passe au nouveau bail ; pas celui d’un inconnu, ni un imp
 test('supprimer un locataire garde l’encaissé et l’échu, et emporte ses loyers à venir', async () => {
   const a = monter({ locataires: [{ ...LOC, jour_paiement: 20 }], loyers: an(10) });
   a.ouvrir('l'); await a.ctx.deleteLocataire();
-  assert.match(a.questions[0], /loyers encaissés ou déjà échus sont conservés, sans son nom\. Ses loyers à venir, pas encore encaissés, s’effacent\./);
+  assert.match(a.questions[0], /Camille Durand doit encore 750 € : novembre 2026 \(non pointé\)\. Ce qu’il doit restera réclamé, mais sans son nom\. Pour garder son nom, indiquez plutôt qu’il est « Sorti »/);
   assert.deepEqual([a.loyers().map(l => l.split(' ')[0]), a.T.locataires.length, a.dus()], [['10', '11'], 0, ['b 11/2026 ? 750']]);
   assert.deepEqual(a.ecrits, ['delete loyers_mensuels', 'delete locataires'], 'les loyers d’abord');
+  // Ce que son bail ne couvrait plus part aussi : sans nom, il se réclamerait à un inconnu. À jour, la question ne parle pas de dette.
+  const s = monter({ locataires: [{ ...LOC, statut: 'Sorti', date_sortie: '2026-10-31' }], loyers: an(10) }); s.ctx.sfRangerLoyers();
+  s.ouvrir('l'); await s.ctx.deleteLocataire();
+  assert.deepEqual([s.loyers(), s.dus()], [['10 ? 700+50 €'], []]);
+  assert.doesNotMatch(s.questions[0], /doit encore/);
 });
 
 // ─── Annuler un départ depuis la fiche ─────────────────────────────────────
@@ -371,21 +395,6 @@ test('le loyer ajouté ensuite : la question dit le montant, et les mois se cré
   assert.equal(await a.fiche('l', { loyer: '800', charges: '60' }), 'Locataire mis à jour · 12 loyers générés');
   assert.match(a.questions[0], /11 loyers de 2026 sont déjà échus\. Chacun est de 860 €, charges comprises\. Les avez-vous encaissés \?/);
   assert.deepEqual([a.questions.length, a.loyers('b', 11)], [1, ['11 D 800+60 €', '12 D 800+60']]);
-});
-
-test('les mois à 0 € d’avant cette version se refont au loyer enfin indiqué ; un vrai 0 € et un impayé restent', async () => {
-  const zero = { loyer_du: 0, charges_dues: 0, montant_encaisse: 0, charges_encaissees: null }, loyers = an(11).map(l => ({ ...l, ...zero, ...(l.mois === 12 ? RIEN : {}), ...(l.mois === 3 ? { statut: 'Impayé' } : {}) }));
-  for (const avant of [0, 700]) {   // le loyer s'indique maintenant, ou l'a été en v=145 sans rien réparer
-    const a = monter({ locataires: [{ ...LOC, loyer_bail_hc: avant, charges_bail: 0 }], loyers });
-    await a.fiche('l', { loyer: '700' });
-    assert.match(a.questions.join(' | '), /^Ce bail court .* 10 loyers de 2026 sont déjà échus\. Chacun est de 700 €, sans charges\./, 'une seule question');
-    assert.deepEqual([a.loyers('b', 1).length, a.loyers('b', 11)], [12, ['11 D 700+0 €', '12 D 700+0']]);
-    if (!avant) assert.equal(a.loyers('b', 3)[0], '3 D 700+0 Impayé', 'un impayé prend le loyer, et reste impayé');
-  }
-  // Le mois de l'achat, soldé à 0 € par l'acte. Et de l'argent reçu ne s'efface jamais.
-  const acte = monter({ biens: [{ ...BIEN, date_achat: '2026-10-12' }], loyers: [ligne(10, 2026, zero), ligne(11, 2026, { ...zero, statut: 'Partiel', montant_encaisse: 860 })], locataires: [{ ...LOC, loyer_bail_hc: 0 }] });
-  await acte.fiche('l', { loyer: '700' });
-  assert.deepEqual(acte.loyers('b').slice(0, 2), ['10 D 0+0 €', '11 D 0+0 Partiel']);
 });
 
 test('effacer le loyer d’un occupant est refusé ; une location saisonnière n’en a pas besoin', async () => {

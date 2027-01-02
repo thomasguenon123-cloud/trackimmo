@@ -82,7 +82,7 @@ async function enregistrer(champs, { colonnes = true, avant = null } = {}) {
   injecter(ctx, { allBiens: [{ id: 'b', dpe_classe: null }], allLocataires: avant ? [avant] : [], editingLocataireId: avant?.id || null, currentUser: { id: 'u' }, locataireDocsPending: [] });
   for (const f of ['loadLocataires', 'loadMfFinancialData', 'navigate', 'closeAdmModal', 'showNotif']) ctx[f] = () => {};
   ctx.sfDemanderLoyersPasses = async () => 'En attente';
-  ctx.autoGenerateLoyers = async loc => { generes.push(loc); return 0; };
+  ctx.sfAccorderLoyers = async (biens, { loc }) => { generes.push(loc); return { nb: 0, ajoutes: [] }; };
   await ctx.saveLocataire().catch(e => { if (!envois.length) throw e; });
   return { envois: json(envois), generes: json(generes) };
 }

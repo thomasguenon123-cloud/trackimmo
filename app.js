@@ -8418,7 +8418,7 @@ function bdDefilerVersOnglets() {
 /* DEUX étapes depuis le 15/08/2026, et non plus trois. « Générer les loyers »
    était la troisième : elle demandait un clic pour un geste qui n'a jamais eu
    d'alternative — dès qu'un locataire est rattaché avec sa date d'entrée et
-   son loyer, les douze lignes du calendrier en découlent. `autoGenerateLoyers`
+   son loyer, les douze lignes du calendrier en découlent. `sfAccorderLoyers`
    les crée désormais seule, au rattachement comme à la création. Une étape de
    moins à l'écran, et une fenêtre qui tient sans défilement. */
 function bdEtapesGestion(b) {
@@ -8832,10 +8832,13 @@ const bdAcqBien = b => bdAcq.mode === 'acquisition' && bdAcq.date ? { ...b, date
 function bdAcqEchus(b) {
   const loc = bdAcqLoc();
   if(!loc?.date_entree || bdAcqDeplace(loc, b)) return [];
-  const ici = { ...loc, bien_id: b.id }, bien = bdAcqBien(b), annee = new Date().getFullYear();
-  // À l'achat, un loyer inscrit d'avance et jamais pointé se demande aussi : il date d'avant que le bien soit à vous.
-  return sfLoyersEchus(ici, annee, sfMoisDebutGeneration(ici, annee, bien),
-    bdAcq.mode === 'acquisition' ? allLoyers.filter(sfLigneEncaissee) : allLoyers, bien);
+  const ici = { ...loc, bien_id: b.id, ...(sfEstOccupant(loc) ? {} : { statut: 'Actif', date_sortie: null }) }, bien = bdAcqBien(b);
+  return sfSupposer({ locataire: ici, bien }, () => {
+    // À l'achat, un loyer inscrit d'avance et jamais pointé se demande aussi : il date d'avant que le bien soit à vous.
+    const deja = bdAcq.mode !== 'acquisition' ? [] : allLoyers.filter(l => l.bien_id === b.id && l.locataire_id === ici.id && !sfLigneEncaissee(l))
+      .map(l => sfLignesAGenerer(ici, Number(l.annee), Number(l.mois), 'Payé', bien, Number(l.mois))[0]).filter(r => r?.statut === 'Payé');
+    return [...deja, ...sfLoyersAccorder(b.id, { loc: ici, statutPasses: 'Payé' }).demander].sort((x, y) => sfRangLigne(x) - sfRangLigne(y));
+  });
 }
 function bdAcqEchusHtml(b, echus) {
   const loc = bdAcqLoc();
@@ -9039,16 +9042,19 @@ async function bdAcqConfirmer() {
       }
       const { error: eLoc } = await db.from('locataires').update(patchLoc).eq('id', loc.id);
       if(eLoc) throw eLoc;
+      // Il change de logement : ce que l'ancien bail ne couvrait pas se marque, sa fiche n'en saura plus rien (v=147).
+      if(deplace) await sfFicheSuivre({ ...loc }, { ...loc, ...patchLoc });
       Object.assign(loc, patchLoc);
+      sfRangerLoyers();
       /* Génération AUTOMATIQUE des loyers — c'était une étape à cliquer, elle
-         n'a jamais eu d'alternative. `autoGenerateLoyers` est la source unique
+         n'a jamais eu d'alternative. `sfAccorderLoyers` est la source unique
          (prorata loi 1989 compris) ; ce chemin-ci ne l'appelait pas, alors que
          `saveLocataire` le faisait déjà. Les deux s'alignent. */
       if(deplace) {
         resume.locAVoir = 'deplace';
       } else if(loc.date_entree) {
         await bdAcqReprendreLoyers(loc, echus, b);
-        resume.loyers = await autoGenerateLoyers(loc, bdAcq.passes || 'En attente');
+        resume.loyers = (await sfAccorderLoyers([b.id], { loc, statutPasses: bdAcq.passes || 'En attente' })).nb;
         if(resume.loyers > 0 && typeof loadMfFinancialData === 'function') await loadMfFinancialData();
         if(sfSansLoyer(loc)) resume.locAVoir = 'loyer';
       } else {
@@ -9072,8 +9078,8 @@ async function bdAcqConfirmer() {
 /* Les loyers échus inscrits AVANT l'achat et jamais pointés suivent la réponse, et la part du mois de l'achat.
    ⚠️ Ligne par ligne, celles qu'on connaît : `echus` écarte celles où de l'argent a été reçu. */
 async function bdAcqReprendreLoyers(loc, echus, b) {
-  const lignes = sfLignesAGenerer(loc, new Date().getFullYear(), 1, bdAcq.passes, b);
-  await sfReprendreLoyers(allLoyers.filter(x => echus.some(e => sfMemeMois(x, e))).map(l => [l, lignes.find(x => sfMemeMois(l, x))]));
+  await sfReprendreLoyers(allLoyers.filter(x => x.locataire_id === loc.id && !sfLigneEncaissee(x) && echus.some(e => sfMemeMois(x, e)))
+    .map(l => [l, sfLignesAGenerer(loc, Number(l.annee), Number(l.mois), bdAcq.passes, b, Number(l.mois))[0]]).filter(([, r]) => r));
 }
 
 /* « Annuler » n'a RIEN à défaire : tant qu'on n'a pas confirmé, le bien n'a pas
@@ -10563,7 +10569,13 @@ function getStatutPhase(statut) {
      aussi, désormais. */
   return PHASE_MAP[statut] || 'generic';
 }
-let allLoyers = [];          // toutes les lignes loyers_mensuels du user
+/* LES LOYERS (v=147, THO-200) : deux listes, un seul point d'entrée (sfRangerLoyers).
+   · allLoyers : ceux qui comptent. Tout ce qui affiche, additionne ou réclame lit celle-ci ;
+   · allLoyersEcartes : inscrits, jamais encaissés, et le bail de celui qu'ils nomment ne couvre plus leur mois. Ils restent en
+     base et ne se réclament à personne ; une date corrigée, ils reviennent. Rien ne s'efface. */
+let allLoyers = [];
+let allLoyersEcartes = [];
+const sfTousLoyers = () => [...allLoyers, ...allLoyersEcartes];
 /* LES CHARGES (v=133, THO-197) : deux listes, un seul point d'entrée (sfPoserCharges).
    · allChargesSaisies : ce que le bailleur a écrit, une ligne par charge. On modifie et on
      supprime CELLE-LÀ (sfChargeLigne) ;
@@ -10995,6 +11007,18 @@ function sfNoteProrata(p) {
 }
 // Écrite par Stonefolio, et non à la main : elle cède la place à la suivante.
 const sfNoteDeProrata = note => /^(Prorata loi 1989|Votre part depuis)/.test(note || '');
+/* LES MARQUES D'UN BAIL QUITTÉ (v=147, THO-200). La fiche d'un locataire qui change de logement ne garde pas les dates de
+   l'ancien bail : ses loyers, si. Hors de ce bail, ils restent écartés ; un congé l'avait arrêté là, rien ne s'ajoute après. */
+const SF_HORS_BAIL = 'Hors du bail', SF_BAIL_FINI = 'Fin du bail', SF_NOTE_SERVICE = 'Encaissé avant la mise en service — date non renseignée';
+const sfNotesDe = note => String(note || '').split(' · ').filter(Boolean);
+// Ce que le bailleur a écrit lui-même.
+const sfNotesALaMain = note => sfNotesDe(note).filter(x => !sfNoteDeProrata(x) && ![SF_HORS_BAIL, SF_BAIL_FINI, SF_NOTE_SERVICE].includes(x));
+const sfNoteAvec = (note, ...siennes) => [...sfNotesALaMain(note), ...siennes].filter(Boolean).join(' · ') || null;
+// Les jours que dit la note d'une part de mois. null : un mois entier.
+function sfJoursNotes(note) {
+  const m = sfNotesDe(note).filter(sfNoteDeProrata).map(x => /(\d+)\/(\d+) jours$/.exec(x)).find(Boolean);
+  return m ? { jours: Number(m[1]), joursMois: Number(m[2]) } : null;
+}
 
 // Calcule le montant prorata pour un mois donné selon la loi 1989
 function mfLoyerProrata(loyerMensuel, mois, annee, dateEntree, dateSortie) {
@@ -11095,7 +11119,7 @@ function sfLocataireEnPlace(bienId, locataires) {
    LE BAIL COUVRE-T-IL CE MOIS ? — la question qui décide si un loyer est DÛ.
 
    ⚠️ Ce n'est PAS la même question que « une ligne existe-t-elle en base ».
-   `autoGenerateLoyers` crée les lignes jusqu'à DÉCEMBRE dès la mise en
+   `sfAccorderLoyers` crée les lignes jusqu'à DÉCEMBRE dès la mise en
    location. Le jour où une date de sortie est posée en cours d'année, les mois
    d'après restent donc en base, à plein tarif, sur un logement vide — et trois
    écrans les prennent pour argent comptant : l'échéancier les annonce comme
@@ -11106,10 +11130,8 @@ function sfLocataireEnPlace(bienId, locataires) {
    quatre lignes de septembre à décembre — 12 000 € de loyer et 2 000 € de
    charges annoncés pour un bien que personne n'occupe.
 
-   Les lignes fantômes, elles, s'en vont au geste qui finit ou déplace le bail :
-   le congé, et depuis la v=147 la fiche (`sfFicheSuivre`, `sfLoyerHorsBail`).
-   Ce prédicat empêche de les compter d'ici là, et qu'une ligne oubliée ne soit
-   réclamée à tort.
+   Ces lignes restent en base (v=147) : ce prédicat les ÉCARTE, au chargement (`sfRangerLoyers`), de tout ce qui compte et
+   réclame. La date corrigée, elles reviennent d'elles-mêmes ; un autre bail couvre leur mois, il les prend (`sfAccorderLoyers`).
 
    ⚠️ Sans locataire identifié, on ne juge pas : une ligne orpheline reste
    visible. Cacher une donnée qu'on ne sait pas interpréter est pire que de la
@@ -11118,16 +11140,18 @@ function sfLocataireEnPlace(bienId, locataires) {
    `bienId` : le bien DE LA LIGNE. Un locataire qui a changé de logement doit
    toujours ses loyers d'avant dans l'autre, jusqu'à la veille de son entrée ici,
    et plus rien après (THO-200) : jugés aux dates de son nouveau bail, les uns
-   disparaissaient et les autres étaient réclamés deux fois. ⚠️ Tant qu'aucun
-   loyer n'est inscrit ici, l'achat vient peut-être de le rattacher, avec la date
-   de l'autre logement : on ne tait pas une dette là-dessus.                  */
+   disparaissaient et les autres étaient réclamés deux fois. ⚠️ Aucun loyer
+   là-bas d'avant cette entrée, et aucun ici d'aussi ancien que ce mois : l'achat
+   vient peut-être de le rattacher, avec la date de l'autre logement. On ne tait
+   pas une dette là-dessus, même une fois le premier mois d'ici pointé.        */
 function sfBailCouvre(loc, mois, annee, bienId = loc?.bien_id) {
   if(!loc) return true;
   if(!sfBailCommence(loc)) return false;
   // Un locataire déjà en place : ses loyers d'avant l'achat étaient ceux du vendeur (v=133).
   if(!sfPossede(allBiens.find(b => b.id === bienId), mois, annee)) return false;
   if(loc.bien_id && bienId && bienId !== loc.bien_id)
-    return sfAvantEntree(loc, mois, annee) || !allLoyers.some(l => l.locataire_id === loc.id && l.bien_id === loc.bien_id);
+    return sfAvantEntree(loc, mois, annee) || !sfTousLoyers().some(l => l.locataire_id === loc.id
+      && (l.bien_id === bienId ? sfAvantEntree(loc, l.mois, l.annee) : l.bien_id === loc.bien_id && sfRangLigne(l) <= annee * 12 + mois));
   return mfDaysOccupiedInMonth(mois, annee, loc.date_entree, loc.date_sortie) > 0;
 }
 // La veille d'un jour, en dates de calendrier ; null sans date.
@@ -11135,8 +11159,38 @@ function sfVeille(iso) {
   const d = sfPretLitDate(String(iso || '').slice(0, 10));
   return d ? sfDateIso(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1)) : null;
 }
+const sfMoisEntier = (loc, mois, annee) => mfDaysOccupiedInMonth(Number(mois), Number(annee), loc.date_entree, loc.date_sortie) === mfDaysInMonth(Number(mois), Number(annee));
 // Ce mois a-t-il au moins un jour d'avant son entrée dans son logement ? Celui du déménagement, oui, sauf un 1er du mois.
 function sfAvantEntree(loc, mois, annee) { return mfDaysOccupiedInMonth(Number(mois), Number(annee), null, sfVeille(loc.date_entree)) > 0; }
+
+/* CE LOYER EST-IL ÉCARTÉ ? (v=147, THO-200) Jamais encaissé, et son bail ne couvre pas ce mois ; ou marqué hors de son bail
+   quand il a changé de logement, puisque la fiche ne parle plus que du nouveau. ⚠️ Sans nom, ou un nom inconnu ici : jamais.
+   Un locataire supprimé doit encore ce qu'il devait, et l'autre a pu naître sur un autre appareil. */
+function sfLoyerEcarte(l) {
+  const loc = sfLigneEncaissee(l) ? null : allLocataires.find(x => x.id === l.locataire_id);
+  return !!loc && !sfLigneDue(l, loc);
+}
+// Cette ligne est-elle due par ce locataire ? Son bail couvre ce mois, et elle n'est pas marquée hors d'un bail qu'il a quitté.
+function sfLigneDue(l, loc) {
+  return !(loc && l.bien_id !== loc.bien_id && sfNotesDe(l.notes).includes(SF_HORS_BAIL)) && sfBailCouvre(loc, Number(l.mois), Number(l.annee), l.bien_id);
+}
+// Range les loyers lus. À rappeler dès que les loyers OU les locataires changent : ils se lisent en parallèle.
+function sfRangerLoyers(lignes = sfTousLoyers()) {
+  allLoyers = lignes; allLoyersEcartes = [];   // juger demande de les voir tous
+  const ecartes = new Set(lignes.filter(sfLoyerEcarte));
+  if (!ecartes.size) return;
+  allLoyersEcartes = [...ecartes]; allLoyers = lignes.filter(l => !ecartes.has(l));
+}
+/* Le calcul `f`, avec d'autres fiches en mémoire le temps de le faire : rien n'est écrit, et tout est rendu ensuite. */
+function sfSupposer({ locataire, bien, lignes = [] }, f) {
+  const garde = [allLocataires, allBiens, allLoyers, allLoyersEcartes];
+  try {
+    if (locataire) allLocataires = allLocataires.map(l => l.id === locataire.id ? locataire : l);
+    if (bien) allBiens = allBiens.map(b => b.id === bien.id ? bien : b);
+    sfRangerLoyers([...sfTousLoyers(), ...lignes]);
+    return f();
+  } finally { [allLocataires, allBiens, allLoyers, allLoyersEcartes] = garde; }
+}
 
 /* LE LOCATAIRE D'UNE LIGNE DE LOYER — et pourquoi il fallait le centraliser.
 
@@ -11154,7 +11208,10 @@ function sfAvantEntree(loc, mois, annee) { return mfDaysOccupiedInMonth(Number(m
 function sfLocataireDuLoyer(ligne, bienId, mois, annee) {
   const sien = ligne ? allLocataires.find(x => x.id === ligne.locataire_id) : null;
   if (sien && sfBailCouvre(sien, mois, annee, bienId)) return sien;
-  return mfLocataireForBienMonth(bienId, mois, annee) || sien || null;
+  const occupant = mfLocataireForBienMonth(bienId, mois, annee);
+  // Sans nom, et l'occupant n'était pas là tout le mois : c'est la part d'un locataire supprimé, pas la sienne (v=147).
+  if (ligne && !ligne.locataire_id && occupant && !sfMoisEntier(occupant, mois, annee)) return null;
+  return occupant || sien || null;
 }
 
 // Limite de taille fichier (50 MB pour Free plan Supabase Storage en V2)
@@ -11251,7 +11308,7 @@ function mfLoyersNonSoldes(annee, bienId) {
       // ⚠️ Ni après la sortie : une ligne restée en base sur un mois que le
       // bail ne couvre plus n'est pas un impayé, c'est un vestige. La réclamer
       // ferait grossir « X € dus » d'un loyer que personne ne doit.
-      if (!sfBailCouvre(loc, m, annee, bien.id)) continue;
+      if (l ? !sfLigneDue(l, loc) : !sfBailCouvre(loc, m, annee, bien.id)) continue;
       const etat = sfLoyerEtat(l, m, annee, loc);
       const manquante = etat === 'none' && !!loc;     // échéance due, ligne jamais créée
       if (etat !== 'ko' && etat !== 'part' && !manquante) continue;
@@ -11276,7 +11333,9 @@ function sfLoyerSuivi(loc, mois, annee) {
   const rang = annee * 12 + mois, auj = new Date(), an = auj.getFullYear();
   if (rang === an * 12 + auj.getMonth() + 1) return true;
   if (!loc) return false;
-  const rangs = allLoyers.filter(l => l.locataire_id === loc.id && l.bien_id === loc.bien_id).map(sfRangLigne);
+  // Inscrit au nom d'un bail qui ne le couvre plus : ce mois est suivi, c'est à celui-ci qu'il se réclame (v=147).
+  if (allLoyersEcartes.some(l => l.bien_id === loc.bien_id && l.locataire_id !== loc.id && sfRangLigne(l) === rang)) return true;
+  const rangs = sfTousLoyers().filter(l => l.locataire_id === loc.id && l.bien_id === loc.bien_id).map(sfRangLigne);
   return rangs.some(r => r < rang) && (annee === an || !rangs.some(r => r > rang));
 }
 /* TOUS les loyers échus qui manquent, du plus ancien au plus récent (THO-198, v=142) : l'exercice est un choix
@@ -11297,6 +11356,7 @@ function sfMoisParMot(liste) {
   const mois = mot => liste.filter((x, i) => x.mot === mot && liste.findIndex(y => y.mot === mot && y.mois === x.mois && y.annee === x.annee) === i);
   return [...new Set(liste.map(x => x.mot))].map(mot => `${sfMoisDits(mois(mot))} (${mot})`).join(', ');
 }
+const sfParEntree = (x, y) => String(x.date_entree || '').localeCompare(String(y.date_entree || ''));
 function sfDetteDe(loc) {
   const liste = sfLoyersDus().filter(x => x.locataire?.id === loc.id), total = liste.reduce((s, x) => s + x.reste, 0);
   return { total, mois: new Set(liste.map(x => sfRangLigne(x))).size,
@@ -12318,7 +12378,8 @@ function mfSumChargesMonth(bienId, mois, annee) {
 function mfLocataireForBienMonth(bienId, mois, annee) {
   const firstDay = new Date(annee, mois - 1, 1);
   const lastDay = new Date(annee, mois - 1, mfDaysInMonth(mois, annee));
-  return allLocataires.find(l => {
+  // Deux baux se partagent le mois d'un changement : celui qui est entré le premier, comme à l'inscription (v=147).
+  return allLocataires.filter(l => {
     if(l.bien_id !== bienId) return false;
     if(!l.date_entree || !sfBailCommence(l)) return false;
     // Parti sans date de sortie : on ne sait plus quels mois étaient les siens, sauf ceux dont le loyer porte son nom.
@@ -12331,7 +12392,7 @@ function mfLocataireForBienMonth(bienId, mois, annee) {
       if(exit < firstDay) return false;
     }
     return true;
-  });
+  }).sort(sfParEntree)[0];
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -12981,8 +13042,7 @@ async function mfPopupConfirm() {
       .select().maybeSingle();
     if(error) throw error;
     if(data) {
-      const idx = allLoyers.findIndex(l => l.id === data.id);
-      if(idx >= 0) allLoyers[idx] = data; else allLoyers.push(data);
+      sfRangerLoyers([...sfTousLoyers().filter(l => l.id !== data.id), data]);
     }
     showNotif('Encaissement enregistré');
     mfCloseEncaissementPopup();
@@ -13930,27 +13990,28 @@ function sfFinPreavis(dateISO, mois) {
 
 /* CE QUE LE CONGÉ FAIT AUX LOYERS — fonction PURE, donc testable.
 
-   Trois sorts possibles pour une ligne, et un seul est destructeur :
+   L'aperçu de la fenêtre ; l'écriture est celle de la fiche (`sfFicheSuivre`).
+   Trois sorts possibles pour une ligne :
      · le MOIS DE SORTIE se recalcule au prorata (loi 1989) — le bail s'arrête
        en cours de mois, le loyer aussi ;
-     · les mois POSTÉRIEURS se suppriment — `autoGenerateLoyers` les avait
-       créés jusqu'à décembre, ils promettent un loyer sur un logement vide ;
+     · les mois POSTÉRIEURS s'écartent — inscrits jusqu'à décembre, ils
+       promettent un loyer sur un logement vide. Rien ne s'efface (v=147) ;
      · une ligne ENCAISSÉE est INTOUCHABLE, où qu'elle soit. On la signale.
 
    ⚠️ « Encaissée » ne se lit pas sur le seul libellé : un montant encaissé sans
    statut « Payé » reste de l'argent reçu. Même prudence qu'à `sfLoyerEtat`. */
 function sfCongeReprise(lignes, dateSortie, loyerHc, dateEntree, chargesBail, jourPaiement) {
-  const vide = { prorata: null, aSupprimer: [], encaissees: [] };
+  const vide = { prorata: null, aEcarter: [], encaissees: [] };
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateSortie || '');
   if(!m || !Array.isArray(lignes)) return vide;
   const anS = +m[1], moisS = +m[2];
   const encaissee = sfLigneEncaissee;
-  const out = { prorata: null, aSupprimer: [], encaissees: [] };
+  const out = { prorata: null, aEcarter: [], encaissees: [] };
 
   for (const l of lignes) {
     const apres = l.annee > anS || (l.annee === anS && l.mois > moisS);
     if (apres) {
-      if (encaissee(l)) out.encaissees.push(l); else out.aSupprimer.push(l);
+      if (encaissee(l)) out.encaissees.push(l); else out.aEcarter.push(l);
       continue;
     }
     if (l.annee === anS && l.mois === moisS && !encaissee(l)) {
@@ -13960,7 +14021,9 @@ function sfCongeReprise(lignes, dateSortie, loyerHc, dateEntree, chargesBail, jo
          ⚠️ LES CHARGES SUIVENT LE MÊME PRORATA que le loyer — elles restaient
          pleines jusqu'au 23/08/2026 : 490 € de provision pour 23 jours
          d'occupation. Voir `sfProrataBail`. */
-      const p = sfProrataBail({ loyer_bail_hc: loyerHc, charges_bail: chargesBail,
+      // Inscrite à un autre montant que celui du bail, sa part est celle du SIEN, comme dans la fiche (v=147).
+      const e = sfPartAchat({ date_entree: dateEntree, jour_paiement: jourPaiement }, moisS, anS, allBiens.find(b => b.id === l.bien_id)) ? null : sfLoyerEntier(l, lignes);
+      const p = sfProrataBail({ loyer_bail_hc: e?.loyer || loyerHc, charges_bail: e ? e.charges : chargesBail,
                                 date_entree: dateEntree || null, date_sortie: dateSortie,
                                 bien_id: l.bien_id, jour_paiement: jourPaiement },
                               moisS, anS);
@@ -14181,7 +14244,7 @@ function sfResteAEncaisser(loc) {
   const anS = +m[1], moisS = +m[2];
 
   /* ⚠️ ON ÉNUMÈRE LES MOIS, PAS LES LIGNES. Une ligne peut manquer :
-     `autoGenerateLoyers` s'arrête au 31 décembre, donc un départ en mars 2027
+     `sfAccorderLoyers` s'arrête au 31 décembre, donc un départ en mars 2027
      n'a aucune ligne pour janvier à mars — 2 490 € dus, invisibles si l'on se
      contente de parcourir `allLoyers`. Même défaut que celui corrigé dans
      `mfLoyersNonSoldes` à la revue du 13/08/2026, et même correction.
@@ -14279,7 +14342,7 @@ async function sfCongeDemarrer(locId) {
     openLocataireModal(locId); return;
   }
   /* ⚠️ LES LIGNES SONT RELUES EN BASE, pas prises dans `allLoyers`. On
-     s'apprête à en supprimer : la mémoire du navigateur peut dater d'un autre
+     s'apprête à en changer : la mémoire du navigateur peut dater d'un autre
      onglet, d'une saisie faite entre-temps, ou d'un chargement partiel. */
   const { data, error } = await db.from('loyers_mensuels').select('*').eq('locataire_id', locId);
   if(error) { showNotif('Erreur de lecture des loyers : ' + error.message, true); return; }
@@ -14290,7 +14353,7 @@ async function sfCongeDemarrer(locId) {
   sfConge = { locId, vue: 'conge', dateConge, mois,
               motif: loc.preavis_motif || null,
               dateSortie: sfFinPreavis(dateConge, mois),
-              lignes: data || [], enCours: false, resume: null };
+              lignes: (data || []).filter(l => l.bien_id === loc.bien_id), enCours: false, resume: null };
   sfCongeRender();
   openModal('modal-detail');
 }
@@ -14411,7 +14474,7 @@ function sfCongeVueConge(loc) {
 
       <section class="bd-acq__s">
         <h3 class="bd-acq__st">${sfAccIcon('euro',15)} Ce que ça change aux loyers</h3>
-        ${(rep.prorata || rep.aSupprimer.length || rep.encaissees.length) ? `
+        ${(rep.prorata || rep.aEcarter.length || rep.encaissees.length) ? `
           <ul class="bd-acq__liste">
             ${rep.prorata ? (() => {
               const av = rep.prorata.ancien + rep.prorata.ancienCharges;
@@ -14421,9 +14484,9 @@ function sfCongeVueConge(loc) {
                 ${sfEur(av)} à <strong>${sfEur(ap)}</strong>
                 <em>· ${avecCharges ? 'loyer et charges au ' : ''}prorata de ${rep.prorata.jours}/${rep.prorata.joursMois} jours</em></li>`;
             })() : ''}
-            ${rep.aSupprimer.length ? `<li><strong>${sfNombreEnLettres(rep.aSupprimer.length, true)} échéance${rep.aSupprimer.length > 1 ? 's' : ''}</strong>
-              après la sortie ${rep.aSupprimer.length > 1 ? 'seront supprimées' : 'sera supprimée'}
-              <em>· ${rep.aSupprimer.map(l => MOIS_LONGS[l.mois - 1].toLowerCase()).join(', ')}</em></li>` : ''}
+            ${rep.aEcarter.length ? `<li><strong>${sfNombreEnLettres(rep.aEcarter.length, true)} échéance${rep.aEcarter.length > 1 ? 's' : ''}</strong>
+              après la sortie ne ${rep.aEcarter.length > 1 ? 'seront plus réclamées' : 'sera plus réclamée'}
+              <em>· ${rep.aEcarter.map(l => MOIS_LONGS[l.mois - 1].toLowerCase()).join(', ')}</em></li>` : ''}
             ${rep.encaissees.length ? `<li>${sfNombreEnLettres(rep.encaissees.length, true)} échéance${rep.encaissees.length > 1 ? 's' : ''}
               après la sortie ${rep.encaissees.length > 1 ? 'sont encaissées' : 'est encaissée'} :
               <strong>on n'y touche pas</strong> <em>· à vérifier de votre côté</em></li>` : ''}
@@ -14468,9 +14531,9 @@ function sfCongeVueSucces(loc) {
              au lieu de ${sfEur(r.prorata.ancien + r.prorata.ancienCharges)}${r.prorata.ancienCharges > 0
              ? ` <em>· loyer ${sfEur(r.prorata.nouveau)} et charges ${sfEur(r.prorata.nouvellesCharges)}</em>` : ''}`
           : `Aucun prorata à appliquer sur le mois de sortie`}</li>
-        <li>${r.supprimees
-          ? `<strong>${sfNombreEnLettres(r.supprimees, true)} échéance${r.supprimees > 1 ? 's' : ''}</strong> postérieure${r.supprimees > 1 ? 's' : ''} supprimée${r.supprimees > 1 ? 's' : ''}`
-          : `Aucune échéance postérieure à supprimer`}</li>
+        <li>${r.ecartees
+          ? `<strong>${sfNombreEnLettres(r.ecartees, true)} échéance${r.ecartees > 1 ? 's' : ''}</strong> après la sortie ${r.ecartees > 1 ? 'ne sont plus réclamées' : 'n’est plus réclamée'}. Le congé annulé, ${r.ecartees > 1 ? 'elles reviennent' : 'elle revient'}.`
+          : `Aucune échéance inscrite après la sortie`}</li>
         ${r.encaissees ? `<li class="sf-loss">${sfNombreEnLettres(r.encaissees, true)} échéance${r.encaissees > 1 ? 's' : ''} encaissée${r.encaissees > 1 ? 's' : ''} après la sortie ${r.encaissees > 1 ? 'ont été conservées' : 'a été conservée'} — à vérifier</li>` : ''}
       </ul>
 
@@ -14542,29 +14605,16 @@ async function sfCongeConfirmer() {
   try {
     const { error } = await db.from('locataires').update(patch).eq('id', loc.id);
     if(error) throw error;
+    // Le mois de sortie au prorata, les mois d'après écartés : la règle de la fiche, et rien ne s'efface (v=147).
+    const avant = { ...loc };
+    await sfFicheSuivre(avant, { ...loc, ...patch });
     Object.assign(loc, patch);
-
-    // Le mois de sortie, au prorata de la loi de 1989.
-    if(rep.prorata) {
-      const { error: eP } = await db.from('loyers_mensuels')
-        .update({ loyer_du: rep.prorata.nouveau,
-                  charges_dues: rep.prorata.nouvellesCharges,
-                  notes: `Prorata loi 1989 : ${rep.prorata.jours}/${rep.prorata.joursMois} jours` })
-        .eq('id', rep.prorata.ligne.id);
-      if(eP) throw eP;
-    }
-    // Les mois d'après. ⚠️ Seule écriture destructrice du chantier : elle ne
-    // porte QUE sur des identifiants calculés par `sfCongeReprise`, jamais sur
-    // un filtre large — un `delete` par période aurait emporté les encaissées.
-    if(rep.aSupprimer.length) {
-      const { error: eD } = await db.from('loyers_mensuels')
-        .delete().in('id', rep.aSupprimer.map(l => l.id));
-      if(eD) throw eD;
-    }
+    sfRangerLoyers();
+    await sfAccorderLoyers([loc.bien_id], { loc, avant, statutPasses: 'En attente' });
 
     sfConge.resume = { dateConge: sfConge.dateConge, mois: sfConge.mois, motif: sfConge.motif,
                        dateSortie: sfConge.dateSortie, prorata: rep.prorata,
-                       supprimees: rep.aSupprimer.length, encaissees: rep.encaissees.length };
+                       ecartees: rep.aEcarter.length, encaissees: rep.encaissees.length };
     sfConge.vue = 'succes';
     sfCongeRender();
 
@@ -14591,22 +14641,19 @@ async function sfCongeConfirmer() {
 }
 
 /* LE RETOUR EN ARRIÈRE — un locataire se rétracte, ça arrive.
-   Sans lui, une erreur de saisie sur la date de sortie serait définitive :
-   elle a effacé des loyers, et rien ne les remettrait. */
+   Les loyers que le congé avait écartés reviennent d'eux-mêmes (v=147). */
 async function sfCongeRevoquer(locId) {
   const loc = allLocataires.find(l => l.id === locId);
   if(!loc) return;
   const nom = [loc.prenom, loc.nom].filter(Boolean).join(' ') || 'ce locataire';
-  const sortie = loc.date_sortie;                       // avant d'être effacée
-  const anneeEnCours = new Date().getFullYear();
-  // Une sortie prévue l'an prochain : ses loyers s'inscriront l'an prochain, tout seuls (v=144).
+  const avant = { ...loc };
 
   const ok = await sfConfirmer({
     titre: 'Annuler le congé',
     question: `Annuler le congé de ${nom} ?`,
     detail: `Le locataire redevient <strong>actif</strong>, sa date de sortie est effacée, le mois
-             de sortie repasse au <strong>loyer plein</strong> et les échéances de ${anneeEnCours}
-             sont régénérées. Les encaissements déjà pointés sont conservés.`,
+             de sortie repasse au <strong>loyer plein</strong> et ses échéances d’après
+             reviennent. Les encaissements déjà pointés sont conservés.`,
     ok: 'Annuler le congé', annuler: 'Ne rien changer' });
   if(!ok) return;
 
@@ -14614,38 +14661,20 @@ async function sfCongeRevoquer(locId) {
                   preavis_motif: null, date_sortie: null };
   const { error } = await db.from('locataires').update(patch).eq('id', loc.id);
   if(error) { showNotif('Erreur : ' + error.message, true); return; }
-  Object.assign(loc, patch);
-
-  /* ⚠️ LE MOIS DE SORTIE ÉTAIT AU PRORATA — il faut le rendre. `autoGenerateLoyers`
-     ne le fera pas : son upsert ignore les lignes existantes, et celle-ci
-     existe, à 2 129 € au lieu de 3 000 €. Le locataire resterait débiteur
-     d'un mois amputé sans que rien ne le signale.
-     Une ligne ENCAISSÉE n'est pas retouchée, ici non plus. */
-  let rendu = null;
-  const mS = /^(\d{4})-(\d{2})-/.exec(sortie || '');
-  if(mS) {
-    const an = +mS[1], mo = +mS[2];
-    const { data: ligne } = await db.from('loyers_mensuels').select('*')
-      .eq('locataire_id', loc.id).eq('annee', an).eq('mois', mo).maybeSingle();
-    if(ligne && !sfLigneEncaissee(ligne)) {
-      // La date de sortie vient d'être effacée : le mois redevient entier —
-      // loyer ET charges. Rendre l'un sans l'autre laisserait une provision
-      // amputée sur un mois pourtant complet.
-      const p = sfProrataBail({ ...loc, date_sortie: null }, mo, an);
-      if(Math.round(p.loyer) !== Math.round(parseFloat(ligne.loyer_du) || 0)
-      || Math.round(p.charges) !== Math.round(parseFloat(ligne.charges_dues) || 0)) {
-        const { error: eR } = await db.from('loyers_mensuels')
-          .update({ loyer_du: p.loyer, charges_dues: p.charges, notes: sfNoteProrata(p) })
-          .eq('id', ligne.id);
-        if(!eR) rendu = { mois: mo, montant: p.loyer };
-      }
-    }
-  }
-
-  // D'abord les mois d'une année passée que le congé avait retirés : ceux de l'année en cours les diraient « jamais suivis ».
-  const gen = await sfInscrireLoyers() + await autoGenerateLoyers(loc);
-  showNotif(`Congé annulé${rendu ? ` · ${MOIS_LONGS[rendu.mois - 1].toLowerCase()} remis à ${sfEur(rendu.montant)}` : ''}`
-          + `${gen ? ` · ${gen} loyer${gen > 1 ? 's' : ''} régénéré${gen > 1 ? 's' : ''}` : ''}`);
+  /* ⚠️ LE MOIS DE SORTIE ÉTAIT AU PRORATA — il faut le rendre : la règle de la fiche, loyer ET charges. Une ligne
+     ENCAISSÉE n'est pas retouchée, ici non plus. Les mois d'une année passée reviennent comme les autres (v=147). */
+  let gen = 0, rendu = null, coupe = false;
+  try {
+    const suivis = await sfFicheSuivre(avant, { ...loc, ...patch });
+    Object.assign(loc, patch);
+    sfRangerLoyers();
+    const x = suivis?.suivent.find(y => sfRangLigne(y.ligne) === sfRangMois(avant.date_sortie) && 'loyer_du' in y.valeurs);
+    if(x) rendu = { mois: Number(x.ligne.mois), montant: x.valeurs.loyer_du };
+    gen = (await sfAccorderLoyers([loc.bien_id], { loc, avant, statutPasses: 'En attente' })).nb;
+  } catch(e) { console.error('sfCongeRevoquer', e?.message); coupe = true; }
+  if(coupe) showNotif('Le congé est annulé, mais tous ses loyers n’ont pas suivi\u00A0: ouvrez sa fiche et enregistrez-la.', true);
+  else showNotif(`Congé annulé${rendu ? ` · ${MOIS_LONGS[rendu.mois - 1].toLowerCase()} remis à ${sfEur(rendu.montant)}` : ''}`
+          + `${gen ? ` · ${gen} loyer${gen > 1 ? 's' : ''} généré${gen > 1 ? 's' : ''}` : ''}`);
   if(typeof loadMfFinancialData === 'function') await loadMfFinancialData();
   await loadLocataires();
   const c = document.getElementById('mf-content');
@@ -15090,7 +15119,7 @@ async function sfReviserDemarrer(locId, relire = false) {
     return;
   }
   const jour = sfAujourdhuiIso();
-  Object.assign(moi, { vue: 'saisie', loc: l.data, bien: b.data, sci: s.data || null, lignes: m.data || [], indices, jour, demande: jour,
+  Object.assign(moi, { vue: 'saisie', loc: l.data, bien: b.data, sci: s.data || null, lignes: (m.data || []).filter(x => x.bien_id === l.data.bien_id), indices, jour, demande: jour,
     passoire: null, nonSoumis: null, ailleurs: null, enCours: false });
   sfReviserRendre();
 }
@@ -17121,6 +17150,7 @@ function sfLireLocataires() {
 function sfPrendreLocataires({ data, error }) {
   if (error) { showNotif('Erreur chargement locataires : '+error.message, true); return; }
   allLocataires = sfLignesComptees(data || []);
+  sfRangerLoyers();
 }
 async function loadLocataires() {
   if(!currentUser) return;
@@ -17164,11 +17194,12 @@ function sfLireCharges() {
     .order('date_charge', { ascending: false })
     .order('id'));
 }
+function sfPrendreLoyers(lignes) { sfRangerLoyers(sfLoyersAVous(sfLignesComptees(lignes || []))); }
 function sfPrendreFinances(loyersRes, chargesRes) {
   if(loyersRes.error)  showNotif('Erreur loyers : '+loyersRes.error.message, true);
   if(chargesRes.error) showNotif('Erreur charges : '+chargesRes.error.message, true);
   sfLoyersLus = !loyersRes.error;
-  allLoyers  = sfLoyersAVous(sfLignesComptees(loyersRes.data  || []));
+  sfPrendreLoyers(loyersRes.data);
   sfPoserCharges(sfLignesComptees(chargesRes.data || []));
 }
 /* LES LOYERS D'AVANT L'ACHAT ÉTAIENT CEUX DU VENDEUR (v=134, THO-197). Un locataire déjà en place, des
@@ -17431,8 +17462,7 @@ function mfLoyerDuMois(bienId, mois, annee) {
      rendement d'un bien vacant continuait de monter tout seul.
      ⚠️ `mfLoyerEncaisseMois` n'est PAS touchée, et ne doit pas l'être : ce qui
      a été encaissé l'a été, même sur un mois mal saisi. */
-  return sfBailCouvre(sfLocataireDuLoyer(l, bienId, mois, annee), mois, annee, bienId)
-    ? (parseFloat(l.loyer_du) || 0) : 0;
+  return sfLigneDue(l, sfLocataireDuLoyer(l, bienId, mois, annee)) ? (parseFloat(l.loyer_du) || 0) : 0;
 }
 
 // Le réel d'un bien sur un exercice, borné aux mois ÉCOULÉS.
@@ -18085,7 +18115,7 @@ async function saveLocataire() {
   Object.assign(data, revision?.valeurs);
 
   // Un locataire actif rattache a un bien SANS date d'entree est un piege :
-  // autoGenerateLoyers sort en return 0 sans rien dire, aucun loyer n'est cree,
+  // sfAccorderLoyers sort en return 0 sans rien dire, aucun loyer n'est cree,
   // et tout le pan "reel" du Module Financier (cashflow 12M, Rentabilite, Suivi
   // mensuel, bilan SCI) reste vide sans que rien ne le signale. Constate le
   // 01/08/2026 : 1 locataire actif a 830 EUR/mois, 0 ligne dans loyers_mensuels.
@@ -18151,8 +18181,9 @@ async function saveLocataire() {
     return;
   }
 
-  if(avantFiche && !(await sfDemanderErreurDeBien({ ...data, id: editingLocataireId }))) {
-    document.getElementById('loc-date-entree')?.focus();
+  if(avantFiche && !(await sfDemanderLoyersTus(avantFiche, data))) {
+    const change = k => (avantFiche[k] || '') !== (data[k] || '');
+    document.getElementById(change('date_sortie') && !change('date_entree') && !change('bien_id') ? 'loc-date-sortie' : 'loc-date-entree')?.focus();
     return;
   }
 
@@ -18178,7 +18209,7 @@ async function saveLocataire() {
       /* ⚠️ DEUX BAUX QUI SE RECOUVRENT NE PEUVENT PAS COEXISTER EN BASE.
          `loyers_mensuels` porte une contrainte UNIQUE (user_id, bien_id, mois,
          annee) : un mois n'a qu'UNE ligne de loyer, donc un seul locataire. Si
-         on laissait passer, l'upsert d'`autoGenerateLoyers` ignorerait
+         on laissait passer, l'upsert d'`sfAccorderLoyers` ignorerait
          silencieusement les mois déjà pris et `mfLocataireForBienMonth`
          attribuerait ces mois au partant. On refuse, en disant pourquoi :
          le relet chevauchant est un chantier à lui seul (voir PLAN-PREAVIS.md). */
@@ -18242,13 +18273,15 @@ async function saveLocataire() {
     }
     if(res.error) throw res.error;
 
+    // L'historique ne part pas avec la fiche, mais il dit le loyer des mois d'avant une révision.
+    const locSauve = { ...avantFiche, ...data, ...(avantFiche ? {} : res.data), revisions: avantFiche?.revisions, id: savedId };
     // Une erreur ici laisse le formulaire ouvert : l'enregistrer de nouveau reprend tout, la fiche en mémoire n'a pas changé.
     // Avant les documents, pour ne pas les envoyer deux fois.
-    const suivis = editingLocataireId ? await sfFicheSuivre(avantFiche, { ...data, revisions: avantFiche?.revisions, id: savedId })
+    const suivis = editingLocataireId ? await sfFicheSuivre(avantFiche, locSauve)
       .catch(e => { console.error('sfFicheSuivre', e?.message); throw new Error('les loyers déjà inscrits n’ont pas suivi. Enregistrez de nouveau.'); }) : null;
-    // Sans attendre : l'inscription automatique lit la mémoire, et referait les loyers qui viennent de partir. Un objet neuf :
+    // Sans attendre : l'inscription automatique lit la mémoire, et les loyers se rangent d'après elle. Un objet neuf :
     // `avantFiche` sert encore plus bas.
-    if(avantFiche) sfPoserLocataire({ ...avantFiche, ...data, revisions: avantFiche.revisions });
+    sfPoserLocataire(locSauve);
     // Upload des nouveaux documents (data base64 sans storage_path) vers Storage
     if(savedId && Array.isArray(locataireDocsPending) && locataireDocsPending.length){
       let needUpdate = false;
@@ -18282,12 +18315,6 @@ async function saveLocataire() {
         await db.from('locataires').update({ documents: migratedDocs }).eq('id', savedId);
       }
     }
-    let loyersGenes = 0;
-    /* ⚠️ Preavis compris : basculer un locataire en preavis depuis cette
-       fenetre CESSAIT de generer ses loyers restants. `autoGenerateLoyers`
-       s'arrete de lui-meme a la date de sortie (`mfLoyerProrata` rend 0 au-dela)
-       — le lui interdire ici ne protegeait de rien et faisait manquer les
-       derniers mois dus. */
     /* ⚠️ ON REFERME LE FORMULAIRE AVANT DE POSER LA MOINDRE QUESTION. La
        fenêtre de confirmation vivait dans `#modal-detail` (z-index 200), le
        formulaire locataire dans `#adm-modal-overlay` (z-index 2001) : posée
@@ -18299,23 +18326,18 @@ async function saveLocataire() {
        question posée sur un formulaire déjà enregistré se lit mieux seule. */
     closeAdmModal();
 
-    if(sfEstOccupant(data) && data.bien_id && data.date_entree && savedId) {
-      // L'historique ne part pas avec la fiche, mais il dit le loyer des mois d'avant une révision.
-      const locSauve = { ...data, revisions: avantFiche?.revisions, id: savedId };
-      // Un départ annulé ici fait ce que fait « Annuler le congé » : ses mois reviennent, ceux d'une année passée compris, et
-      // aucune question ne se pose sur un bail déjà suivi (v=147).
-      if(avantFiche?.date_sortie && !data.date_sortie && avantFiche.bien_id === data.bien_id
-        && allLoyers.some(l => l.locataire_id === savedId && l.bien_id === data.bien_id)) loyersGenes = await sfInscrireLoyers();
-      /* ⚠️ La question se pose à deux arrivées : ici, et à l'achat d'un bien déjà loué, dans sa propre
-         fenêtre (bdAcqEchus, v=139 ; décidé par Thomas le 27/12/2026). `sfCongeRevoquer`, lui, régénère un
-         bail existant : le bailleur annule un congé, il ne déclare pas son parc. */
-      const statutPasses = await sfDemanderLoyersPasses(
-        locSauve, new Date().getFullYear(), sfMoisDebutGeneration(locSauve));
-      loyersGenes += await autoGenerateLoyers(locSauve, statutPasses);
-    }
+    /* Chaque mois revient au bail qui le couvre, et les mois qui manquent à celui-ci s'inscrivent (v=147). Pour le bien d'avant comme
+       pour celui d'après. ⚠️ La question des loyers passés se pose à deux arrivées : ici, et à l'achat d'un bien déjà loué, dans sa
+       propre fenêtre (bdAcqEchus, v=139 ; décidé par Thomas le 27/12/2026). Un téléphone corrigé ne relit pas la base. */
+    const biensTouches = [data.bien_id, avantFiche?.bien_id].filter(Boolean), suite = { loc: locSauve, avant: avantFiche, manquent: suivis?.manquent };
+    const aFaire = !avantFiche || suivis || partant || biensTouches.some(id => { const p = sfLoyersAccorder(id, suite); return p.reprendre.length || p.creer.length; });
+    let accord = { nb: 0, ajoutes: [] }, coupe = false;
+    try { if(aFaire && savedId) accord = await sfAccorderLoyers(biensTouches, suite); }
+    catch(e) { console.error('sfAccorderLoyers', e?.message); coupe = true; }
+    const loyersGenes = accord.nb;
 
     // Le cas "actif sur un bien mais aucun loyer genere" reste possible apres
-    // la validation ci-dessus : autoGenerateLoyers ne genere rien pour une
+    // la validation ci-dessus : sfAccorderLoyers ne genere rien pour une
     // entree prevue l'annee prochaine, et rien de neuf si les lignes existent
     // deja. On le dit, au lieu de laisser croire que des loyers ont ete crees.
     const attenduDesLoyers = sfEstOccupant(data) && data.bien_id;
@@ -18323,7 +18345,7 @@ async function saveLocataire() {
     const devient = suivis?.n ? ` · ${suivis.n} loyer${s(suivis.n)} déjà inscrit${s(suivis.n)} ${suivis.n > 1 ? 'suivent' : 'suit'}`
       : suivis?.montants && !loyersGenes && sfEstOccupant(data) ? ' · les prochains loyers prendront le nouveau montant' : '';
     const suit = devient && enc ? `${devient}, ${enc} encaissé${s(enc)} ${enc > 1 ? 'gardent leur' : 'garde son'} montant` : devient;
-    const finis = sfSuivisDits(suivis) + sfSuivisDits(partant?.suivis, 'du bail précédent');
+    const finis = sfSuivisDits({ ...suivis, ajoutes: accord.ajoutes }, data.bien_id) + sfSuivisDits(partant?.suivis, data.bien_id);
     const suffixe = sfSansLoyer(data) ? ` · indiquez son loyer pour que ses échéances s’inscrivent${suit}`
       : loyersGenes || suit
       ? `${loyersGenes ? ` · ${loyersGenes} loyer${s(loyersGenes)} généré${s(loyersGenes)}` : ''}${suit}`
@@ -18331,7 +18353,8 @@ async function saveLocataire() {
         ? ` · ses loyers commenceront en ${sfMoisDits([{ mois: Number(data.date_entree.slice(5, 7)), annee: Number(data.date_entree.slice(0, 4)) }])}`
       : attenduDesLoyers ? (finis ? '' : ' · aucun nouveau loyer à générer')
       : data.statut === 'Candidat' && data.bien_id && data.date_entree ? ' · aucun loyer créé tant qu’il est « Candidat »' : '';
-    showNotif(`Locataire ${editingLocataireId ? 'mis à jour' : 'créé'}${suffixe}${finis}`);
+    if(coupe) showNotif('Sa fiche est enregistrée, mais tous ses loyers n’ont pas suivi\u00A0: rouvrez-la et enregistrez de nouveau.', true);
+    else showNotif(`Locataire ${editingLocataireId ? 'mis à jour' : 'créé'}${suffixe}${finis}`);
     await loadLocataires();
     // v=103 : depuis la page Locataires ou l'accueil aussi, les loyers générés
     // doivent se voir tout de suite (à réclamer, échéances, points à traiter).
@@ -18348,61 +18371,81 @@ async function saveLocataire() {
     btn.disabled = false; btn.innerHTML = sfAccIcon("check",14)+' Enregistrer';
   }
 }
-// La fiche enregistrée prend sa place en mémoire, sans changer l'objet qu'un autre tient encore.
-function sfPoserLocataire(loc) { allLocataires = allLocataires.map(l => l.id === loc.id ? loc : l); }
+// La fiche enregistrée prend sa place en mémoire, sans changer l'objet qu'un autre tient encore, et les loyers se rangent d'après elle.
+function sfPoserLocataire(loc) {
+  allLocataires = allLocataires.some(l => l.id === loc.id) ? allLocataires.map(l => l.id === loc.id ? loc : l) : [loc, ...allLocataires];
+  sfRangerLoyers();
+}
 
-/* MÊME DATE D'ENTRÉE DANS DEUX LOGEMENTS ? (THO-200) Le bien change, et la date dit que ce locataire n'a jamais habité
-   l'autre : une erreur de bien qu'on corrige, ou un déménagement dont on a oublié la date. Dans le second cas, ses dettes
-   s'effaceraient sans un mot. La question ne se pose que s'il y en a. Faux : on revient à la date, rien n'est écrit. */
-async function sfDemanderErreurDeBien(loc) {
-  if(!loc.bien_id || !sfBailCommence(loc)) return true;
-  const la = allLoyers.filter(l => l.locataire_id === loc.id && l.bien_id !== loc.bien_id), jamais = id => !la.some(l => l.bien_id === id && sfAvantEntree(loc, l.mois, l.annee));
-  const perdus = la.filter(l => jamais(l.bien_id) && sfResteDuMois(l).reste > 0 && !sfLoyerPointe(l) && sfEcheancePassee(Number(l.mois), Number(l.annee), loc)).sort((a, b) => sfRangLigne(a) - sfRangLigne(b));
-  if(!perdus.length) return true;
-  const n = perdus.length, pl = n > 1 ? 's' : '', titre = allBiens.find(b => b.id === perdus[0].bien_id)?.titre || 'son autre logement';
-  return sfConfirmer({ titre: 'Sa date d’entrée',
-    question: `D’après cette date, ${[loc.prenom, loc.nom].filter(Boolean).join(' ')} n’a jamais habité «\u00A0${titre}\u00A0». Est-ce bien ça\u00A0?`,
-    detail: `${n > 1 ? `${n} loyers échus` : 'Un loyer échu'} de ce logement (${sfMoisDits(perdus)}) ne ${n > 1 ? 'seront' : 'sera'} plus réclamé${pl}.<br><br>`
-          + `<strong>C’était une erreur de bien</strong> — ses loyers de «\u00A0${esc(titre)}\u00A0» pas encore encaissés s’effacent.<br>`
-          + `<strong>Corriger la date d’entrée</strong> — pour un déménagement, indiquez le jour de l’arrivée dans le nouveau logement\u00A0: ce qui était dû avant reste dû.`,
-    ok: 'C’était une erreur de bien', annuler: 'Corriger la date d’entrée' });
+/* DES LOYERS ÉCHUS NE SERONT PLUS RÉCLAMÉS (v=147, THO-200). Une date d'entrée, de sortie, un bien ou un statut qui change : avant
+   d'écrire quoi que ce soit, on compare ce que ce locataire doit avec la fiche d'avant, puis avec la nouvelle. Ce qui se tairait se
+   demande, avec ses mois et sa somme. Un mois qui passe à un autre bail ne se tait pas. Faux : on revient à la fiche, rien n'est écrit. */
+async function sfDemanderLoyersTus(avant, apres) {
+  const dus = sfLoyersDus().filter(x => x.locataire?.id === avant.id);
+  if(!dus.length) return true;
+  const loc = { ...avant, ...apres, id: avant.id }, demenage = (avant.bien_id || null) !== (loc.bien_id || null);
+  // Les loyers du nouveau logement vont s'inscrire : sans eux, ceux d'un bien choisi par erreur paraîtraient encore dus.
+  const depuis = demenage && loc.bien_id && sfLoyerBail(loc) > 0 ? sfSuiviDepuis(loc, avant, allBiens.find(b => b.id === loc.bien_id)) : null;
+  const lignes = depuis ? [{ bien_id: loc.bien_id, locataire_id: loc.id, ...sfMoisDuRang(depuis), statut: 'Payé' }] : [];
+  const apresDus = sfSupposer({ locataire: loc, lignes }, () => sfLoyersDus());
+  const tus = dus.filter(x => !apresDus.some(y => y.bien.id === x.bien.id && y.mois === x.mois && y.annee === x.annee));
+  if(!tus.length) return true;
+  const pl = tus.length > 1, ailleurs = demenage ? [...new Set(tus.map(x => x.bien.titre || 'son autre logement'))].map(t => `«\u00A0${t}\u00A0»`).join(', ') : '';
+  const conseil = demenage && (avant.date_entree || '') === (loc.date_entree || '') ? 'Pour un déménagement, indiquez le jour de son arrivée dans le nouveau logement\u00A0: ce qui était dû avant reste dû.'
+    : !demenage && (avant.date_entree || '') !== (loc.date_entree || '') ? 'Pour un bail renouvelé, gardez sa première date d’entrée\u00A0: ce qui était dû avant reste dû.' : '';
+  return sfConfirmer({ titre: pl ? 'Des loyers ne seront plus réclamés' : 'Un loyer ne sera plus réclamé',
+    question: `D’après cette fiche, ${[loc.prenom, loc.nom].filter(Boolean).join(' ')} ne doit plus ${pl ? `${tus.length} loyers échus` : 'un loyer échu'}${ailleurs ? ` de ${ailleurs}` : ''}\u00A0: ${sfMoisDits(tus)}, soit ${sfEurJuste(tus.reduce((t, x) => t + x.reste, 0))}. Est-ce bien ça\u00A0?`,
+    detail: `<strong>Il ne ${pl ? 'les' : 'le'} doit pas</strong> — ${pl ? 'ils restent enregistrés, sans être réclamés. La fiche corrigée, ils reviennent' : 'il reste enregistré, sans être réclamé. La fiche corrigée, il revient'}.<br>`
+          + `<strong>Corriger</strong> — vous revenez à sa fiche, et rien n’est enregistré.${conseil ? ` ${conseil}` : ''}`,
+    ok: `Il ne ${pl ? 'les' : 'le'} doit pas`, annuler: 'Corriger' });
 }
 // Ce que deviennent les loyers de celui qui part, dit AVANT de répondre (THO-200). Du HTML, sans aucune saisie dedans.
 function sfSuccessionDite(quitte, suivant) {
-  const siens = allLoyers.filter(l => l.locataire_id === quitte.id).sort((a, b) => sfRangLigne(a) - sfRangLigne(b)), hors = siens.filter(l => sfLoyerHorsBail(l, quitte));
-  const partent = hors.filter(l => !sfLigneEncaissee(l)), restent = hors.filter(sfLigneEncaissee), pl = l => l.length > 1;
-  const partage = siens.find(l => l.bien_id === suivant.bien_id && !hors.includes(l) && sfRangLigne(l) === sfRangMois(suivant.date_entree));
+  const siens = sfTousLoyers().filter(l => l.locataire_id === quitte.id && l.bien_id === quitte.bien_id).sort((a, b) => sfRangLigne(a) - sfRangLigne(b));
+  const hors = siens.filter(l => sfRangLigne(l) > sfRangMois(quitte.date_sortie)), passent = hors.filter(l => !sfLigneEncaissee(l)), restent = hors.filter(sfLigneEncaissee), pl = l => l.length > 1;
+  const partage = siens.find(l => !hors.includes(l) && sfRangLigne(l) === sfRangMois(suivant.date_entree)), connu = sfLoyerBail(suivant) > 0;
   return [
-    partent.length && (pl(partent) ? `Ses loyers d’après (${sfMoisDits(partent)}), pas encore encaissés, seront retirés` : `Son loyer d’après (${sfMoisDits(partent)}), pas encore encaissé, sera retiré`) + '\u00A0: le nouveau bail aura les siens.',
+    passent.length && (connu ? `${pl(passent) ? 'Ses loyers' : 'Son loyer'} d’après (${sfMoisDits(passent)}), pas encore encaissé${pl(passent) ? 's' : ''}, ${pl(passent) ? 'passent' : 'passe'} au nouveau bail, à son nom et à son montant.`
+      : `${pl(passent) ? 'Ses loyers' : 'Son loyer'} d’après (${sfMoisDits(passent)}) ne ${pl(passent) ? 'lui seront plus réclamés' : 'lui sera plus réclamé'}.`),
     restent.length && `Déjà encaissé${pl(restent) ? 's' : ''} à son nom\u00A0: ${sfMoisDits(restent)}. Rien n’y change : vérifiez-${pl(restent) ? 'les' : 'le'} dans le Suivi mensuel.`,
     partage && `Le mois du changement (${sfMoisDits([partage])}) reste à son nom, jusqu’à sa sortie\u00A0: un bien n’a qu’un loyer par mois dans Stonefolio. Notez à part ce que le nouveau bail doit pour ce mois.`,
   ].filter(Boolean).map(t => '<br><br>' + t).join('');
 }
-// Ce qui est arrivé aux loyers d'un bail fini ou déplacé, pour la phrase d'après l'enregistrement.
-function sfSuivisDits(suivis, lesquels = suivis?.quoi) {
-  const { retires = 0, gardes = 0, crees = 0, ou } = suivis || {}, s = n => n > 1 ? 's' : '';
-  return (crees ? ` · ${crees} loyer${s(crees)} ajouté${s(crees)} pour «\u00A0${ou}\u00A0», jusqu’au départ` : '')
-    + (retires ? ` · ${retires} loyer${s(retires)} ${lesquels} retiré${s(retires)}` : '')
-    + (gardes ? ` · ${gardes} loyer${s(gardes)} ${lesquels} déjà encaissé${s(gardes)}, à vérifier` : '');
+// Ce que les loyers d'un bail fini ou déplacé demandent de regarder, pour la phrase d'après l'enregistrement.
+function sfSuivisDits(suivis, bienId) {
+  const { gardes = [], partiels = [], aVerifier = [], ajoutes = [] } = suivis || {}, s = l => l.length > 1 ? 's' : '';
+  const ou = l => { const t = l[0].bien_id !== bienId && allBiens.find(b => b.id === l[0].bien_id)?.titre; return t ? ` de «\u00A0${t}\u00A0»` : ''; };
+  return (ajoutes.length ? ` · ${ajoutes.length} loyer${s(ajoutes)} ajouté${s(ajoutes)} pour «\u00A0${allBiens.find(b => b.id === ajoutes[0].bien_id)?.titre || 'son autre logement'}\u00A0», jusqu’au départ` : '')
+    + (gardes.length ? ` · hors de ce bail, ${gardes.length > 3 ? `${gardes.length} loyers` : sfMoisDits(gardes)}${ou(gardes)} ${gardes.length > 1 ? 'restent encaissés\u00A0: vérifiez-les' : 'reste encaissé\u00A0: vérifiez-le'}` : '')
+    + partiels.map(l => ` · ${sfMoisDits([l])}, déjà encaissé en partie, garde ${sfEurJuste(sfMontants(l).loyer + sfMontants(l).charges)}\u00A0: vérifiez-le`).join('')
+    + (aVerifier.length ? ` · vérifiez ${sfMoisDits(aVerifier)}${ou(aVerifier)}\u00A0: la part due n’a pas pu se calculer` : '');
 }
 
 async function deleteLocataire() {
   if(!editingLocataireId) return;
+  const loc = allLocataires.find(x=>x.id===editingLocataireId) || { id: editingLocataireId }, dette = sfDetteDe(loc).html;
   if(!(await sfConfirmer({ titre: 'Supprimer le locataire', question: 'Supprimer définitivement ce locataire ?',
-    detail: 'Ses documents et ses <strong>quittances</strong> sont supprimés aussi. Ses <strong>loyers encaissés ou déjà échus sont conservés</strong>, '
-          + 'sans son nom. Ses loyers à venir, pas encore encaissés, s’effacent.',
+    detail: (dette ? `${dette} Ce qu’il doit restera réclamé, mais <strong>sans son nom</strong>. Pour garder son nom, indiquez plutôt qu’il est «\u00A0Sorti\u00A0», avec sa date de sortie.<br><br>` : '')
+          + 'Ses documents et ses <strong>quittances</strong> sont supprimés aussi. Ses <strong>loyers encaissés sont conservés</strong>, sans son nom. '
+          + 'Ses loyers à venir, pas encore encaissés, s’effacent.',
     ok: 'Supprimer', danger: true }))) return;
-  const loc = allLocataires.find(x=>x.id===editingLocataireId) || { id: editingLocataireId };
-  /* Les loyers à venir D'ABORD (THO-200) : restés sans nom après la fiche, ils étaient réclamés un jour à un « locataire
-     inconnu » et prenaient la place du suivant. Si la fiche résiste ensuite, l'inscription automatique les refait. */
+  /* Ses loyers à venir, et ceux que son bail ne couvrait plus, D'ABORD (THO-200) : restés sans nom après la fiche, ils seraient
+     réclamés à un « locataire inconnu ». Si la fiche résiste ensuite, l'inscription automatique refait les premiers.
+     ⚠️ Ceux d'avant l'achat étaient au vendeur : ils restent, comme partout. */
+  let biens = [];
   try {
     if(sfInscription) await sfInscription;
     const { data, error } = await db.from('loyers_mensuels').select('*').eq('locataire_id', loc.id);
     if(error) throw error;
-    await sfRetirerLoyers((data || []).filter(l => !sfLigneEncaissee(l) && !sfEcheancePassee(Number(l.mois), Number(l.annee), loc)));
+    biens = [loc.bien_id, ...(data || []).map(l => l.bien_id)];
+    await sfRetirerLoyers((data || []).filter(l => { const m = Number(l.mois), a = Number(l.annee);
+      return !sfLigneEncaissee(l) && sfPossede(allBiens.find(b => b.id === l.bien_id), m, a) && (sfLoyerEcarte(l) || !sfEcheancePassee(m, a, loc)); }));
     const refus = await sfSupprimerLocataires([loc]);
     if(refus) throw refus;
   } catch(e) { showNotif('Erreur : '+e.message, true); return; }
+  // Ce qu'il laisse revient au bail qui couvre ces mois, s'il y en a un. En échec, l'écran reste juste : on ne dérange pas.
+  await loadLocataires();
+  await sfAccorderLoyers(biens).catch(e => console.error('sfAccorderLoyers', e?.message));
   showNotif('Locataire supprimé');
   closeAdmModal();
   await Promise.all([loadLocataires(), loadMfFinancialData()]);
@@ -18444,7 +18487,7 @@ function sfMoisDebutGeneration(loc, annee = new Date().getFullYear(), bien = all
    lancement, et il ne se voit pas sur un écran vide.
 
    ⚠️ CE QUI SE PASSAIT SANS ELLE. Un bailleur saisit un locataire en place
-   depuis 2023. `autoGenerateLoyers` crée toute l'année en cours au statut
+   depuis 2023. `sfAccorderLoyers` crée toute l'année en cours au statut
    « En attente » : douze lignes impayées, dont huit déjà échues un 5 septembre.
    Le tableau de bord les compte aussitôt comme loyers échus non pointés, voire
    « en retard » en rouge. Trois biens à 800 EUR : l'application annonce environ
@@ -18460,10 +18503,9 @@ function sfMoisDebutGeneration(loc, annee = new Date().getFullYear(), bien = all
    sur douze mois faux sans le dire. La question est le seul chemin honnête.
 
    Rend le statut à donner aux mois échus : 'Payé' ou 'En attente'. */
-async function sfDemanderLoyersPasses(loc, annee, moisDebut) {
-  const bien = allBiens.find(b => b.id === loc.bien_id);
-  const echus = moisDebut ? sfLoyersEchus(loc, annee, moisDebut, null, bien) : [];
+async function sfDemanderLoyersPasses(loc, echus) {
   if(!echus.length) return 'En attente';   // rien d'échu : aucune question à poser
+  const bien = allBiens.find(b => b.id === loc.bien_id);
   const { question, partage } = sfLoyersPassesTexte(loc, echus, bien), pl = echus.length > 1;
 
   const ok = await sfConfirmer({
@@ -18485,14 +18527,14 @@ async function sfDemanderLoyersPasses(loc, annee, moisDebut) {
    `partage` est du HTML : la part du mois de l'achat, et la règle qui la donne.
    Le montant se lit AVANT de répondre (THO-200) : un loyer oublié dans la fiche inscrivait onze mois « payés » à 0 €. */
 function sfLoyersPassesTexte(loc, echus, bien) {
-  const n = echus.length, annee = echus[0].annee, fr = iso => iso.split('-').reverse().join('/');
+  const n = echus.length, annee = echus[0].annee, derniere = echus[n - 1], fr = iso => iso.split('-').reverse().join('/');
   const entree = /^\d{4}-\d{2}-\d{2}/.exec(loc.date_entree || '')?.[0], achat = String(bien?.date_achat || '').slice(0, 10);
   const sommes = echus.map(l => sfCts(l.loyer_du) + sfCts(l.charges_dues)), avecCharges = echus.some(l => l.charges_dues > 0) ? ', charges comprises' : ', sans charges';
   const montant = new Set(sommes).size === 1 ? `${n > 1 ? 'Chacun' : 'Il'} est de ${sfEurJuste(sommes[0] / 100)}${avecCharges}.`
     : `Ils font ${sfEurJuste(sommes.reduce((s, x) => s + x, 0) / 100)} en tout${avecCharges}.`;
   const question = (achat.startsWith(`${annee}-`) && !(entree >= achat)
     ? `Votre achat date du ${fr(achat)}\u00A0: ${n > 1 ? `${n}\u00a0loyers de ce bail sont déjà échus` : 'un loyer de ce bail est déjà échu'} (${sfMoisDits(echus)}).`
-    : `Ce bail court ${entree ? `depuis le ${fr(entree)}` : 'déjà'}\u00A0: ${n}\u00a0loyer${n > 1 ? 's' : ''} de ${annee} ${n > 1 ? 'sont' : 'est'} déjà échu${n > 1 ? 's' : ''}.`) + ' ' + montant;
+    : `Ce bail court ${entree ? `depuis le ${fr(entree)}` : 'déjà'}\u00A0: ${n}\u00a0loyer${n > 1 ? 's' : ''}${derniere.annee === annee ? ` de ${annee}` : ''} ${n > 1 ? 'sont' : 'est'} déjà échu${n > 1 ? 's' : ''}${derniere.annee === annee ? '' : `, de ${sfMoisDits([echus[0]])} à ${sfMoisDits([derniere])}`}.`) + ' ' + montant;
   const p = echus.find(l => sfPartAchat(loc, l.mois, l.annee, bien));
   const partage = p ? `Le loyer ${esc(sfDeMois(`${p.annee}-${String(p.mois).padStart(2, '0')}`))} était dû avant votre achat : il se partage avec le vendeur. Votre part, à partir du ${Number(achat.slice(8))}, est de <strong>${esc(sfEur(p.loyer_du + p.charges_dues))}</strong>${p.charges_dues > 0 ? ', charges comprises' : ''}.`
     + `<em class="sf-source">Code civil, articles 584, 586 et 1614 : les loyers reviennent à l’acheteur à partir du jour de la vente. Si votre acte dit autre chose, corrigez ce mois dans le Suivi mensuel.</em>` : '';
@@ -18501,7 +18543,7 @@ function sfLoyersPassesTexte(loc, echus, bien) {
 
 /* LES LIGNES QU'UN BAIL DOIT PRODUIRE SUR UNE ANNÉE — fonction pure.
 
-   Extraite d'`autoGenerateLoyers` le 05/09/2026 pour servir DEUX usages à
+   Extraite d'`sfAccorderLoyers` le 05/09/2026 pour servir DEUX usages à
    partir d'un seul calcul : compter les mois déjà échus, afin de savoir s'il y
    a une question à poser, puis produire les lignes. Deux parcours de calendrier
    séparés auraient fini par diverger — c'est le motif qui a déjà produit deux
@@ -18511,7 +18553,7 @@ function sfLoyersPassesTexte(loc, echus, bien) {
    ⚠️ Le mois EN COURS reste toujours « En attente » : selon le jour de
    paiement du bail, il peut être dû ou non, et rien ici ne permet de trancher.
    On ne devine pas un encaissement. */
-function sfLignesAGenerer(loc, annee, moisDebut, statutPasses, bien = allBiens.find(b => b.id === loc?.bien_id)) {
+function sfLignesAGenerer(loc, annee, moisDebut, statutPasses, bien = allBiens.find(b => b.id === loc?.bien_id), moisFin = 12) {
   /* ⚠️ `moisDebut` vaut `null` pour un bail qui commence l'an prochain. Sans
      ce garde-fou la boucle démarrerait à zéro — `null <= 12` est vrai, et le
      premier `m++` rend 1 après avoir déjà servi `m = null`. On demanderait
@@ -18523,7 +18565,7 @@ function sfLignesAGenerer(loc, annee, moisDebut, statutPasses, bien = allBiens.f
     : (annee < maintenant.getFullYear() ? 13 : 0);   // année révolue : tout est passé
 
   const rows = [];
-  for(let m = moisDebut; m <= 12; m++) {
+  for(let m = moisDebut; m <= moisFin; m++) {
     const p = sfProrataBail(loc, m, annee, bien);
     if(p.jours === 0) continue;   // mois hors période d'occupation
     // Sans loyer connu, pas de ligne (v=147) : à 0 €, « déjà encaissés » les gelait, même une fois le loyer indiqué.
@@ -18561,35 +18603,13 @@ function sfLignesAGenerer(loc, annee, moisDebut, statutPasses, bien = allBiens.f
          sur `date_encaissement` — ces lignes y entrent normalement, seule la
          colonne « Date » de l'export détaillé reste vide. */
       date_encaissement: null,
-      notes: [sfNoteProrata(p), paye ? 'Encaissé avant la mise en service — date non renseignée' : null]
+      notes: [sfNoteProrata(p), paye ? SF_NOTE_SERVICE : null]
                .filter(Boolean).join(' · ') || null,
     });
   }
   return rows;
 }
 
-/* Quels loyers DÉJÀ ÉCHUS ce bail va-t-il produire ? Ce sont eux qui
-   décident s'il y a une question à poser au bailleur. */
-function sfLoyersEchus(loc, annee, moisDebut, existantes, bien) {
-  /* ⚠️ NE COMPTER QUE CE QUI SERA RÉELLEMENT CRÉÉ. `autoGenerateLoyers` pose
-     `ignoreDuplicates: true` : une ligne déjà en base n'est jamais réécrite.
-     Sans ce filtre, corriger un numéro de téléphone sur un locataire en place
-     rouvrait la question — et répondre « oui, déjà encaissés » n'aurait rien
-     changé, les lignes restant « En attente ». On aurait promis à l'écran
-     l'inverse de ce qui se passe.
-     Une ligne LIBRE, elle, sera reprise (v=147) : elle n'est pas « déjà là ». */
-  const dejaLa = existantes || (typeof allLoyers !== 'undefined' ? allLoyers : []);
-  return sfLignesAGenerer(loc, annee, moisDebut, 'Payé', bien)
-    .filter(l => l.statut === 'Payé' && !dejaLa.some(x => sfMemeMois(x, l) && !sfLoyerLibre(x)));
-}
-/* UN LOYER LIBRE (THO-200) : « En attente », rien de reçu, et plus aucun bail connu derrière lui. Un mois n'a qu'une ligne par
-   bien : laissée là par un départ d'avant la v=147, ou par un locataire supprimé, elle empêchait le nouveau d'avoir la sienne.
-   ⚠️ Un nom inconnu ici n'est pas une ligne libre : ce locataire a pu être créé sur un autre appareil. */
-function sfLoyerLibre(l) {
-  if(l.statut !== 'En attente' || sfLigneEncaissee(l)) return false;
-  const loc = allLocataires.find(x => x.id === l.locataire_id);
-  return !l.locataire_id || (!!loc && !sfBailCouvre(loc, Number(l.mois), Number(l.annee), l.bien_id));
-}
 const sfMemeMois = (x, l) => x.bien_id === l.bien_id && Number(x.mois) === l.mois && Number(x.annee) === l.annee;
 
 function sfEstMoisPasse(mois, annee) {
@@ -18603,99 +18623,158 @@ function sfEstMoisPasse(mois, annee) {
    Une date corrigée refait de même le prorata de son mois, sans question : une date est un fait.
    Lus en base : un autre appareil a pu en pointer un. Rend null si rien n'est concerné.
 
-   UN BAIL QUI FINIT OU QUI DÉMÉNAGE EMPORTE SES LOYERS (THO-200, v=147). Ceux qu'il ne porte plus, et que personne n'a payés, s'en
-   vont (`sfLoyerHorsBail`) ; dans le logement quitté, le mois du départ se paie au prorata (`sfLogementQuitte`). Un loyer encaissé
-   se signale, il ne bouge pas. Tourne aussi quand rien n'a changé mais qu'il en reste : enregistrer de nouveau répare.
+   UN BAIL QUI FINIT OU QUI DÉMÉNAGE N'EFFACE RIEN (THO-200, v=147). Les loyers qu'il ne couvre plus s'écartent ; ici, on n'écrit que
+   des montants, des notes et des marques. À qui revient chaque mois se décide ensuite, dans `sfAccorderLoyers()`.
    ⚠️ Chercher par `locataire_id` : à l'achat, le bien a déjà changé quand sa fiche s'enregistre. */
 async function sfFicheSuivre(avant, apres) {
   if(sfInscription) await sfInscription;   // l'année est peut-être en train de s'inscrire
-  const loyerConnu = sfLoyerConvenu(avant) > 0, demenage = (avant?.bien_id || null) !== (apres.bien_id || null);
-  const montants = sfCts(sfLoyerConvenu(avant)) !== sfCts(sfLoyerConvenu(apres)) || sfCts(avant?.charges_bail) !== sfCts(apres.charges_bail);
-  const dates = ['date_entree', 'date_sortie'].some(k => (avant?.[k] || '') !== (apres[k] || ''));
-  const aReprendre = l => l.locataire_id === apres.id && (sfLoyerVide(l, apres) || (!sfLigneEncaissee(l) && (l.bien_id !== apres.bien_id || sfLoyerHorsBail(l, apres))));
-  if(!avant || !sfBailCommence(apres) || !(montants || dates || demenage || allLoyers.some(aReprendre))) return null;
+  if(!avant || !sfBailCommence(apres)) return null;
+  const montants = sfMontantsChanges(avant, apres), siens = l => l.locataire_id === apres.id;
+  const bouge = montants || ['bien_id', 'date_entree', 'date_sortie'].some(k => (avant[k] || '') !== (apres[k] || '')) || !sfBailCommence(avant);
+  if(!bouge && !sfFicheReprise(avant, apres, sfTousLoyers().filter(siens)).aChanger.length) return null;
   const { data, error } = await db.from('loyers_mensuels').select('*').eq('locataire_id', apres.id);
   if(error) throw error;
 
-  const ici = data.filter(l => l.bien_id === apres.bien_id), vides = ici.filter(l => sfLoyerVide(l, apres)), hors = data.filter(l => sfLoyerHorsBail(l, apres));
-  // De retour dans un logement quitté : son loyer s'y arrêtait la veille de son entrée dans l'autre.
-  const retour = demenage && !!avant.bien_id;
-  const rep = sfRevisionReprise(ici.filter(l => !vides.includes(l)), retour ? { ...apres, date_sortie: sfVeille(avant.date_entree) } : { ...avant, bien_id: apres.bien_id }, apres);
-  // Un loyer resté hors du bail y revient (une date corrigée deux fois) : aucun montant d'avant à comparer, il prend celui du bail.
-  const dehors = l => !retour && !sfLigneEncaissee(l) && !vides.includes(l) && !mfDaysOccupiedInMonth(Number(l.mois), Number(l.annee), avant.date_entree, avant.date_sortie);
-  for(const ligne of rep.autres.filter(dehors)) {
-    const p = sfProrataBail(apres, Number(ligne.mois), Number(ligne.annee));
-    rep.aChanger.push({ ligne, valeurs: { loyer_du: p.loyer, charges_dues: p.charges, ...(sfNoteDeProrata(ligne.notes) || !ligne.notes ? { notes: sfNoteProrata(p) } : {}) } });
+  const rep = sfFicheReprise(avant, apres, data);
+  const tous = !rep.echus.length || await sfDemanderDepuisQuand(avant, apres, rep.echus.map(x => x.ligne));
+  const suivent = [...rep.aChanger, ...rep.echus.map(x => tous ? x : { ligne: x.ligne, valeurs: x.sinon })].filter(x => Object.keys(x.valeurs).length);
+  const ici = suivent.filter(x => x.ligne.bien_id === apres.bien_id && ('loyer_du' in x.valeurs || 'charges_dues' in x.valeurs));
+  const n = await sfRevisionLoyersEcrire(ici);
+  await sfRevisionLoyersEcrire(suivent.filter(x => !ici.includes(x)));
+  for(const { id, notes } of rep.marques) {
+    const r = await db.from('loyers_mensuels').update({ notes }).eq('id', id).in('statut', ['Partiel']).select('id');
+    if(r.error) throw r.error;
   }
-  // Un loyer qui manquait n'a pas d'« ancien montant » à garder : la question n'aurait pas de sens.
-  const echus = montants && loyerConnu && !retour ? rep.aChanger.filter(x => sfEcheancePassee(x.ligne.mois, x.ligne.annee, apres)) : [];
-  const tous = !echus.length || await sfDemanderDepuisQuand(avant, apres, echus.map(x => x.ligne));
-  const quittes = apres.bien_id ? [...new Set(data.map(l => l.bien_id))].filter(id => id && id !== apres.bien_id) : [];
-  const la = quittes.map(id => sfLogementQuitte(id, data, avant, apres)), manquent = la.flatMap(x => x.manquent);
+  return { n, suivent, encaisses: rep.encaissees.length, montants: montants && sfLoyerConvenu(avant) > 0,
+    gardes: rep.gardes, partiels: rep.partiels, aVerifier: rep.aVerifier, manquent: rep.manquent };
+}
+const sfMontantsChanges = (avant, apres) => sfCts(sfLoyerConvenu(avant)) !== sfCts(sfLoyerConvenu(apres)) || sfCts(avant?.charges_bail) !== sfCts(apres.charges_bail);
 
-  // Retirer vient en dernier : une coupure avant laisse des loyers à reprendre, et un second appui les reprend.
-  const n = await sfRevisionLoyersEcrire(tous ? rep.aChanger : rep.aChanger.filter(x => !echus.includes(x)));
-  await sfRevisionLoyersEcrire(la.flatMap(x => x.aChanger));
-  const crees = manquent.length ? await sfEcrireLoyers(manquent) : { nb: 0 };
-  if(crees.error) throw crees.error;
-  // À 0 € partout, personne n'a rien payé : l'inscription qui suit les refait, au loyer enfin connu.
-  await sfRetirerLoyers(vides, SF_LOYER_VIDE);
-  const retires = await sfRetirerLoyers(hors.filter(l => !sfLigneEncaissee(l))), gardes = hors.filter(sfLigneEncaissee).length;
-  // De quels loyers parle-t-on ? Dit en clair : on vient de les voir disparaître.
-  const autre = (hors.find(l => l.bien_id !== apres.bien_id) || manquent[0])?.bien_id, ou = allBiens.find(b => b.id === autre)?.titre || 'son autre logement';
-  const quoi = autre ? `${data.some(l => l.bien_id === autre && apres.bien_id && sfAvantEntree(apres, l.mois, l.annee)) ? 'd’après son départ ' : ''}de «\u00A0${ou}\u00A0»`
-    : hors.some(l => !mfDaysOccupiedInMonth(Number(l.mois), Number(l.annee), null, apres.date_sortie)) ? 'd’après sa sortie' : 'd’avant son entrée';
-  return { n, encaisses: rep.encaissees.length, montants: montants && loyerConnu, ...(crees.nb ? { crees: crees.nb, ou } : {}),
-    ...(retires ? { retires, quoi } : {}), ...(gardes ? { gardes, quoi } : {}) };
+/* CE QU'UNE FICHE CORRIGÉE CHANGE AUX LOYERS DE CE LOCATAIRE — fonction pure (v=147, THO-200). `lignes` : les siennes, partout.
+   Encaissée, même en partie : jamais touchée, signalée s'il le faut. Hors du bail : elle s'écarte, son montant reste le sien. Les autres :
+   · encore au montant que donnait la fiche d'avant, elle prend celui de la nouvelle (`echus` : échéance passée, à demander) ;
+   · à un autre montant, ou de retour dans le bail et déjà échue : une part du SIEN, au nombre de jours ;
+   · de retour et pas encore échue : le montant du bail ;
+   · dans un logement quitté : une part du loyer qu'il y payait, jusqu'à la veille de son entrée dans l'autre, ou jusqu'au congé. */
+function sfFicheReprise(avant, apres, lignes) {
+  const out = { aChanger: [], echus: [], encaissees: [], partiels: [], gardes: [], aVerifier: [], manquent: [], marques: [] };
+  const triees = [...lignes].sort((a, b) => sfRangLigne(a) - sfRangLigne(b)), meme = avant.bien_id === apres.bien_id;
+  const marquee = (l, marque) => sfNotesDe(l.notes).includes(marque), sansMarque = l => sfNotesDe(l.notes).filter(x => x !== SF_HORS_BAIL && x !== SF_BAIL_FINI).join(' · ') || null;
+  const changer = (ligne, valeurs) => { if(Object.keys(valeurs).length) out.aChanger.push({ ligne, valeurs }); };
+  const quittes = new Map(), quitte = id => { if(!quittes.has(id)) quittes.set(id, sfBailQuitte(id, triees.filter(l => l.bien_id === id), avant, apres)); return quittes.get(id); };
+
+  for(const l of triees) {
+    const m = Number(l.mois), a = Number(l.annee), ici = l.bien_id === apres.bien_id, depart = !ici && avant.bien_id === l.bien_id, la = triees.filter(x => x.bien_id === l.bien_id);
+    const horsBail = !ici && marquee(l, SF_HORS_BAIL), couvrait = !(l.bien_id !== avant.bien_id && marquee(l, SF_HORS_BAIL)) && sfBailCouvre(avant, m, a, l.bien_id);
+    const couvre = ici ? sfBailCouvre(apres, m, a, l.bien_id) : apres.bien_id ? !horsBail && sfAvantEntree(apres, m, a) : couvrait && sfEcheancePassee(m, a, avant);
+    const p = !couvre ? null : ici ? sfProrataBail(apres, m, a) : apres.bien_id ? sfPartDe(quitte(l.bien_id), l, { loyer: 0, charges: 0 }) : null;
+    const jours = sfJoursNotes(l.notes)?.jours ?? mfDaysInMonth(m, a);
+    const entier = () => sfLoyerEntier(l, la) || (ici || depart ? { loyer: sfLoyerBail(ici ? apres : avant, m, a), charges: parseFloat((ici ? apres : avant).charges_bail) || 0 } : null);
+
+    if(sfLigneEncaissee(l)) {
+      const de = ici && meme && couvrait && p ? sfProrataBail(avant, m, a) : null;
+      // Seule sa note est touchée : sans elle, le reste de cet acompte redeviendrait une dette.
+      if(depart && !horsBail && !couvrait && l.statut === 'Partiel') { out.marques.push({ id: l.id, notes: [...sfNotesDe(l.notes), SF_HORS_BAIL].join(' · ') }); continue; }
+      if(ici && marquee(l, SF_HORS_BAIL)) out.marques.push({ id: l.id, notes: sansMarque(l) });
+      if(couvrait && !couvre) out.gardes.push(l);
+      else if(p && l.statut === 'Partiel' && p.jours < jours) out.partiels.push(l);
+      else if(de && sfChampsQuiBougent(l, de, p).length) out.encaissees.push(l);
+      continue;
+    }
+
+    if(!ici) {
+      // Ce que l'ancien bail ne couvrait pas, et ce qui n'est pas encore échu sans nouveau logement : sa fiche va l'oublier.
+      if(depart && !horsBail && !(couvrait && (apres.bien_id || couvre))) { changer(l, { notes: [...sfNotesDe(l.notes), SF_HORS_BAIL].join(' · ') }); continue; }
+      if(!p) continue;
+      const fini = marquee(l, SF_BAIL_FINI), finit = depart && sfRangMois(avant.date_sortie) === sfRangLigne(l);
+      // Rien n'a bougé là-bas ; ou un congé l'avait arrêté avant, et la nouvelle date est plus tard.
+      if(p.jours === jours || (fini && p.jours > jours) || (!depart && (avant.date_entree || '') === (apres.date_entree || '') && meme)) {
+        if(finit && !fini) changer(l, { notes: [...sfNotesDe(l.notes), SF_BAIL_FINI].join(' · ') });
+        continue;
+      }
+      const e = entier();
+      if(!e) out.aVerifier.push(l);
+      else changer(l, sfValeursDe(l, sfPartDe(quitte(l.bien_id), l, e), (fini || finit) && SF_BAIL_FINI));
+      continue;
+    }
+
+    const nette = marquee(l, SF_HORS_BAIL) || marquee(l, SF_BAIL_FINI) ? { notes: sansMarque(l) } : {};   // de retour dans ce logement
+    if(!couvre) { changer(l, nette); continue; }
+    const sienne = () => p.jours === jours ? nette : sfValeursDe(l, sfPartDe(apres, l, entier()));
+    if(!meme || !couvrait) { changer(l, sfEcheancePassee(m, a, apres) ? sienne() : sfValeursDe(l, p)); continue; }
+    const de = sfProrataBail(avant, m, a), champs = sfChampsQuiBougent(l, de, p);
+    if(!champs.length) {
+      // Un enregistrement coupé : le bail finit ce mois-ci, et la ligne porte encore le loyer entier.
+      const plein = { loyer: sfLoyerBail(apres, m, a), charges: parseFloat(apres.charges_bail) || 0 };
+      if(p.jours < jours && !l.notes && sfCts(l.loyer_du) === sfCts(plein.loyer) && sfCts(l.charges_dues) === sfCts(plein.charges)) changer(l, sfValeursDe(l, p));
+      continue;
+    }
+    if(!champs.every(([cle, x]) => sfCts(l[cle]) === sfCts(x))) { changer(l, sienne()); continue; }
+    const notes = sfNoteProrata(de) === sfNoteProrata(p) ? {} : { notes: sfNoteAvec(l.notes, sfNoteProrata(p)) }, valeurs = { ...Object.fromEntries(champs.map(([cle, , y]) => [cle, y])), ...notes };
+    // Un loyer qui manquait n'a pas d'« ancien montant » à garder : la question n'aurait pas de sens.
+    const plus = sfCts(sfLoyerBail(avant, m, a)) !== sfCts(sfLoyerBail(apres, m, a)) || sfCts(avant.charges_bail) !== sfCts(apres.charges_bail);
+    if(plus && sfLoyerConvenu(avant) > 0 && sfEcheancePassee(m, a, apres)) out.echus.push({ ligne: l, valeurs, sinon: sienne() });
+    else changer(l, valeurs);
+  }
+
+  /* Des mois manquent dans un logement quitté : un déménagement enregistré d'avance, ou sa date repoussée. ⚠️ Seulement si ses loyers y
+     allaient jusqu'au départ d'avant, et sans congé : arrêtés plus tôt, il ne doit rien de plus. */
+  for(const id of apres.bien_id ? new Set(triees.map(l => l.bien_id)) : []) {
+    const la = triees.filter(l => l.bien_id === id && !marquee(l, SF_HORS_BAIL)), dernier = la[la.length - 1], depart = avant.bien_id === id, bail = quitte(id);
+    if(id === apres.bien_id || !dernier || !bail.date_sortie || allBiens.find(b => b.id === id)?.statut !== 'Acheté') continue;
+    const departDAvant = sfRangMois(sfVeille(avant.date_entree));
+    if(depart ? Number(dernier.mois) !== 12 : !avant.bien_id || departDAvant === null || sfRangLigne(dernier) < departDAvant || la.some(l => marquee(l, SF_BAIL_FINI))) continue;
+    for(let r = sfRangLigne(dernier) + 1; r <= sfRangMois(bail.date_sortie); r++) {
+      const l = { bien_id: id, ...sfMoisDuRang(r) }, e = depart ? { loyer: sfLoyerBail(avant, l.mois, l.annee), charges: parseFloat(avant.charges_bail) || 0 } : sfLigneEntiere(l, la);
+      if(!e) { out.aVerifier.push(l); break; }
+      const p = sfPartDe(bail, l, e);
+      if(p.loyer > 0) out.manquent.push({ user_id: currentUser?.id, locataire_id: apres.id, ...l, loyer_du: p.loyer, charges_dues: p.charges, ...SF_LOYER_EN_ATTENTE, notes: sfNoteProrata(p) });
+    }
+  }
+  return out;
 }
-/* CE LOYER N'A PLUS DE BAIL DERRIÈRE LUI. Le même logement : après la sortie, ou avant l'entrée s'il n'est pas échu. ⚠️ Échu, il
-   RESTE : un bail renouvelé saisi avec sa nouvelle date effacerait de vrais arriérés. Un autre logement : dès l'entrée ici. Sans
-   logement : ce qui est à venir. Il se juge sur les dates du bail, pas sur l'achat du bien : les loyers du vendeur s'écartent, ils
-   ne s'effacent pas (v=134). Encaissé ou non : à qui le lit de regarder. */
-function sfLoyerHorsBail(l, loc) {
-  const m = Number(l.mois), a = Number(l.annee), aVenir = !sfEcheancePassee(m, a, loc);
-  if(!loc.bien_id) return aVenir;
-  if(l.bien_id !== loc.bien_id) return !sfAvantEntree(loc, m, a);
-  return !mfDaysOccupiedInMonth(m, a, null, loc.date_sortie) || (aVenir && !mfDaysOccupiedInMonth(m, a, loc.date_entree, null));
+// Loyer et charges : ce qui change d'un bail à l'autre, et que la ligne ne porte pas déjà.
+const sfChampsQuiBougent = (l, de, vers) => [['loyer_du', de.loyer, vers.loyer], ['charges_dues', de.charges, vers.charges]].filter(([cle, a, b]) => sfCts(a) !== sfCts(b) && sfCts(l[cle]) !== sfCts(b));
+const sfMoisDuRang = r => ({ mois: (r - 1) % 12 + 1, annee: Math.floor((r - 1) / 12) });
+const sfMontants = l => ({ loyer: parseFloat(l.loyer_du) || 0, charges: parseFloat(l.charges_dues) || 0 });
+// Ce que doit un mois pendant les jours que ce bail couvre, à un loyer entier donné.
+const sfPartDe = (bail, l, entier) => sfProrataBail({ ...bail, revisions: [], loyer_bail_hc: entier.loyer, charges_bail: entier.charges }, Number(l.mois), Number(l.annee));
+// Ce qu'il faut écrire sur une ligne pour qu'elle porte ce montant, sa note comprise ; ce qu'on a écrit à la main reste.
+function sfValeursDe(l, p, ...marques) {
+  const v = { loyer_du: p.loyer, charges_dues: p.charges, notes: sfNoteAvec(l.notes, sfNoteProrata(p), ...marques) };
+  return Object.fromEntries(Object.entries(v).filter(([cle, x]) => cle === 'notes' ? (l.notes || null) !== x : sfCts(l[cle]) !== sfCts(x)));
 }
-// Un mois inscrit à 0 € faute de loyer connu, d'avant la v=147. Le mois de l'achat est à part : 0 € peut y être la réponse de l'acte.
-const SF_LOYER_VIDE = ['Payé', 'En attente'];
-function sfLoyerVide(l, loc) {
-  const m = Number(l.mois), a = Number(l.annee), rien = k => !(parseFloat(l[k]) > 0);
-  return sfEstOccupant(loc) && l.bien_id === loc.bien_id && SF_LOYER_VIDE.includes(l.statut) && ['loyer_du', 'charges_dues', 'montant_encaisse', 'charges_encaissees'].every(rien)
-    && sfProrataBail(loc, m, a).loyer > 0 && !sfPartAchat(loc, m, a, allBiens.find(b => b.id === loc.bien_id));
+/* LE LOYER ENTIER DONT UNE LIGNE PORTE UNE PART : le sien si le mois est entier ; sinon celui de la ligne entière la plus proche du
+   même bail, écartées comprises, la plus ancienne à distance égale, si elle redonne bien la part inscrite. null : on ne sait pas. */
+function sfLoyerEntier(l, siennes) {
+  const j = sfJoursNotes(l.notes), ici = sfMontants(l);
+  if(!j) return ici;
+  const part = v => Math.round(v * j.jours / j.joursMois);
+  return sfLigneEntiere(l, siennes.filter(x => part(sfMontants(x).loyer) === Math.round(ici.loyer) && part(sfMontants(x).charges) === Math.round(ici.charges)));
 }
-/* LE LOGEMENT QU'IL QUITTE — fonction pure. Son bail y finit la veille de son entrée ici. Rend le mois du départ à remettre au
-   prorata, et les mois qui manquent jusque-là : un déménagement enregistré d'avance passe le 31 décembre, une date repoussée
-   rend des mois déjà retirés.
-   Le loyer qu'il y payait est celui de sa fiche d'avant. Quand elle parle déjà d'ici (une date corrigée après coup), c'est celui de
-   son dernier mois entier là-bas : au loyer d'ici, le prorata serait faux. */
-function sfLogementQuitte(bienId, lignes, avant, apres) {
-  const la = lignes.filter(l => l.bien_id === bienId).sort((a, b) => sfRangLigne(a) - sfRangLigne(b)), dernier = la[la.length - 1], fin = sfVeille(apres.date_entree);
-  const dejaIci = avant.bien_id === apres.bien_id && la.some(l => sfAvantEntree(avant, l.mois, l.annee));
-  const entier = dejaIci ? la.filter(l => sfRangLigne(l) < sfRangMois(avant.date_entree)).pop() : null;
-  if(!fin || (dejaIci && !entier)) return { aChanger: [], manquent: [] };
-  const bail = { ...(entier ? { ...sfRevisionAvec({ ...avant, revisions: [] }, {}, entier.loyer_du), charges_bail: entier.charges_dues } : avant),
-    bien_id: bienId, date_entree: avant.bien_id === bienId ? avant.date_entree : null, date_sortie: null };
-  // Le mois du départ porte le loyer entier, ou déjà le prorata d'une première date.
-  const finie = dejaIci ? sfVeille(avant.date_entree) : null, vers = { ...bail, date_sortie: fin };
-  const aChanger = (finie && finie !== fin ? [null, finie] : [null]).flatMap(date_sortie => sfRevisionReprise(la, { ...bail, date_sortie }, vers).aChanger);
-  /* Des mois manquent si ses loyers vont jusqu'où Stonefolio les avait inscrits : le mois du premier départ, ou décembre.
-     Autrement, un congé les a arrêtés avant : il ne doit rien de plus. */
-  const suivi = finie ? sfRangLigne(dernier) === sfRangMois(finie)
-    : Number(dernier.mois) === 12 && (avant.bien_id === bienId || (avant.bien_id === apres.bien_id && Number(dernier.annee) === new Date().getFullYear()));
-  const limite = avant.bien_id === bienId && avant.date_sortie && avant.date_sortie < fin ? avant.date_sortie : fin, bien = allBiens.find(b => b.id === bienId), manquent = [];
-  for(let a = Number(dernier.annee); suivi && bien?.statut === 'Acheté' && a <= Number(limite.slice(0, 4)); a++)
-    manquent.push(...sfLignesAGenerer({ ...vers, date_sortie: limite }, a, 1, 'En attente', bien).filter(r => sfRangLigne(r) > sfRangLigne(dernier)));
-  return { aChanger, manquent };
+function sfLigneEntiere(mois, lignes) {
+  const r = sfRangLigne(mois), loin = l => Math.abs(sfRangLigne(l) - r);
+  const [l] = lignes.filter(x => !sfJoursNotes(x.notes)).sort((a, b) => loin(a) - loin(b) || sfRangLigne(a) - sfRangLigne(b));
+  return l ? sfMontants(l) : null;
 }
-// Retire des loyers, par identifiant. Un loyer pointé entre-temps sur un autre appareil n'a plus l'un de ces statuts : il reste.
-async function sfRetirerLoyers(lignes, statuts = SF_LOYER_NON_RECU) {
+/* LE BAIL D'UN LOGEMENT QUITTÉ : jusqu'à la veille de l'entrée dans l'autre, ou jusqu'au congé s'il était plus tôt. Quand la fiche parlait
+   déjà d'ailleurs, le jour d'entrée se lit dans la première part inscrite : 20 jours sur 30, entré le 11 ; ou 10 jours, parti le 20. */
+function sfBailQuitte(bienId, la, avant, apres) {
+  const fin = sfVeille(apres.date_entree);
+  if(avant.bien_id === bienId) return { ...avant, date_sortie: avant.date_sortie && (!fin || avant.date_sortie < fin) ? avant.date_sortie : fin };
+  const premiere = la.find(l => !sfNotesDe(l.notes).includes(SF_HORS_BAIL)), j = premiere && sfJoursNotes(premiere.notes), depart = avant.bien_id ? sfVeille(avant.date_entree) : null;
+  const dernierJour = j && sfRangMois(depart) === sfRangLigne(premiere) ? Number(depart.slice(8)) : j?.joursMois;
+  const jour = j ? Math.max(1, dernierJour - j.jours + 1) : 1;
+  return { bien_id: bienId, jour_paiement: avant.jour_paiement, date_sortie: fin,
+    date_entree: premiere ? `${premiere.annee}-${String(premiere.mois).padStart(2, '0')}-${String(jour).padStart(2, '0')}` : null };
+}
+// Retire des loyers, par identifiant : quand leur locataire est supprimé, et jamais ailleurs (v=147). Un loyer pointé entre-temps sur un autre appareil n'a plus l'un de ces statuts : il reste.
+async function sfRetirerLoyers(lignes) {
   if(!lignes.length) return 0;
-  const { data, error } = await db.from('loyers_mensuels').delete().in('id', lignes.map(l => l.id)).in('statut', statuts).select('id');
+  const { data, error } = await db.from('loyers_mensuels').delete().in('id', lignes.map(l => l.id)).in('statut', SF_LOYER_NON_RECU).select('id');
   if(error) throw error;
   const partis = new Set((data || []).map(l => l.id));
-  allLoyers = allLoyers.filter(l => !partis.has(l.id));
+  sfRangerLoyers(sfTousLoyers().filter(l => !partis.has(l.id)));
   return partis.size;
 }
 // Un occupant avait un loyer, et le champ est vide. Une location saisonnière n'a pas de loyer au mois.
@@ -18714,85 +18793,135 @@ function sfDemanderDepuisQuand(avant, apres, echus) {
     ok: 'Depuis le début', annuler: 'À partir du prochain' });
 }
 
-async function autoGenerateLoyers(loc, statutPasses = 'En attente') {
-  if(!loc.bien_id || !loc.date_entree || !loc.id) return 0;
-  const dEntree = new Date(loc.date_entree);
-  if(isNaN(dEntree)) return 0;
-  const annee = new Date().getFullYear();
-  const moisDebut = sfMoisDebutGeneration(loc, annee);
-  if(moisDebut === null) return 0;   // entrée l'année prochaine : rien à générer
-
-  /* ⚠️ DIVERGENCE TROUVÉE EN REVUE — deux générateurs, deux règles.
-     Ce chemin écrivait `loyer_du = loc.loyer_bail_hc` SANS PRORATA, alors que
-     deux autres (disparus en v=144) appliquaient le prorata de
-     la loi 1989. Même libellé de bouton (« Générer les loyers »), deux
-     résultats différents selon l'écran d'où l'on clique : le mois d'entrée
-     était facturé plein depuis la fiche bien, au prorata depuis le suivi
-     mensuel.
-     Visible dans les données de Thomas : juin 2025 y vaut 553 € (prorata de
-     20 jours sur 30) et non 830 € — les deux chemins ont donc bien été
-     utilisés, et ils ne s'accordaient pas.
-     → `mfLoyerProrata` devient la source unique. Un mois complet retourne le
-     loyer plein, la fonction ne change donc rien hors mois d'entrée et de
-     sortie. */
-  const rows = sfLignesAGenerer(loc, annee, moisDebut, statutPasses);
-  if(!rows.length) return 0;
-
-  /* Une ligne LIBRE prend le nom et le montant de ce bail (v=147) : elle barrait la route à la sienne. L'inscription automatique,
-     elle, n'en reprend jamais. Puis insert avec onConflict: ne rien faire (les loyers déjà existants sont préservés)
-
-     ⚠️ ON COMPTE CE QUI A ÉTÉ CRÉÉ, PAS CE QUI A ÉTÉ PROPOSÉ. Cette fonction
-     rendait `rows.length`, c'est-à-dire le nombre de lignes ENVOYÉES — alors
-     que `ignoreDuplicates` en écarte silencieusement toutes celles qui
-     existent déjà. Rouvrir la fiche d'un locataire en place pour corriger un
-     numéro de téléphone annonçait donc « 12 loyers générés » sans qu'aucune
-     ligne ne soit créée. Le commentaire d'à côté, dans `saveLocataire`, dit
-     pourtant l'intention inverse : ne pas laisser croire qu'on a créé.
-     `.select()` fait remonter les lignes RÉELLEMENT insérées — avec
-     `ON CONFLICT DO NOTHING`, les doublons n'en font pas partie.
-     ⚠️ Si la sélection ne rend rien d'exploitable, on annonce ZÉRO : sous-
-     estimer fait dire « aucun nouveau loyer », ce qui est au pire incomplet.
-     Sur-estimer fait affirmer une création qui n'a pas eu lieu. */
-  let nb = 0;
-  try {
-    nb = await sfReprendreLoyers(allLoyers.filter(sfLoyerLibre).map(l => [l, rows.find(r => sfMemeMois(l, r))]).filter(([, r]) => r));
-    const crees = await sfEcrireLoyers(rows);
-    if(crees.error) throw crees.error;
-    nb += crees.nb;
-  } catch(error) {
-    console.error('autoGenerateLoyers', error);
-    showNotif('Loyers : '+error.message, true);
+/* DEPUIS QUEL MOIS UN BAIL SE SUIT, quand sa fiche s'enregistre (v=147, THO-200). Rend un rang (année × 12 + mois), ou null.
+   · Il a des loyers ici : depuis son entrée s'ils y commencent, sinon depuis le premier. ⚠️ Un bail de 2024 suivi depuis janvier
+     2026 ne doit JAMAIS faire naître 2024 et 2025.
+   · Il vient d'un autre logement : depuis son entrée, ou son premier loyer là-bas s'il est plus tard.
+   · Aucun loyer nulle part : depuis son entrée (ou l'achat du bien) si elle est de cette année ou de l'année passée. Saisi le
+     2 janvier, un bail du 1er décembre perdait décembre. Plus ancienne : depuis janvier, de cette année, ou de l'année où sa fiche
+     est née si son loyer manquait. */
+function sfSuiviDepuis(loc, avant, bien) {
+  const entree = sfRangMois(loc.date_entree), an = new Date().getFullYear(), janvier = an * 12 + 1, tous = sfTousLoyers();
+  if(entree === null || !sfBailCommence(loc)) return null;
+  const siennes = tous.filter(l => l.locataire_id === loc.id), ici = siennes.filter(l => l.bien_id === loc.bien_id).map(sfRangLigne), sansLoyer = !!avant && !(sfLoyerConvenu(avant) > 0);
+  const change = !!avant && ['bien_id', 'date_entree', 'date_sortie'].some(k => (avant[k] || '') !== (loc[k] || ''));
+  // Parti : rien ne s'ajoute, sauf si sa fiche vient de changer. Un ancien locataire noté après coup n'a pas de loyers à inscrire.
+  if(!sfEstOccupant(loc) && !sansLoyer && !(change && ici.length)) return null;
+  const plancher = Math.max(entree, sfRangMois(bien?.date_achat) ?? 0);
+  if(ici.length) {
+    const premier = Math.min(...ici), avantCela = avant?.bien_id === loc.bien_id ? sfRangMois(avant.date_entree) : null;
+    // Ses premiers mois peuvent être au nom d'un autre : le mois partagé d'un changement.
+    const autres = new Set(tous.filter(l => l.bien_id === loc.bien_id && l.locataire_id !== loc.id).map(sfRangLigne));
+    let r = premier;
+    while(autres.has(r - 1)) r--;
+    if(r <= entree) return plancher;
+    // Sa date d'entrée corrigée, plus tôt : ses loyers commençaient à l'ancienne. Plus vieille que l'an passé, elle ne fait rien naître.
+    if(avantCela !== null && r <= avantCela && avantCela <= premier && plancher >= janvier - 12) return plancher;
+    return Math.max(plancher, Math.min(premier, janvier));
   }
-  return nb;
+  if(siennes.length) return Math.max(plancher, Math.min(...siennes.map(sfRangLigne)));
+  if(plancher >= janvier - 12) return plancher;
+  const ne = sansLoyer ? Number(String(avant.created_at || '').slice(0, 4)) || an : an;
+  return Math.max(plancher, Math.min(ne, an) * 12 + 1);
 }
-/* Des lignes déjà en base prennent ce qu'un bail leur donne : des couples [ligne, voulue]. À l'achat d'un bien loué comme pour un
-   loyer libre ; chacun choisit ses lignes. Rend le nombre de lignes RÉELLEMENT écrites : pointée entre-temps sur un autre
+/* À QUI REVIENT CHAQUE MOIS D'UN BIEN — fonction pure (v=147, THO-200). Un mois n'a qu'une ligne, et elle a UN propriétaire, qui se
+   déduit des baux, jamais de l'ordre des gestes : le bail qui couvre ce mois ; s'ils sont deux, celui qui est entré le premier.
+   · Encaissée, même en partie : elle ne bouge pas.
+   · Au nom d'un autre : elle passe au propriétaire, à son nom et à son montant. Personne, ou un loyer inconnu : elle reste, écartée.
+   · Sans nom (un locataire supprimé) : elle passe au bail qui couvre ce mois EN ENTIER. En partie, c'est encore la part de l'autre.
+   · ⚠️ Un nom inconnu ici : ce locataire a pu naître sur un autre appareil, on n'y touche pas.
+   · Aucune ligne : celle du bail qu'on enregistre, depuis qu'il se suit (`sfSuiviDepuis`).
+   `demander` : les mois échus d'avant son premier loyer. Eux seuls posent la question des loyers déjà encaissés. */
+function sfLoyersAccorder(bienId, { loc = null, avant = null, manquent = [], statutPasses = 'En attente' } = {}) {
+  const out = { reprendre: [], creer: [], demander: [] }, bien = allBiens.find(b => b.id === bienId), ici = sfTousLoyers().filter(l => l.bien_id === bienId), an = new Date().getFullYear();
+  if(!bien) return out;
+  const baux = allLocataires.filter(l => l.bien_id === bienId && l.date_entree && sfBailCommence(l)).sort(sfParEntree), premier = (m, a) => baux.find(b => sfBailCouvre(b, m, a, bienId));
+  const siennes = ici.filter(l => l.locataire_id === loc?.id).map(sfRangLigne), debut = Math.min(...siennes), pris = new Set(ici.map(sfRangLigne));
+  const voulue = (b, m, a) => {
+    const neuve = b.id === loc?.id && a * 12 + m < debut, [r] = sfLignesAGenerer(b, a, m, neuve ? statutPasses : 'En attente', bien, m);
+    if(r && neuve && sfLignesAGenerer(b, a, m, 'Payé', bien, m)[0].statut === 'Payé') out.demander.push(r);
+    return r;
+  };
+  // Les derniers mois dus dans un logement quitté : il y était avant celui qui l'occupe.
+  const ajoutes = manquent.filter(r => r.bien_id === bienId), ajoute = l => ajoutes.find(r => sfMemeMois(l, r));
+  for(const r of ajoutes) if(!pris.has(sfRangLigne(r))) out.creer.push(r);
+
+  for(const l of ici) {
+    const m = Number(l.mois), a = Number(l.annee), nomme = allLocataires.find(x => x.id === l.locataire_id);
+    if(sfLigneEncaissee(l) || (l.locataire_id && !nomme)) continue;
+    if(nomme && ajoute(l)) { out.reprendre.push([l, ajoute(l)]); continue; }
+    const b = premier(m, a);
+    if(!b || b === nomme) continue;
+    // Le sien, d'un logement qu'il a quitté depuis : il était là avant.
+    const depuis = () => { const r = Math.min(...ici.filter(x => x.locataire_id === nomme.id && !sfLoyerEcarte(x)).map(sfRangLigne)), { mois, annee } = sfMoisDuRang(r); return `${annee}-${String(mois).padStart(2, '0')}-01`; };
+    if(nomme ? !sfLoyerEcarte(l) && (nomme.bien_id === bienId ? String(nomme.date_entree) : depuis()) <= b.date_entree : !sfMoisEntier(b, m, a)) continue;
+    const r = voulue(b, m, a);
+    if(r) out.reprendre.push([l, r]);
+  }
+
+  const des = loc && loc.bien_id === bienId ? sfSuiviDepuis(loc, avant, bien) : null;
+  for(let r = des; des && r <= an * 12 + 12; r++) {
+    const { mois, annee } = sfMoisDuRang(r);
+    // Un mois isolé d'une année passée n'en appelle aucun autre (v=144).
+    if(pris.has(r) || (r > debut && annee !== an && siennes.some(x => x > r)) || premier(mois, annee)?.id !== loc.id) continue;
+    const ligne = voulue(premier(mois, annee), mois, annee);
+    if(ligne) out.creer.push(ligne);
+  }
+  return out;
+}
+/* LES LOYERS S'ACCORDENT AUX BAUX (v=147, THO-200) : la seule écriture après une fiche, un achat, un congé posé ou annulé, une
+   suppression. Elle relit la base, et part de l'état : enregistrer deux fois, ou dans un autre ordre, donne la même chose.
+   ⚠️ Sa réponse connue (`statutPasses`, à l'achat), la question des loyers passés ne se repose pas.
+   Coupée, rien n'est faux à l'écran : les loyers hors bail sont déjà écartés, et un second enregistrement la refait. */
+async function sfAccorderLoyers(biens, { loc = null, avant = null, manquent = [], statutPasses = null } = {}) {
+  if(sfInscription) await sfInscription;
+  const lus = await sfLireLoyers();
+  if(lus.error) throw lus.error;
+  sfPrendreLoyers(lus.data);
+  const ids = [...new Set([...biens, ...manquent.map(r => r.bien_id)].filter(Boolean))], plans = reponse => ids.map(id => sfLoyersAccorder(id, { loc, avant, manquent, statutPasses: reponse }));
+  let p = plans(statutPasses || 'En attente');
+  const echus = p.flatMap(x => x.demander).sort((a, b) => sfRangLigne(a) - sfRangLigne(b));
+  if(!statutPasses && echus.length && await sfDemanderLoyersPasses(loc, echus) === 'Payé') p = plans('Payé');
+  const ecrites = await sfReprendreLoyers(p.flatMap(x => x.reprendre)), { lignes = [], error } = await sfEcrireLoyers(p.flatMap(x => x.creer));
+  if(error) throw error;
+  sfRangerLoyers();
+  const toutes = [...ecrites, ...lignes], ajoutes = toutes.filter(l => manquent.some(r => sfMemeMois(l, r)));
+  return { nb: toutes.filter(l => l.locataire_id === loc?.id && !ajoutes.includes(l)).length, ajoutes };
+}
+/* Des lignes déjà en base prennent ce qu'un bail leur donne : des couples [ligne, voulue]. À l'achat d'un bien loué comme quand un mois
+   change de bail ; chacun choisit ses lignes. Rend celles qui ont RÉELLEMENT été écrites : pointée entre-temps sur un autre
    appareil, une ligne n'a plus le statut qu'on lui connaissait, et ne bouge pas. */
 async function sfReprendreLoyers(couples) {
-  let nb = 0;
+  const ecrites = [];
   for(const [l, { locataire_id, loyer_du, charges_dues, statut, montant_encaisse, charges_encaissees, notes }] of couples) {
-    // Ce qu'on a écrit à la main reste ; la note d'un ancien prorata, elle, cède la place à la nouvelle.
-    const aLaMain = sfNoteDeProrata(l.notes) ? null : l.notes;
+    // Ce qu'on a écrit à la main reste ; ce que Stonefolio y avait noté cède la place.
     const { data, error } = await db.from('loyers_mensuels')
-      .update({ locataire_id, loyer_du, charges_dues, statut, montant_encaisse, charges_encaissees,
-                notes: [aLaMain, notes].filter(Boolean).join(' · ') || null }).in('statut', [l.statut]).eq('id', l.id).select();
+      .update({ locataire_id, loyer_du, charges_dues, statut, montant_encaisse, charges_encaissees, notes: sfNoteAvec(l.notes, notes) })
+      .in('statut', [l.statut]).eq('id', l.id).select();
     if(error) throw error;
-    for(const x of data || []) { Object.assign(allLoyers.find(y => y.id === x.id) || {}, x); nb++; }
+    for(const x of data || []) { Object.assign(sfTousLoyers().find(y => y.id === x.id) || {}, x); ecrites.push(x); }
   }
-  return nb;
+  if(ecrites.length) sfRangerLoyers();
+  return ecrites;
 }
-// Une ligne existante n'est jamais réécrite. Rend le nombre de lignes RÉELLEMENT créées.
+/* Une ligne existante n'est jamais réécrite, sauf celle qui est écartée : elle tient le mois sans être à personne (v=147). Rend le nombre
+   de lignes RÉELLEMENT écrites : `.select()` ne fait remonter que celles-là, les doublons ignorés n'en font pas partie. Sans réponse
+   exploitable, on annonce ZÉRO : mieux vaut dire « aucun nouveau loyer » qu'affirmer une création qui n'a pas eu lieu. */
 async function sfEcrireLoyers(rows) {
-  const { data, error } = await db.from('loyers_mensuels').upsert(rows, {
+  const tenus = rows.map(r => [allLoyersEcartes.find(l => sfMemeMois(l, r)), r]).filter(([l]) => l), neuves = rows.filter(r => !tenus.some(([, x]) => x === r));
+  let lignes = [];
+  try { lignes = await sfReprendreLoyers(tenus); } catch(error) { return { nb: 0, lignes, error }; }
+  if(!neuves.length) return { nb: lignes.length, lignes, error: null };
+  const { data, error } = await db.from('loyers_mensuels').upsert(neuves, {
     onConflict: 'user_id,bien_id,mois,annee',
     ignoreDuplicates: true,
   }).select();
-  if(error || !Array.isArray(data)) return { nb: 0, error };
+  if(error || !Array.isArray(data)) return { nb: lignes.length, lignes, error };
   /* Les lignes créées entrent en mémoire : sans cela, le Suivi mensuel et les
      compteurs ne les voient qu'au prochain rechargement complet — un écran qui
      annonce « 3 loyers générés » et n'en montre aucun. */
-  for(const l of sfLignesComptees(data)) if(!allLoyers.some(x => x.id === l.id)) allLoyers.push(l);
-  return { nb: data.length, error: null };
+  for(const l of sfLignesComptees(data)) if(!sfTousLoyers().some(x => x.id === l.id)) allLoyers.push(l);
+  return { nb: lignes.length + data.length, lignes: [...lignes, ...data], error: null };
 }
 
 /* L'ANNÉE S'INSCRIT TOUTE SEULE (THO-199, v=144). Au 1er janvier, les loyers de l'année n'existaient pas : il
@@ -18803,19 +18932,22 @@ async function sfEcrireLoyers(rows) {
    locataire venu d'un autre logement tant que sa date d'entrée est encore celle de l'autre (v=139). */
 function sfLoyersAInscrire() {
   const an = new Date().getFullYear(), biens = sfBiensComptes().filter(b => b.statut === 'Acheté'), out = [];
-  const inscrit = r => [...allLoyers, ...out].some(x => sfMemeMois(x, r));
+  // Un mois tenu par une ligne écartée est déjà inscrit : cette inscription ne réécrit rien (v=147).
+  const tous = sfTousLoyers(), inscrit = r => [...tous, ...out].some(x => sfMemeMois(x, r));
   // Le bail qui finit cette année compte aussi : son dernier loyer reste dû quand le suivant est déjà enregistré.
   // Le plus ancien d'abord : un mois partagé porte le nom de celui qui part, comme à l'enregistrement du suivant.
   for(const loc of allLocataires.filter(l => sfEncoreLa(l, `${an}-01-01`)).sort((x, y) => String(x.date_entree || '').localeCompare(String(y.date_entree || '')))) {
     const bien = biens.find(b => b.id === loc.bien_id);
     if(!bien) continue;
-    const siennes = allLoyers.filter(l => l.locataire_id === loc.id), ici = siennes.filter(l => l.bien_id === bien.id);
+    const siennes = tous.filter(l => l.locataire_id === loc.id), ici = siennes.filter(l => l.bien_id === bien.id), an0 = Number(String(loc.date_entree || '').slice(0, 4));
+    // Entré en décembre, son premier mois au nom de celui qui partait : sans une ligne à lui, janvier s'oubliait le 1er février (v=147).
+    const apresUnAutre = !ici.length && sfEstOccupant(loc) && an0 === an - 1 && tous.some(l => l.bien_id === bien.id && l.locataire_id !== loc.id && sfRangLigne(l) === sfRangMois(loc.date_entree));
     // Un bail enregistré l'an dernier pour cette année : tous ses mois depuis l'entrée, même si l'agenda en a déjà pointé un d'avance.
     // Ses loyers d'ailleurs sont tous d'avant cette entrée : la date est bien celle d'ici (v=147). Un déménagement enregistré
     // d'avance ne s'inscrivait jamais.
-    const neuf = sfEstOccupant(loc) && siennes.every(l => l.bien_id === bien.id || sfAvantEntree(loc, l.mois, l.annee)) && String(loc.date_entree || '').slice(0, 4) === String(an);
+    const neuf = apresUnAutre || (sfEstOccupant(loc) && siennes.every(l => l.bien_id === bien.id || sfAvantEntree(loc, l.mois, l.annee)) && an0 === an);
     if(!ici.length && !neuf) continue;
-    for(let a = neuf ? an : Math.min(...ici.map(l => Number(l.annee))); a <= an; a++)
+    for(let a = neuf ? an0 : Math.min(...ici.map(l => Number(l.annee))); a <= an; a++)
       out.push(...sfLignesAGenerer(loc, a, sfMoisDebutGeneration(loc, a, bien), 'En attente', bien)
         .filter(r => (neuf || sfLoyerSuivi(loc, r.mois, a)) && !inscrit(r)));
   }
